@@ -58,7 +58,8 @@ scripts/fetch_euroc.sh               # 下載並檢查 MH_01_easy、V1_01_easy�
   寫完跑 `python3 scripts/check_book.py docs`。章停在它那個 step 合併時的樣子，之後不回頭改內容（只修連結）。
 - **基線紀錄** `docs/baseline.md` 是 append-only：每個 step 在最後追加，不改舊數字；
   寫清楚量法、對照方法與容差；踩坑寫「原本以為」。
-- **第三方**：釘在 `scripts/third_party.lock`（完整 40 字元 commit）；對第三方原始碼的任何修改放
+- **第三方**：釘在 `scripts/third_party.lock`（完整 40 字元 commit）。改某元件的 commit 或改已套用的 patch 後，
+  `setup_third_party.sh` 會刻意停下：確認 `third_party/src/<name>` 沒有手改後刪掉它再跑。對第三方原始碼的任何修改放
   `patches/<name>/NNNN-why.patch`。ORB-SLAM3（GPLv3）的 patch 在檔頭標明適用 GPLv3。
 - **腳本**：`set -euo pipefail`；「已完成」要用明確條件判斷才跳過；不寫 `A && B || echo 跳過`；
   背景程序要 timeout ＋ trap，訊號送 process group，退出前 `pgrep` 確認沒有殘留。

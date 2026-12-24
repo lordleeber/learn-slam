@@ -244,21 +244,26 @@ summary{cursor:pointer;font-weight:600}
 
 <h3>check_env.sh 怎麼讓卡住的探測不拖住整支腳本</h3>
 <p><code>nvidia-smi</code> 在 driver 壞掉時會卡住好幾分鐘。每一個探測都經過同一個函式：</p>
-<figure class="code" data-src="scripts/check_env.sh" data-rev="WORKTREE"><figcaption><code>scripts/check_env.sh:22–34</code>（工作目錄）— 每個探測都有逾時，逾時就寫「逾時」而不是讓腳本卡死</figcaption><pre data-start="22" data-hl="28,29"><code># run_probe CMD... : prints the command's stdout; on timeout prints a marker.
+<figure class="code" data-src="scripts/check_env.sh" data-rev="WORKTREE"><figcaption><code>scripts/check_env.sh:22–39</code>（工作目錄）— 每個探測都有逾時，逾時就寫「逾時」而不是讓腳本卡死</figcaption><pre data-start="22" data-hl="31,32"><code># run_probe CMD... : prints the command's stdout; on timeout prints a marker.
 # `timeout` puts the command in its own process group and signals the whole
 # group, so a probe that forks (nvidia-smi talking to the driver) cannot
 # leave a child behind holding our pipe open.
+# A command that exits non-zero prints "__FAIL__ &lt;rc&gt;" and its first line:
+# nvidia-smi without a loaded driver prints its error on stdout, and that
+# text must not end up in the table as if it were the GPU's name.
 run_probe() {
     local out rc=0
     out=$(timeout --kill-after=2 "$TMO" "$@" 2&gt;/dev/null) || rc=$?
     if ((rc == 124 || rc == 137)); then
         echo "__TIMEOUT__"
+    elif ((rc != 0)); then
+        printf '__FAIL__ %s %s' "$rc" "$(head -n1 &lt;&lt;&lt; "$out")"
     else
         printf '%s' "$out"
     fi
 }
 </code></pre></figure>
-<p><code>timeout</code> 會把要跑的指令放進自己的 process group，逾時時對整個 group 送訊號；所以就算 <code>nvidia-smi</code> 又生了子程序，也不會留下一個抓著輸出管線的孤兒程序，讓 <code>$(...)</code> 一直等。退出碼 124 是 <code>timeout</code> 約定的「時間到」，137 是 <code>--kill-after</code> 補上的 SIGKILL。</p>
+<p><code>timeout</code> 會把要跑的指令放進自己的 process group，逾時時對整個 group 送訊號；所以就算 <code>nvidia-smi</code> 又生了子程序，也不會留下一個抓著輸出管線的孤兒程序，讓 <code>$(...)</code> 一直等。退出碼 124 是 <code>timeout</code> 約定的「時間到」，137 是 <code>--kill-after</code> 補上的 SIGKILL。其他非 0 的結束碼標成「失敗」：<code>nvidia-smi</code> 在 driver 沒載入時會把錯誤訊息印在一般輸出，不分開處理的話，那句話會被當成 GPU 型號寫進表格。</p>
 
 <h3>為什麼盤點寫成腳本，不手動記一次就好</h3>
 <div class="tw"><table>
@@ -656,10 +661,10 @@ SLAM 自己決定起點與方向：它的座標系和真值的座標系差一個
 <p>評估工具要先被量過，才拿去量 SLAM。做法是餵它<b>答案已知</b>的輸入：真值加上已知大小的雜訊、或整體轉一個已知的角度。<code>tools/perturb_traj.py</code> 負責產生這些輸入，<code>scripts/baseline_eval_traj.sh</code> 把整套跑一遍、印成基線用的表格。</p>
 <h3>先跑一次</h3>
 <div class="cmd"><div class="lab">在 repo 根目錄（需要 §6 的 /tmp/evo-src；不給參數時預設用 datasets/euroc 的 MH_01_easy 真值）</div><pre>scripts/baseline_eval_traj.sh /tmp/evo-src/test/data/V102_groundtruth.csv</pre></div>
-<div class="out"><div class="lab">雲端容器上實跑，原樣貼上（Markdown 原文）</div><pre>#### eval_traj.py 特性化（scripts/baseline_eval_traj.sh，2026-12-24 10:31 UTC）
+<div class="out"><div class="lab">雲端容器上實跑，原樣貼上（Markdown 原文）</div><pre>#### eval_traj.py 特性化（scripts/baseline_eval_traj.sh，2026-12-24 10:42 UTC）
 
 - 真值：`/tmp/evo-src/test/data/V102_groundtruth.csv`（sha256 `fed415eee4431358…`，16702 筆）
-- evo v1.38.3，tools 在 commit `f078b8f`
+- evo v1.38.3，tools 在 commit `fd139e5`
 
 | 情境 | 對齊 | ATE RMSE [m] | 備註 |
 |---|---|---|---|

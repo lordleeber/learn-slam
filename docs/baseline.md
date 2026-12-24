@@ -12,7 +12,7 @@
 
 **機器**：雲端 Ubuntu 24.04 容器，4 個邏輯核心、15.7 GiB RAM、**沒有 GPU**。
 poyi 2026-12-24 決定 step-1 的基線就記這台的實測數據；之後在工作站量的數字，段落要寫明是工作站。
-本段數字都在這台、step-1 分支上量。f078b8f
+本段數字都在這台、step-1 分支上量。
 
 ### 1. 環境（scripts/check_env.sh）
 
@@ -56,10 +56,12 @@ poyi 2026-12-24 決定 step-1 的基線就記這台的實測數據；之後在�
 | 總時間 | | 670 s（4 核心） | < 1 s |
 
 - 壞 patch（`patches/sophus/0001-broken.patch`，上下文不存在）：`ERROR: sophus: patch 0001-broken.patch neither applies nor is already applied`，exit 1，沒有重建、stamp 沒被改寫。
-- 同一個 clone 裡 `.venv/bin/python -m pytest`：43 passed。
+- 同一個 clone 裡 `.venv/bin/python -m pytest`：49 passed（含自審後補的 6 條）。
 
-**對照方法與容差**：重建結果是決定性的（釘 commit、釘參數）；後續 step 改了 lock 或 patch，
-第二次執行必須是 `[skip]`，第一次必須是 `[build]` 且只重建改到的元件。建置時間只當參考，不當驗收。
+**對照方法與容差**：重建結果是決定性的（釘 commit、釘參數）；沒改任何輸入時必須全部 `[skip]`。
+後續 step 改了某元件的 CMake 參數或新增 patch：下一次只有那個元件 `[build]`。改了某元件的 **commit**、
+或改了**已套用**的 patch：腳本刻意停下（exit 1），要先刪掉 `third_party/src/<name>` 再跑，因為它不會
+自動丟掉原始碼目錄裡可能存在的手改。建置時間只當參考，不當驗收。
 
 ### 3. 評估工具特性化（scripts/baseline_eval_traj.sh）
 
@@ -67,10 +69,10 @@ poyi 2026-12-24 決定 step-1 的基線就記這台的實測數據；之後在�
 `test/data/V102_groundtruth.csv`（tag v1.38.3）。ROADMAP 指定的 MH_01_easy 沒有量：這台容器連不到
 ETH Research Collection（下載站被網路設定擋下），見下方「待做」。
 
-#### eval_traj.py 特性化（scripts/baseline_eval_traj.sh，2026-12-24 10:31 UTC）
+#### eval_traj.py 特性化（scripts/baseline_eval_traj.sh，2026-12-24 10:42 UTC）
 
 - 真值：`/tmp/evo-src/test/data/V102_groundtruth.csv`（sha256 `fed415eee4431358…`，16702 筆）
-- evo v1.38.3，tools 在 commit `f078b8f`
+- evo v1.38.3，tools 在 commit `fd139e5`
 
 | 情境 | 對齊 | ATE RMSE [m] | 備註 |
 |---|---|---|---|
@@ -116,6 +118,9 @@ B 的 10 個種子：中位數 0.086440 m，最小 0.086218 m，最大 0.086797 
 - **原本以為** `cmake --install` 一定覆蓋 → 目的檔時間夠新就判定 Up-to-date 跳過；改了 patch、大小不變的檔可能留著舊版。重建前照上一次的 manifest 刪掉舊檔。
 - **原本以為** pytest 只會找 `tests/` → 在 repo 根目錄跑會掃進 `third_party/`，GTSAM 自帶的測試造成 119 個 collection 錯誤。加 `pytest.ini`（`testpaths = tests`）。只有在新 clone 建好第三方之後才會出現。
 - **原本以為** evo 的 RPE「每 1 m」量的是真實移動 → 預設在**估測**的路徑上切段；估測有 5 cm 雜訊時幾個影格就累積 1 m 的抖動，V1_02 被切成 1767 段（每段幾十毫秒）而不是 75 段。改 `pairs_from_reference=True`，輸出加 `n_pairs`。
+- **原本以為** `while read -r name rest` 會讀到鎖定檔最後一行 → 和 install_manifest 同一個坑：檔案結尾沒有換行時最後一個元件被靜默略過（自審抓到，加 `|| [[ -n $name ]]`）。
+- **原本以為** `nvidia-smi` 失敗時不會有輸出 → driver 沒載入時它把錯誤訊息印在 stdout、結束碼非 0，舊版把那句話當成 GPU 型號寫進表格（自審抓到）。
+- **原本以為** 換了 `LEARN_SLAM_PYTHON` 會重建 venv → 舊版只在 `.venv` 不存在時才建，結果裝進舊直譯器的 venv、stamp 卻寫新版本（自審抓到；現在版本不符就重建）。
 - **原本以為** EuRoC 還在 `robotics.ethz.ch`、一段序列一個 zip → 已搬到 ETH Research Collection（DOI 10.3929/ethz-b-000690084），一個房間一個 zip（Machine Hall 約 12.1 GB），沒有公布 checksum。
 - **原本以為** 截斷的 zip 測試就能守住 CRC 檢查 → 截斷的 zip 連目錄都讀不到，不跑 CRC 也會失敗；真正要 CRC 才抓得到的是「目錄完好、別段序列的位元組壞了」。測試改成那種情況。
 - **原本以為** 在 bash 單引號裡的 Python 可以寫 `\"` → 單引號裡沒有跳脫，Python 收到反斜線而語法錯誤；而且錯誤藏在 `< <(...)` 裡，腳本沒有立刻停。改用 `$(...)` 接結果。
