@@ -11,3 +11,5 @@ log/
 __pycache__/
 *.pyc
 .pytest_cache/
+# outputs of scripts/run_orbslam3_euroc.sh and other harnesses
+out/
