@@ -182,3 +182,25 @@ def test_image_count_must_match_csv(env, tmp_path):
 def test_unknown_sequence_is_usage_error(env):
     r = fetch(env, "XX_99_hard")
     assert r.returncode == 2
+
+
+def test_corrupt_member_elsewhere_in_archive_fails(env):
+    # Corrupt the bytes of MH_02's member while leaving the zip directory
+    # intact: listing and extracting MH_01 alone would still work, so only a
+    # CRC test of the whole archive notices that the download is damaged.
+    files = {}
+    for seq in ("MH_01_easy", "MH_02_easy"):
+        files[f"machine_hall/{seq}/{seq}.zip"] = zip_bytes(sequence_files())
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+    data = bytearray(buf.getvalue())
+    with zipfile.ZipFile(io.BytesIO(bytes(data))) as z:
+        info = z.getinfo("machine_hall/MH_02_easy/MH_02_easy.zip")
+    mid = info.header_offset + 30 + len(info.filename) + info.compress_size // 2
+    data[mid] ^= 0xFF
+    srv(env, "mh.zip").write_bytes(bytes(data))
+    r = fetch(env, "MH_01_easy")
+    assert r.returncode != 0
+    assert "crc" in (r.stdout + r.stderr).lower()

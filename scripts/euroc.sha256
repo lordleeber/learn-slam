@@ -1,0 +1,3 @@
+# SHA-256 of the EuRoC room archives as downloaded by scripts/fetch_euroc.sh.
+# Format: <sha256>  <room>.zip   (the ETH Research Collection publishes none,
+# so the first download on a trusted network is the reference; see the script).
