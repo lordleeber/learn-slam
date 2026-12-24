@@ -10,7 +10,8 @@
 | Step | 內容 | 狀態 |
 |---|---|---|
 | 1 | repo 骨架、環境盤點、評估工具基線 | 完成。基線記錄在雲端容器（Ubuntu 24.04、4 核、15.7 GiB RAM、**無 GPU**）實測的數據 |
-| 2–20 | 見 ROADMAP §6 | 未開始 |
+| 2 | ORB-SLAM3 重建腳本與 EuRoC 離線基線 | 完成。同一台雲端容器實測：四種模式 × MH_01_easy、V1_02_medium，各 5 次 |
+| 3–20 | 見 ROADMAP §6 | 未開始 |
 
 step-1 已驗證與未驗證的部分：
 
@@ -22,6 +23,15 @@ step-1 已驗證與未驗證的部分：
 | `tools/eval_traj.py` 特性化 | 雲端容器在 EuRoC MH_01_easy 與 V1_02_medium 真值上驗過 |
 | `scripts/fetch_euroc.sh` | 雲端容器實際下載 MH_01_easy、V1_01_easy、V1_02_medium 並驗過；兩個房間壓縮檔的 sha256 已釘在 `scripts/euroc.sha256` |
 
+step-2 已驗證與未驗證的部分：
+
+| 項目 | 狀態 |
+|---|---|
+| `scripts/setup_third_party.sh pangolin orbslam3`（Pangolin 0.9.6、ORB-SLAM3 v1.0 加 3 個 patch） | 雲端容器在新 clone 上建兩次：第一次建好、第二次全部跳過 |
+| `scripts/run_orbslam3_euroc.sh`（關畫面、限時、收屍、評估） | 雲端容器跑完 40 次；結束後 `pgrep` 沒有殘留；結果在 `docs/baseline.md` step-2 段 |
+| ORB-SLAM3 的 Pangolin 畫面（viewer） | 沒驗：容器沒有螢幕，批次一律關畫面 |
+| 工作站上的 ORB-SLAM3 基線 | 還沒量（step-4 前在工作站重跑一次，和雲端容器的數字對照） |
+
 ## 快速開始
 
 在 repo 根目錄：
@@ -32,6 +42,8 @@ scripts/setup_third_party.sh              # 建 evo、Ceres、GTSAM、Sophus（�
 .venv/bin/python -m pytest                # 測試
 scripts/fetch_euroc.sh                    # 下載 EuRoC（約 19 GB 壓縮檔，解開約 6 GB）
 scripts/baseline_eval_traj.sh             # 評估工具特性化，預設用 MH_01_easy 真值
+scripts/setup_third_party.sh pangolin orbslam3   # ORB-SLAM3（GPLv3，只建在 third_party/，不進 repo）
+scripts/run_orbslam3_euroc.sh             # ORB-SLAM3 EuRoC 基線：4 種模式 × 2 段序列 × 5 次，約 100 分鐘
 ```
 
 評估一條軌跡（對齊方式一定要指定：`none`、`se3`、`sim3`）：
@@ -48,10 +60,10 @@ scripts/baseline_eval_traj.sh             # 評估工具特性化，預設用 MH
 |---|---|
 | `ROADMAP.md` | 規劃：目標、選型、工作流程規則、20 個 step |
 | `CLAUDE.md` | build／測試指令、PR 流程、repo 慣例 |
-| `scripts/` | 環境盤點、第三方重建、資料下載、基線編排 |
-| `tools/` | `eval_traj.py`（evo 包裝）、`perturb_traj.py` |
+| `scripts/` | 環境盤點、第三方重建、資料下載、基線編排（含 `run_orbslam3_euroc.sh`） |
+| `tools/` | `eval_traj.py`（evo 包裝）、`perturb_traj.py`、`euroc_cam_gt.py`（cam0 真值）、`summarize_orbslam3.py` |
 | `tests/` | pytest |
-| `patches/` | 對第三方原始碼的本地修改（目前沒有） |
+| `patches/` | 對第三方原始碼的本地修改：`orbslam3/0001～0003`（GPLv3） |
 | `docs/` | `baseline.md`（append-only 基線紀錄）、教學頁 `index.html`、`stepNN.html` |
 
 ## 已知坑
@@ -59,6 +71,8 @@ scripts/baseline_eval_traj.sh             # 評估工具特性化，預設用 MH
 見 `docs/baseline.md` 各 step 的「踩坑」段。step-1 最重要的一條：EuRoC 已搬到 ETH Research Collection，
 一個房間一個大 zip、沒有官方 checksum（我們第一次下載的值釘在 `scripts/euroc.sha256`），舊的 `robotics.ethz.ch`
 逐序列下載網址不能用了；壓縮檔是在 Mac 上做的，裡面的 `__MACOSX/` 與 `.DS_Store` 要排除。
+step-2 最重要的兩條：ORB-SLAM3 的單目、雙目存的是**左相機**位姿，要比 cam0 真值（`tools/euroc_cam_gt.py`），
+不能直接比 EuRoC 的 IMU 真值；Pangolin 要裝成 `CMAKE_INSTALL_RPATH=$ORIGIN`，否則範例程式載不到 `libpango_windowing.so.0`。
 
 ## 授權
 

@@ -20,13 +20,20 @@ build、測試、PR 流程與 repo 慣例只寫在這裡，不要散到 PR 描�
 
 ```bash
 scripts/check_env.sh                 # 盤點機器，輸出 Markdown（貼進 docs/baseline.md）
-scripts/setup_third_party.sh         # 依 scripts/third_party.lock 建 evo（.venv）、Ceres、GTSAM、Sophus
+scripts/setup_third_party.sh         # 依 scripts/third_party.lock 建 evo（.venv）、Ceres、GTSAM、Sophus、Pangolin、ORB-SLAM3
 scripts/fetch_euroc.sh               # 下載並檢查 MH_01_easy、V1_01_easy、V1_02_medium
+scripts/run_orbslam3_euroc.sh        # ORB-SLAM3 四種模式 × EuRoC，每組跑 N 次並評估（step-2 基線，約 100 分鐘）
 ```
 
 - `setup_third_party.sh` 缺系統套件時會停下並印出 `sudo apt-get install ...`，不會自己裝。
   目前需要：`python3-venv libeigen3-dev libgoogle-glog-dev libgflags-dev libsuitesparse-dev liblapack-dev libblas-dev`，
-  另外 `git cmake build-essential curl unzip`。
+  Pangolin 與 ORB-SLAM3 另外要 `libgl1-mesa-dev libegl1-mesa-dev libwayland-dev libxkbcommon-dev wayland-protocols
+  libepoxy-dev libglew-dev libopencv-dev libboost-serialization-dev libssl-dev`，另外 `git cmake build-essential curl unzip`。
+- ORB-SLAM3 沒有安裝步驟：`kind=orbslam3` 照上游 build.sh 在 `third_party/src/orbslam3/` 裡建，成品（`lib/`、
+  `Examples/*/*_euroc`、`Vocabulary/ORBvoc.txt`）留在原始碼目錄裡（上游的 .gitignore 忽略它們）。它依賴 Pangolin
+  （鎖定檔 `deps=pangolin`）：Pangolin 重建，ORB-SLAM3 也會重建。
+- ORB-SLAM3 的 EuRoC 範例看環境變數 `LEARN_SLAM_ORBSLAM3_VIEWER`（`0` 關、`1` 開、不設＝上游預設），
+  `run_orbslam3_euroc.sh` 一律設 0（`patches/orbslam3/0003`）。
 - 裝好之後：CMake 專案用 `-DCMAKE_PREFIX_PATH=$PWD/third_party/install`；Python 工具用 `.venv/bin/python`。
 - `fetch_euroc.sh` 會下載整個房間的 zip（Machine Hall 12.7 GB、Vicon Room 1 6.0 GB），放在
   `datasets/euroc/_archives/`，可續傳；sha256 必須等於 `scripts/euroc.sha256`。新加別的房間（Vicon Room 2）時，
@@ -41,6 +48,10 @@ scripts/fetch_euroc.sh               # 下載並檢查 MH_01_easy、V1_01_easy�
 - `tests/` 是 pytest。腳本的測試用假的上游（`file://` 的 git repo、假的 EuRoC zip），不連網。
 - 新功能先寫會紅的測試（ROADMAP 規則 3）。跨模組的測試從對方的規格或原始碼長。
 - 評估工具的特性化：`scripts/baseline_eval_traj.sh [真值 data.csv]`，輸出貼進 `docs/baseline.md`。
+- SLAM 基線：`scripts/run_orbslam3_euroc.sh [--runs N] [--seqs ...] [--modes ...]`，結果在
+  `out/orbslam3_euroc/summary.md`（git 忽略 `out/`）。單目用 Sim(3)、其他 SE(3)；mono／stereo 比 cam0 真值
+  （`tools/euroc_cam_gt.py`），慣性模式比 IMU 真值。跑的時候不要同時做吃 CPU 的事：範例照影像時間戳即時播放、
+  不丟影格，但追蹤和建圖、迴環執行緒搶 CPU 的比例會變，結果可能跟著變（推論，沒量過）。
 
 ## PR 流程
 
@@ -49,7 +60,9 @@ scripts/fetch_euroc.sh               # 下載並檢查 MH_01_easy、V1_01_easy�
    讀基準 → 開分支 → 先寫測試 → 實作 → 對照基線驗證 → 文件同步 → 寫教學頁 → 開 PR → 自審。
 3. Definition of Done：驗收證據貼 PR 描述；`docs/baseline.md` 最後追加本 step 一段；ROADMAP 該 step 打勾。
 4. PR 開出後跑 `/code-review medium` 自審，findings 分流（當場修／不採納寫理由／排到後續 step），結果寫進 PR 描述「自審結果」。
-5. **合併由 poyi 決定**：PR 開出後等他看過再合併。要人在工作站或硬體旁重驗的，先問。
+5. **合併照 step-execution**（poyi 2026-12-24 決定）：驗收全過、自審 findings 都處理完，就用 merge commit 直接合併，
+   不再問；合併後用一個只改 docs 的 commit 把教學章釘在合併 commit。驗收沒過、或修正要人在工作站／硬體旁重驗時，
+   不合併，先問 poyi。
 
 ## repo 慣例
 
