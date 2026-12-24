@@ -1,0 +1,4 @@
+# Direct requirements; requirements-lock.txt is the full pinned set
+# (pip freeze of a fresh venv on Python 3.12 after installing these).
+evo==1.38.3
+pytest==9.2.0

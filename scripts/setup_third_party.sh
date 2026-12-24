@@ -1,0 +1,277 @@
+#!/usr/bin/env bash
+# setup_third_party.sh — rebuild every third-party dependency from pinned
+# sources, so a new machine can reproduce this repo's environment.
+#
+# What it reads:
+#   scripts/third_party.lock   one component per line (see that file)
+#   scripts/<requirements>     pinned Python packages for kind=pip
+#   patches/<name>/*.patch     local changes to a component, applied in
+#                              file-name order (every change goes here,
+#                              even a one-line one, or a rebuild loses it)
+# What it writes (all git-ignored):
+#   third_party/src/<name>     source checked out at the pinned commit
+#   third_party/build/<name>   CMake build tree
+#   third_party/install/       shared install prefix (CMAKE_PREFIX_PATH)
+#   third_party/stamps/<name>  what was built: commit, args, patch hashes
+#   .venv/                     Python venv for kind=pip
+#
+# Idempotent: a component is skipped ONLY when its stamp matches what the
+# lock and patches ask for now AND every file it installed still exists.
+# Fail loud: any other surprise stops the script with exit 1 (missing
+# system package, source at another commit, a patch that neither applies
+# nor is already applied, a hand-edited source tree). Usage errors exit 2.
+#
+# Usage: scripts/setup_third_party.sh [name ...]   (default: all in lock)
+# Env (mainly for tests): LEARN_SLAM_LOCK, LEARN_SLAM_THIRD_PARTY,
+#   LEARN_SLAM_PATCHES, LEARN_SLAM_VENV, LEARN_SLAM_PYTHON (default python3),
+#   JOBS (default nproc)
+set -euo pipefail
+
+REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+LOCK=${LEARN_SLAM_LOCK:-$REPO/scripts/third_party.lock}
+TP=${LEARN_SLAM_THIRD_PARTY:-$REPO/third_party}
+PATCHES=${LEARN_SLAM_PATCHES:-$REPO/patches}
+VENV=${LEARN_SLAM_VENV:-$REPO/.venv}
+PYTHON=${LEARN_SLAM_PYTHON:-python3}
+JOBS=${JOBS:-$(nproc)}
+PREFIX=$TP/install
+
+die() { echo "ERROR: $*" >&2; exit 1; }
+usage() { echo "usage: $0 [component ...]" >&2; exit 2; }
+
+# Delete only paths inside $TP: a typo or an empty variable must never turn
+# into rm -rf of something else.
+safe_rm() {
+    local p=$1
+    [[ -n $TP && $p == "$TP"/* ]] || die "refusing to delete $p (not under $TP)"
+    rm -rf -- "$p"
+}
+
+sha256_of() { sha256sum | cut -d' ' -f1; }
+
+# ---- read the lock -------------------------------------------------------
+[[ -f $LOCK ]] || die "lock file not found: $LOCK"
+LOCK_DIR=$(cd "$(dirname "$LOCK")" && pwd)
+declare -A F=()
+NAMES=()
+while read -r name rest; do
+    [[ -z $name || $name == \#* ]] && continue
+    NAMES+=("$name")
+    for kv in $rest; do
+        [[ $kv == *=* ]] || die "$LOCK: '$kv' in line '$name' is not key=value"
+        F["$name.${kv%%=*}"]=${kv#*=}
+    done
+    case ${F[$name.kind]:-} in
+        cmake) for k in url commit; do
+                   [[ -n ${F[$name.$k]:-} ]] || die "$LOCK: $name needs $k="; done
+               [[ ${F[$name.commit]} =~ ^[0-9a-f]{40}$ ]] \
+                   || die "$LOCK: $name commit must be a full 40-hex hash" ;;
+        pip)   [[ -n ${F[$name.requirements]:-} ]] || die "$LOCK: $name needs requirements=" ;;
+        *)     die "$LOCK: $name has unknown kind '${F[$name.kind]:-}'" ;;
+    esac
+done < "$LOCK"
+
+SELECTED=("${NAMES[@]}")
+if (($#)); then
+    SELECTED=()
+    for want in "$@"; do
+        [[ $want == -* ]] && usage
+        found=no
+        for n in "${NAMES[@]}"; do [[ $n == "$want" ]] && found=yes; done
+        [[ $found == yes ]] || { echo "unknown component '$want' (lock has: ${NAMES[*]})" >&2; exit 2; }
+        SELECTED+=("$want")
+    done
+fi
+
+# ---- system dependencies: check, never install silently -------------------
+need_cmd() { command -v "$1" >/dev/null 2>&1 || die "missing command '$1' ($2)"; }
+missing_apt=()
+for n in "${SELECTED[@]}"; do
+    IFS=, read -r -a pkgs <<< "${F[$n.apt]:-}"
+    for p in "${pkgs[@]}"; do
+        [[ -z $p ]] && continue
+        status=$(dpkg-query -W -f='${Status}' "$p" 2>/dev/null) || status=
+        if [[ $status != "install ok installed" ]]; then missing_apt+=("$p"); fi
+    done
+    case ${F[$n.kind]} in
+        cmake) need_cmd git "apt-get install git"; need_cmd cmake "apt-get install cmake"
+               need_cmd c++ "apt-get install build-essential" ;;
+        pip)   need_cmd "$PYTHON" "apt-get install python3"
+               "$PYTHON" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' \
+                   || die "$PYTHON is $("$PYTHON" -V 2>&1); evo needs Python >= 3.11" ;;
+    esac
+done
+if ((${#missing_apt[@]})); then
+    mapfile -t missing_apt < <(printf '%s\n' "${missing_apt[@]}" | sort -u)
+    die "missing system packages: ${missing_apt[*]}
+  install them with:  sudo apt-get install ${missing_apt[*]}"
+fi
+
+mkdir -p "$TP/src" "$TP/build" "$TP/stamps" "$PREFIX"
+
+# ---- kind=cmake ----------------------------------------------------------
+fetch_source() {  # name url commit src
+    local name=$1 url=$2 commit=$3 src=$4
+    if [[ ! -d $src/.git ]]; then
+        echo "  fetching $url @ ${commit:0:12}"
+        local tmp=$src.partial
+        [[ -e $tmp ]] && safe_rm "$tmp"
+        git init -q "$tmp"
+        git -C "$tmp" remote add origin "$url"
+        git -C "$tmp" fetch -q --depth 1 origin "$commit"
+        git -C "$tmp" -c advice.detachedHead=false checkout -q FETCH_HEAD
+        mv "$tmp" "$src"
+    fi
+    local head
+    head=$(git -C "$src" rev-parse HEAD)
+    [[ $head == "$commit" ]] || die "$name: $src is at $head but the lock pins $commit.
+  The lock changed or the tree was moved by hand. Keep any local change as a
+  patch in patches/$name/, then delete $src and run again."
+}
+
+apply_patches() {  # name src  -> sets USED_PATCHES to the patch files handled
+    # Runs in the main shell (not in $(...) or <(...)) so that die() really
+    # stops the script: an exit inside a process substitution would only end
+    # that subshell and the build would go on without the patch.
+    local name=$1 src=$2 p err
+    USED_PATCHES=()
+    shopt -s nullglob
+    local list=("$PATCHES/$name"/*.patch)
+    shopt -u nullglob
+    for p in "${list[@]}"; do
+        if git -C "$src" apply --reverse --check "$p" 2>/dev/null; then
+            echo "  [patch] $(basename "$p"): already applied"
+        elif err=$(git -C "$src" apply --check "$p" 2>&1); then
+            git -C "$src" apply "$p"
+            echo "  [patch] $(basename "$p"): applied"
+        else
+            die "$name: patch $(basename "$p") neither applies nor is already applied
+  ($p)
+$err"
+        fi
+        USED_PATCHES+=("$p")
+    done
+}
+
+check_tree_matches_patches() {  # name src patchfile...
+    local name=$1 src=$2; shift 2
+    local allowed=() f p numstat status
+    for p in "$@"; do
+        numstat=$(git -C "$src" apply --numstat -R "$p")
+        while read -r _ _ f; do allowed+=("$f"); done <<< "$numstat"
+    done
+    status=$(git -C "$src" status --porcelain --untracked-files=all)
+    [[ -z $status ]] && return 0
+    # IFS= keeps the leading space of " M path"; the path starts at column 4.
+    while IFS= read -r f; do
+        f=${f:3}
+        local ok=no
+        for p in "${allowed[@]}"; do [[ $p == "$f" ]] && ok=yes; done
+        [[ $ok == yes ]] || die "$name: $src/$f is modified but no patch in patches/$name/ touches it.
+  Save the change as a patch (git -C $src diff > patches/$name/NNNN-why.patch)
+  or discard it (git -C $src checkout -- $f), then run again."
+    done <<< "$status"
+}
+
+uninstall_previous() {  # build dir: remove what the last install of it put in $PREFIX
+    # cmake --install skips a file whose destination looks up to date by
+    # timestamp, so a rebuilt-but-same-size header could silently stay old.
+    # Removing the previous install first makes every rebuild install fresh.
+    local m=$1/install_manifest.txt f
+    [[ -f $m ]] || return 0
+    while IFS= read -r f || [[ -n $f ]]; do
+        [[ -z $f ]] && continue
+        [[ $f == "$PREFIX"/* ]] || die "install manifest $m lists $f outside $PREFIX"
+        rm -f -- "$f"
+    done < "$m"
+    rm -f -- "$m"
+}
+
+install_complete() {  # build dir -> 0 if every installed file still exists
+    local m=$1/install_manifest.txt f
+    [[ -s $m ]] || return 1
+    # CMake writes the manifest without a final newline; "|| [[ -n $f ]]"
+    # keeps the last entry, which plain "read" would drop.
+    while IFS= read -r f || [[ -n $f ]]; do [[ -e $f ]] || return 1; done < "$m"
+}
+
+do_cmake() {
+    local name=$1 url=${F[$1.url]} commit=${F[$1.commit]}
+    local src=$TP/src/$name build=$TP/build/$name stamp=$TP/stamps/$name
+    local -a args=()
+    IFS=, read -r -a args <<< "${F[$name.cmake]:-}"
+    fetch_source "$name" "$url" "$commit" "$src"
+    apply_patches "$name" "$src"
+    local -a used=("${USED_PATCHES[@]}")
+    check_tree_matches_patches "$name" "$src" "${used[@]}"
+
+    local want p
+    want=$(
+        echo "name=$name"
+        echo "commit=$commit"
+        echo "cmake=${F[$name.cmake]:-}"
+        for p in "${used[@]}"; do echo "patch=$(basename "$p") $(sha256_of < "$p")"; done
+        echo "tree=$(git -C "$src" diff HEAD --binary | sha256_of)"
+    )
+    if [[ -f $stamp ]] && [[ $(cat "$stamp") == "$want" ]] && install_complete "$build"; then
+        echo "[skip] $name: built at ${commit:0:12}, stamp matches, install complete"
+        return 0
+    fi
+    echo "[build] $name @ ${commit:0:12}"
+    rm -f -- "$stamp"
+    cmake -S "$src" -B "$build" -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX="$PREFIX" -DCMAKE_PREFIX_PATH="$PREFIX" "${args[@]}"
+    cmake --build "$build" -j "$JOBS"
+    uninstall_previous "$build"
+    cmake --install "$build"
+    printf '%s\n' "$want" > "$stamp.tmp"
+    mv "$stamp.tmp" "$stamp"
+}
+
+# ---- kind=pip ------------------------------------------------------------
+do_pip() {
+    local name=$1 req=$LOCK_DIR/${F[$1.requirements]} stamp=$TP/stamps/$1
+    [[ -f $req ]] || die "$name: requirements file not found: $req"
+    local want
+    want=$(echo "name=$name"; echo "python=$("$PYTHON" -V 2>&1)"; echo "req=$(sha256_of < "$req")")
+    if [[ -f $stamp ]] && [[ $(cat "$stamp") == "$want" ]] && [[ -x $VENV/bin/python ]] \
+        && "$VENV/bin/python" - "$req" <<'PY'
+import sys
+from importlib.metadata import version, PackageNotFoundError
+bad = []
+for line in open(sys.argv[1]):
+    line = line.split("#")[0].strip()
+    if not line:
+        continue
+    pkg, want = line.split("==")
+    try:
+        have = version(pkg)
+    except PackageNotFoundError:
+        have = None
+    if have != want:
+        bad.append(f"{pkg}: want {want}, have {have}")
+if bad:
+    print("  venv differs from lock: " + "; ".join(bad))
+    sys.exit(1)
+PY
+    then
+        echo "[skip] $name: venv $VENV matches $(basename "$req")"
+        return 0
+    fi
+    echo "[build] $name: venv $VENV from $(basename "$req")"
+    rm -f -- "$stamp"
+    [[ -x $VENV/bin/python ]] || "$PYTHON" -m venv "$VENV"
+    "$VENV/bin/python" -m pip install --disable-pip-version-check -q -r "$req"
+    printf '%s\n' "$want" > "$stamp.tmp"
+    mv "$stamp.tmp" "$stamp"
+}
+
+for n in "${SELECTED[@]}"; do
+    case ${F[$n.kind]} in
+        cmake) do_cmake "$n" ;;
+        pip)   do_pip "$n" ;;
+    esac
+done
+echo "done: ${SELECTED[*]}"
+echo "  CMake packages: -DCMAKE_PREFIX_PATH=$PREFIX"
+echo "  Python tools:   $VENV/bin/python"

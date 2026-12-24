@@ -1,0 +1,23 @@
+# third_party.lock — every third-party component, pinned. Read by
+# scripts/setup_third_party.sh. One component per line:
+#   <name> kind=<cmake|pip> key=value ...
+# kind=cmake: url=<git url> commit=<full 40-hex commit>
+#             apt=<comma-separated Ubuntu packages it needs>
+#             cmake=<comma-separated extra CMake arguments>
+# kind=pip:   requirements=<file next to this lock, every package ==pinned>
+# Versions checked 2026-12-24 (tag -> commit with git ls-remote):
+#   Ceres 2.2.0 (tag 2.2.0, 2023-10-12, still the latest release)
+#   GTSAM 4.3.0 (tag 4.3.0, 2026-09-18)
+#   Sophus 1.24.6 (tag 1.24.6, 2024-06-12)
+#   evo 1.38.3 (PyPI, uploaded 2026-12-02)
+# Build choices that keep the result the same on every machine:
+#   USE_CUDA=OFF (Ceres would otherwise pick CUDA up only where it is
+#   installed), GTSAM_BUILD_WITH_MARCH_NATIVE=OFF (binaries portable, and
+#   no Eigen alignment mismatch with code built without -march=native),
+#   GTSAM_USE_SYSTEM_EIGEN=ON (one Eigen 3.4 for Ceres, GTSAM and Sophus),
+#   GTSAM_WITH_TBB=OFF, Boost features OFF; tests/examples OFF to save time.
+#   Later steps that need an option on change it here, in their own PR.
+evo     kind=pip   requirements=requirements-lock.txt apt=python3-venv
+ceres   kind=cmake url=https://github.com/ceres-solver/ceres-solver commit=85331393dc0dff09f6fb9903ab0c4bfa3e134b01 apt=libeigen3-dev,libgoogle-glog-dev,libgflags-dev,libsuitesparse-dev,liblapack-dev,libblas-dev cmake=-DBUILD_TESTING=OFF,-DBUILD_EXAMPLES=OFF,-DBUILD_BENCHMARKS=OFF,-DUSE_CUDA=OFF
+gtsam   kind=cmake url=https://github.com/borglab/gtsam commit=71a25ca36c084cbad1f872e812d6d97fbadfdb05 apt=libeigen3-dev cmake=-DGTSAM_BUILD_TESTS=OFF,-DGTSAM_BUILD_EXAMPLES_ALWAYS=OFF,-DGTSAM_BUILD_UNSTABLE=OFF,-DGTSAM_BUILD_WITH_MARCH_NATIVE=OFF,-DGTSAM_USE_SYSTEM_EIGEN=ON,-DGTSAM_WITH_TBB=OFF,-DGTSAM_ENABLE_BOOST_SERIALIZATION=OFF,-DGTSAM_USE_BOOST_FEATURES=OFF
+sophus  kind=cmake url=https://github.com/strasdat/Sophus commit=d0b7315a0d90fc6143defa54596a3a95d9fa10ec apt=libeigen3-dev cmake=-DBUILD_SOPHUS_TESTS=OFF
