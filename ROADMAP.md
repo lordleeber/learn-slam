@@ -23,13 +23,15 @@
 
 **預設讀者**：會 C++、Python、Linux 與 ROS 2，但沒有系統學過 SLAM 的工程師。
 
-## 1. 待決事項（執行 step-1 前要定）
+## 1. 待決與已定事項（執行 step-1 前要定）
 
-| # | 事項 | 預設 | 為什麼要先定 |
-|---|---|---|---|
-| D1 | 授權 | 未定 | step-1 的 LICENSE 要和之後所有 package 宣告一致 |
-| D2 | 教學頁 | 照 step-execution 每個 step 寫 `docs/stepNN.html` | step-execution 規定 repo 沒有教材慣例要先問 |
-| D3 | 環境實測 | 未做 | Phase 0 要實際下指令盤點硬體與工具鏈，由 step-1 的 `scripts/check_env.sh` 完成並寫進基線 |
+| # | 事項 | 狀態 | 內容 | 為什麼要先定 |
+|---|---|---|---|---|
+| D1 | 授權 | **已定（2026-12-24）** | **MIT**，涵蓋 repo 內的程式碼與教學頁 | step-1 的 LICENSE 要和之後所有 package 宣告一致 |
+| D2 | 教學頁 | **已定（2026-12-24）** | 照 step-execution，每個 step 一份 `docs/stepNN.html` | step-execution 規定 repo 沒有教材慣例要先問 |
+| D3 | 環境實測 | **已做（2026-12-24，雲端容器）** | step-1 的 `scripts/check_env.sh` 輸出寫進 `docs/baseline.md`；GPU 相關記為未偵測到。工作站的盤點在 step-4 前追加 | 版本與硬體宣稱要有實測依據 |
+
+**D1 的注意事項**：[ORB-SLAM3](https://github.com/UZ-SLAMLab/ORB_SLAM3) 是 GPLv3。本 repo 只用 `scripts/setup_third_party.sh` 把它抓進 `third_party/`（step-1 會把它列入 `.gitignore`），不放進 repo，所以 repo 內自己寫的程式碼可以用 MIT。之後若**發布**連結了 ORB-SLAM3 的二進位（例如 ROS 2 wrapper 的編譯成品或容器映像），那部分要遵守 GPLv3。`patches/` 裡對 ORB-SLAM3 的修改屬於對 GPLv3 程式碼的修改，建議在每個 patch 檔頭標明適用 GPLv3。
 
 已定：飛控用 **PX4 v1.17.0**（2026-12-24 決定，見 §4 決策 1），SITL 機體以 PX4 的 Gazebo x500 為基底（見 §4 決策 5）。
 
@@ -37,7 +39,7 @@
 
 ### 2.1 硬體
 
-由 step-1 的 `scripts/check_env.sh` 實測後填入 `docs/baseline.md`（GPU 型號與 VRAM、driver、CUDA、RAM、CPU、kernel）。在那之前本節不寫任何數字。
+以 `docs/baseline.md` 裡 `scripts/check_env.sh` 的輸出為準，本節不抄數字。step-1 的那一段是雲端 Ubuntu 24.04 容器（4 核、15.7 GiB RAM、沒有 GPU；poyi 2026-12-24 決定 step-1 記這台）。要 GPU 的 step（step-4 起）在工作站跑，跑之前在工作站重跑 `check_env.sh` 追加一段。
 
 ### 2.2 軟體（2026-12 時點）
 
@@ -192,19 +194,33 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 **目標**：repo 能從零重建環境；之後每個 step 用同一支評估工具，且這支工具本身的行為已經特性化。
 
 **內容**
-- [ ] `README.md`（進度照實寫）、`ROADMAP.md`、`LICENSE`（依 D3）、`.gitignore`（`datasets/`、`third_party/`、`build/`、`install/`、`log/`）
-- [ ] `CLAUDE.md`：build／test 指令、必要環境變數、測試怎麼跑、PR 流程、repo 慣例（含 D4 的教學頁慣例）
-- [ ] `scripts/check_env.sh`：實際查 OS、kernel、GPU／VRAM、driver、CUDA、RAM、ROS 2、Gazebo、編譯器、CMake、Python 版本，輸出可貼進基線
-- [ ] `scripts/setup_third_party.sh`：釘 commit、冪等、fail loud（規則 9）；本 step 先放 evo、Ceres、GTSAM、Sophus
-- [ ] `scripts/fetch_euroc.sh`：下載 `MH_01_easy`、`V1_01_easy`、`V1_02_medium`，校驗檔案
-- [ ] `tools/eval_traj.py`：包 evo，輸入估測與真值，輸出 ATE RMSE、RPE、軌跡圖，對齊方式必須明確指定
-- [ ] `docs/baseline.md` 建立，追加第一段
+- [x] `README.md`（進度照實寫）、`ROADMAP.md`、`LICENSE`（MIT，依 D1；ORB-SLAM3 的 GPLv3 注意事項寫進 README）、`.gitignore`（`datasets/`、`third_party/`、`build/`、`install/`、`log/`）
+- [x] `CLAUDE.md`：build／test 指令、必要環境變數、測試怎麼跑、PR 流程、repo 慣例（含 D2 的教學頁慣例：每個 step 一份 `docs/stepNN.html`）
+- [x] `scripts/check_env.sh`：實際查 OS、kernel、GPU／VRAM、driver、CUDA、RAM、ROS 2、Gazebo、編譯器、CMake、Python 版本，輸出可貼進基線
+- [x] `scripts/setup_third_party.sh`：釘 commit、冪等、fail loud（規則 9）；本 step 先放 evo、Ceres、GTSAM、Sophus
+- [x] `scripts/fetch_euroc.sh`：下載 `MH_01_easy`、`V1_01_easy`、`V1_02_medium`，校驗檔案
+- [x] `tools/eval_traj.py`：包 evo，輸入估測與真值，輸出 ATE RMSE、RPE、軌跡圖，對齊方式必須明確指定
+- [x] `docs/baseline.md` 建立，追加第一段
 
 **驗收標準**
 - 在乾淨的 24.04 容器或新 clone 上執行 `setup_third_party.sh` 兩次：第二次全部正確跳過，且刻意弄壞一個 patch 時腳本非零退出。
 - `eval_traj.py` 特性化：EuRoC `MH_01` 真值每軸加 σ=5 cm 高斯雜訊，固定 10 個亂數種子，ATE（SE(3) 對齊）中位數落在 5√3 ≈ 8.7 cm 附近，記錄 10 次的範圍當容差。
 - 同一條真值整體旋轉 30°、縮放 2 倍：`-a` 對齊 ATE 明顯大，`-as`（Sim(3)）對齊 ATE < 1 mm。
 - `check_env.sh` 輸出已寫進 `docs/baseline.md`，§2.1 改為引用該段。
+
+**驗收狀態（2026-12-24，雲端容器）**
+- [x] 新 clone 上 `setup_third_party.sh` 兩次：第一次 670 s 建好 evo、Ceres、GTSAM、Sophus；第二次全部 `[skip]`；壞 patch exit 1。（「乾淨的 24.04 容器」：容器本身是乾淨的 24.04，apt 相依事先裝好。）
+- [x] `eval_traj.py` 特性化在 MH_01 上：10 個種子 ATE 0.086434～0.086880 m、中位數 0.086533 m（理論 0.086603）；決定性。另在 V1_02 上：0.08622～0.08680 m。
+- [x] 旋轉 30° ＋縮放 2 倍：MH_01 上 SE(3) ATE 4.31 m，Sim(3) ATE < 1 mm、尺度 0.5。
+- [x] `check_env.sh` 輸出已寫進 `docs/baseline.md`，§2.1 改為引用該段。
+- [x] `fetch_euroc.sh` 實際下載三段序列並驗過；machine_hall.zip 與 vicon_room1.zip 的 sha256 釘在 `scripts/euroc.sha256`。
+
+**實作中定的事（2026-12-24）**
+- evo 用 pip 裝在 repo 的 `.venv`，整套依賴釘在 `scripts/requirements-lock.txt`（Python 3.12 的 `pip freeze`），不用系統的 `python3-*` 套件。
+- 編譯選項寫死成跨機器一致：Ceres `USE_CUDA=OFF`；GTSAM `GTSAM_BUILD_WITH_MARCH_NATIVE=OFF`、`GTSAM_USE_SYSTEM_EIGEN=ON`、`GTSAM_WITH_TBB=OFF`、Boost 功能關閉。之後的 step 要開哪個選項，在自己的 PR 改 `scripts/third_party.lock`。
+- `setup_third_party.sh` 只**檢查** apt 套件、缺了印出 `apt-get install` 指令，不自己用 sudo 裝。
+- `eval_traj.py` 的 `--align` 必填（`none`／`se3`／`sim3`，對應 evo 的不加／`-a`／`-as`）；RPE 的 1 m 分段切在**真值**路徑上（`pairs_from_reference=True`），輸出 `n_pairs`。§3.1 提到的 4-DoF 對齊（只對 yaw 與平移，VIO 常用）evo 不直接支援，排到 step-15（VIO 對照）再決定要不要加。
+- EuRoC 從 ETH Research Collection 下載整個房間的 zip；沒有官方 checksum，第一次在可信任網路下載的 sha256 寫進 `scripts/euroc.sha256` 當基準。
 
 ### step-2：ORB-SLAM3 重建腳本與 EuRoC 離線基線
 
