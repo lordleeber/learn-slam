@@ -727,7 +727,7 @@ B 的 10 個種子：中位數 0.086440 m，最小 0.086218 m，最大 0.086797 
 <div class="box"><b>還沒做的</b>ROADMAP 指定在 <code>MH_01_easy</code> 真值上做這套特性化。這台容器連不到 ETH 的下載站，所以這裡用的是 evo 附的 V1_02 真值（同樣是 EuRoC 的真實資料）。拿到 MH_01 之後，跑 <code>scripts/fetch_euroc.sh</code> 再跑 <code>scripts/baseline_eval_traj.sh</code>（不給參數），把輸出追加到 <code>docs/baseline.md</code>。</div>
 
 <h2 id="s8">8. 常見錯誤</h2>
-<p>前四條是寫這一步時真的踩到、被測試抓出來的；第六條是核對這一章的數字時發現的。</p>
+<p>前四條是寫這一步時真的踩到、被測試抓出來的；第六條是核對這一章的數字時發現的；第七條是在新 clone 上建好第三方、第一次跑測試時發現的。</p>
 <div class="mistakes">
 <div><h4>在 &lt;(...) 裡呼叫會 die 的函式</h4><p><b>症狀：</b>patch 套不上，腳本印了 ERROR，結束碼卻是 0。</p><p><b>後果：</b>沒套 patch 的程式被編好、裝好、寫了 stamp。</p><p><b>正解：</b>process substitution 是子 shell，裡面的 exit 只結束自己；會 die 的函式在主 shell 呼叫，結果放全域變數。</p></div>
 <div><h4>CMake 的 install_manifest.txt 最後一行沒有換行</h4><p><b>症狀：</b>刪掉安裝的檔案，腳本還是說 skip。</p><p><b>後果：</b>while read 讀不到最後一行，單一檔案的清單等於空的，檢查永遠通過。</p><p><b>正解：</b><code>while IFS= read -r f || [[ -n $f ]]</code>。</p></div>
