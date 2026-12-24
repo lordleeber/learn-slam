@@ -129,9 +129,14 @@ fetch_seq() {
     [[ -e $tmp ]] && safe_rm "$tmp"
     mkdir -p "$tmp"
     member=$(grep -E "(^|/)$seq/$seq\.zip$" <<< "$listing" | head -n1) || member=
+    # The archives were made on a Mac: they also hold __MACOSX/ trees,
+    # AppleDouble "._*" files and .DS_Store. None of it is data; the
+    # __MACOSX/mav0 inside V1_01_easy.zip would otherwise look like a second
+    # mav0. Leave all of it out of every extraction.
+    local -a junk=(-x '__MACOSX/*' '*/__MACOSX/*' '._*' '*/._*' '.DS_Store' '*/.DS_Store')
     if [[ -n $member ]]; then
         unzip -q "$arch" "$member" -d "$tmp/outer"
-        unzip -q "$tmp/outer/$member" -d "$tmp/inner"
+        unzip -q "$tmp/outer/$member" -d "$tmp/inner" "${junk[@]}"
         m=$(find "$tmp/inner" -maxdepth 3 -type d -name mav0)
     else
         member=$(grep -E "(^|/)$seq/mav0/" <<< "$listing" | head -n1) || member=
@@ -139,7 +144,7 @@ fetch_seq() {
   First entries of the archive:
 $(head -n 15 <<< "$listing")"
         local prefix=${member%%mav0/*}
-        unzip -q "$arch" "${prefix}mav0/*" -d "$tmp/inner"
+        unzip -q "$arch" "${prefix}mav0/*" -d "$tmp/inner" "${junk[@]}"
         m=$tmp/inner/${prefix}mav0
     fi
     [[ -n $m && $(wc -l <<< "$m") -eq 1 && -d $m ]] || die "$seq: expected exactly one mav0 directory after extraction, found: ${m:-none}"

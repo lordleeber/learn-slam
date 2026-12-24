@@ -204,3 +204,23 @@ def test_corrupt_member_elsewhere_in_archive_fails(env):
     r = fetch(env, "MH_01_easy")
     assert r.returncode != 0
     assert "crc" in (r.stdout + r.stderr).lower()
+
+
+def test_macos_metadata_in_the_sequence_zip_is_ignored(env):
+    # Real Vicon Room 1 archive: the inner V1_01_easy.zip was made on a Mac and
+    # also holds __MACOSX/mav0/... (AppleDouble "._*" files). Those are not data:
+    # they must not count as a second mav0, and must not land in the dataset.
+    inner = sequence_files()
+    for name in list(inner):
+        d, base = name.rsplit("/", 1)
+        inner[f"__MACOSX/{d}/._{base}"] = b"\x00\x05\x16\x07 appledouble"
+    srv(env, "v1.zip").write_bytes(zip_bytes(
+        {"vicon_room1/V1_01_easy/V1_01_easy.zip": zip_bytes(inner),
+         "vicon_room1/V1_01_easy/._V1_01_easy.zip": b"appledouble",
+         "vicon_room1/__MACOSX/._x": b"appledouble"}))
+    r = fetch(env, "V1_01_easy")
+    assert r.returncode == 0, r.stdout + r.stderr
+    from pathlib import Path
+    root = Path(env["EUROC_DIR"]) / "V1_01_easy"
+    assert not list(root.rglob("._*")) and not list(root.rglob("__MACOSX"))
+    assert len(list((root / "mav0" / "cam0" / "data").glob("*.png"))) == 3
