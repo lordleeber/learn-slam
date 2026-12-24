@@ -10,6 +10,7 @@
 #                              even a one-line one, or a rebuild loses it)
 # What it writes (all git-ignored):
 #   third_party/src/<name>     source checked out at the pinned commit
+#                              (kind=orbslam3 also builds INTO it, see below)
 #   third_party/build/<name>   CMake build tree
 #   third_party/install/       shared install prefix (CMAKE_PREFIX_PATH)
 #   third_party/stamps/<name>  what was built: commit, args, patch hashes
@@ -17,6 +18,9 @@
 #
 # Idempotent: a component is skipped ONLY when its stamp matches what the
 # lock and patches ask for now AND every file it installed still exists.
+# deps=<a,b> in the lock: the component is built against those (earlier)
+# components, so their stamps are part of its stamp: rebuilding a
+# dependency rebuilds everything that depends on it.
 # Fail loud: any other surprise stops the script with exit 1 (missing
 # system package, source at another commit, a patch that neither applies
 # nor is already applied, a hand-edited source tree). Usage errors exit 2.
@@ -62,13 +66,20 @@ while read -r name rest || [[ -n ${name:-} ]]; do  # keep a last line with no ne
         F["$name.${kv%%=*}"]=${kv#*=}
     done
     case ${F[$name.kind]:-} in
-        cmake) for k in url commit; do
+        cmake|orbslam3) for k in url commit; do
                    [[ -n ${F[$name.$k]:-} ]] || die "$LOCK: $name needs $k="; done
                [[ ${F[$name.commit]} =~ ^[0-9a-f]{40}$ ]] \
                    || die "$LOCK: $name commit must be a full 40-hex hash" ;;
         pip)   [[ -n ${F[$name.requirements]:-} ]] || die "$LOCK: $name needs requirements=" ;;
         *)     die "$LOCK: $name has unknown kind '${F[$name.kind]:-}'" ;;
     esac
+    IFS=, read -r -a ds <<< "${F[$name.deps]:-}"
+    for d in "${ds[@]}"; do
+        [[ -z $d ]] && continue
+        known=no
+        for n in "${NAMES[@]}"; do [[ $n == "$d" && $n != "$name" ]] && known=yes; done
+        [[ $known == yes ]] || die "$LOCK: $name has deps=$d, which is not an earlier line of the lock"
+    done
 done < "$LOCK"
 
 SELECTED=("${NAMES[@]}")
@@ -79,7 +90,11 @@ if (($#)); then
         found=no
         for n in "${NAMES[@]}"; do [[ $n == "$want" ]] && found=yes; done
         [[ $found == yes ]] || { echo "unknown component '$want' (lock has: ${NAMES[*]})" >&2; exit 2; }
-        SELECTED+=("$want")
+    done
+    # build in lock order, whatever order the names were given in, so a
+    # dependency is always built before what depends on it
+    for n in "${NAMES[@]}"; do
+        for want in "$@"; do [[ $want == "$n" ]] && { SELECTED+=("$n"); break; }; done
     done
 fi
 
@@ -94,8 +109,9 @@ for n in "${SELECTED[@]}"; do
         if [[ $status != "install ok installed" ]]; then missing_apt+=("$p"); fi
     done
     case ${F[$n.kind]} in
-        cmake) need_cmd git "apt-get install git"; need_cmd cmake "apt-get install cmake"
-               need_cmd c++ "apt-get install build-essential" ;;
+        cmake|orbslam3) need_cmd git "apt-get install git"; need_cmd cmake "apt-get install cmake"
+               need_cmd c++ "apt-get install build-essential"
+               need_cmd tar "apt-get install tar" ;;
         pip)   need_cmd "$PYTHON" "apt-get install python3"
                "$PYTHON" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' \
                    || die "$PYTHON is $("$PYTHON" -V 2>&1); evo needs Python >= 3.11" ;;
@@ -195,6 +211,17 @@ install_complete() {  # build dir -> 0 if every installed file still exists
     while IFS= read -r f || [[ -n $f ]]; do [[ -e $f ]] || return 1; done < "$m"
 }
 
+deps_stamp() {  # name -> one line per dependency: its name and stamp hash
+    local name=$1 d ds
+    IFS=, read -r -a ds <<< "${F[$name.deps]:-}"
+    for d in "${ds[@]}"; do
+        [[ -z $d ]] && continue
+        [[ -s $TP/stamps/$d ]] || die "$name depends on $d, which is not built yet.
+  Build it first: $0 $d $name"
+        echo "dep=$d $(sha256_of < "$TP/stamps/$d")"
+    done
+}
+
 do_cmake() {
     local name=$1 url=${F[$1.url]} commit=${F[$1.commit]}
     local src=$TP/src/$name build=$TP/build/$name stamp=$TP/stamps/$name
@@ -212,6 +239,7 @@ do_cmake() {
         echo "cmake=${F[$name.cmake]:-}"
         for p in "${used[@]}"; do echo "patch=$(basename "$p") $(sha256_of < "$p")"; done
         echo "tree=$(git -C "$src" diff HEAD --binary | sha256_of)"
+        deps_stamp "$name"
     )
     if [[ -f $stamp ]] && [[ $(cat "$stamp") == "$want" ]] && install_complete "$build"; then
         echo "[skip] $name: built at ${commit:0:12}, stamp matches, install complete"
@@ -224,6 +252,80 @@ do_cmake() {
     cmake --build "$build" -j "$JOBS"
     uninstall_previous "$build"
     cmake --install "$build"
+    printf '%s\n' "$want" > "$stamp.tmp"
+    mv "$stamp.tmp" "$stamp"
+}
+
+# ---- kind=orbslam3 ---------------------------------------------------------
+# ORB-SLAM3 v1.0 has no install step. This replays its build.sh: build
+# Thirdparty/DBoW2 and Thirdparty/g2o (each writes its .so to <dir>/lib),
+# unpack Vocabulary/ORBvoc.txt.tar.gz, then build the main project, which
+# writes lib/libORB_SLAM3.so and the example binaries INTO THE SOURCE TREE
+# (upstream sets CMAKE_LIBRARY_OUTPUT_DIRECTORY and RUNTIME_OUTPUT_DIRECTORY
+# to ${PROJECT_SOURCE_DIR}/...). Upstream's .gitignore ignores all of those,
+# so the hand-edit check still sees a clean tree. Only the build trees go to
+# third_party/build/<name>/{DBoW2,g2o,main}. Thirdparty/Sophus is header-only
+# and needs no build (build.sh builds only its tests).
+# "Complete" = every file in ORB_OUTPUTS exists; they are deleted before a
+# rebuild so a failed build can never leave old binaries that look done.
+ORB_OUTPUTS=(
+    lib/libORB_SLAM3.so
+    Thirdparty/DBoW2/lib/libDBoW2.so
+    Thirdparty/g2o/lib/libg2o.so
+    Vocabulary/ORBvoc.txt
+    Examples/Monocular/mono_euroc
+    Examples/Stereo/stereo_euroc
+    Examples/Monocular-Inertial/mono_inertial_euroc
+    Examples/Stereo-Inertial/stereo_inertial_euroc
+)
+
+do_orbslam3() {
+    local name=$1 url=${F[$1.url]} commit=${F[$1.commit]}
+    local src=$TP/src/$name build=$TP/build/$name stamp=$TP/stamps/$name
+    local -a args=()
+    IFS=, read -r -a args <<< "${F[$name.cmake]:-}"
+    fetch_source "$name" "$url" "$commit" "$src"
+    apply_patches "$name" "$src"
+    local -a used=("${USED_PATCHES[@]}")
+    check_tree_matches_patches "$name" "$src" "${used[@]}"
+
+    local want p o complete=yes
+    want=$(
+        echo "name=$name"
+        echo "kind=orbslam3"
+        echo "commit=$commit"
+        echo "cmake=${F[$name.cmake]:-}"
+        for p in "${used[@]}"; do echo "patch=$(basename "$p") $(sha256_of < "$p")"; done
+        echo "tree=$(git -C "$src" diff HEAD --binary | sha256_of)"
+        deps_stamp "$name"
+    )
+    for o in "${ORB_OUTPUTS[@]}"; do [[ -e $src/$o ]] || complete=no; done
+    if [[ -f $stamp ]] && [[ $(cat "$stamp") == "$want" ]] && [[ $complete == yes ]]; then
+        echo "[skip] $name: built at ${commit:0:12}, stamp matches, all outputs present"
+        return 0
+    fi
+    echo "[build] $name @ ${commit:0:12}"
+    rm -f -- "$stamp"
+    for o in "${ORB_OUTPUTS[@]}"; do rm -f -- "${src:?}/$o"; done
+    local sub
+    for sub in DBoW2 g2o; do
+        cmake -S "$src/Thirdparty/$sub" -B "$build/$sub" -DCMAKE_BUILD_TYPE=Release
+        cmake --build "$build/$sub" -j "$JOBS"
+    done
+    # unpack to a temporary file in the BUILD tree first, then move it in:
+    # an interrupted tar must leave neither a half-written ORBvoc.txt that
+    # counts as an output, nor a stray file in the source tree (upstream's
+    # .gitignore would not ignore it, and the hand-edit check would stop
+    # every later run)
+    mkdir -p "$build"
+    tar -xzf "$src/Vocabulary/ORBvoc.txt.tar.gz" -O ORBvoc.txt > "$build/ORBvoc.txt.partial"
+    mv "$build/ORBvoc.txt.partial" "$src/Vocabulary/ORBvoc.txt"
+    cmake -S "$src" -B "$build/main" -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_PREFIX_PATH="$PREFIX" "${args[@]}"
+    cmake --build "$build/main" -j "$JOBS"
+    for o in "${ORB_OUTPUTS[@]}"; do
+        [[ -e $src/$o ]] || die "$name: build finished but $o is missing"
+    done
     printf '%s\n' "$want" > "$stamp.tmp"
     mv "$stamp.tmp" "$stamp"
 }
@@ -282,8 +384,9 @@ PY
 
 for n in "${SELECTED[@]}"; do
     case ${F[$n.kind]} in
-        cmake) do_cmake "$n" ;;
-        pip)   do_pip "$n" ;;
+        cmake)    do_cmake "$n" ;;
+        orbslam3) do_orbslam3 "$n" ;;
+        pip)      do_pip "$n" ;;
     esac
 done
 echo "done: ${SELECTED[*]}"

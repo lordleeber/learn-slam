@@ -1,0 +1,44 @@
+learn-slam patch for ORB-SLAM3 v1.0 (UZ-SLAMLab/ORB_SLAM3 @ 4452a3c4ab75).
+License: this is a change to GPLv3 code and is itself GPLv3 (GPL-3.0-or-later,
+as ORB-SLAM3). Applied by scripts/setup_third_party.sh in file-name order.
+
+Why: LoopClosing has 'bool mnFullBAIdx' and increments it in three places.
+Incrementing a bool is ill-formed since C++17 (it was deprecated before), so
+the C++17 switch of 0001 turns these into errors. In C++11, ++ on a bool
+always sets it to true; writing 'mnFullBAIdx = true' keeps exactly that
+behaviour. (Upstream probably meant an int counter, so that a running
+global BA notices a newer one; with a bool that only works the first time.
+Fixing it would change ORB-SLAM3's behaviour, which this step must not do;
+noted in docs/baseline.md.)
+
+diff --git a/src/LoopClosing.cc b/src/LoopClosing.cc
+index 319afb5..46c44d9 100644
+--- a/src/LoopClosing.cc
++++ b/src/LoopClosing.cc
+@@ -982,7 +982,7 @@ void LoopClosing::CorrectLoop()
+         unique_lock<mutex> lock(mMutexGBA);
+         mbStopGBA = true;
+ 
+-        mnFullBAIdx++;
++        mnFullBAIdx = true;  // learn-slam: was mnFullBAIdx++ on a bool (ill-formed in C++17); same effect
+ 
+         if(mpThreadGBA)
+         {
+@@ -1233,7 +1233,7 @@ void LoopClosing::MergeLocal()
+         unique_lock<mutex> lock(mMutexGBA);
+         mbStopGBA = true;
+ 
+-        mnFullBAIdx++;
++        mnFullBAIdx = true;  // learn-slam: was mnFullBAIdx++ on a bool (ill-formed in C++17); same effect
+ 
+         if(mpThreadGBA)
+         {
+@@ -1806,7 +1806,7 @@ void LoopClosing::MergeLocal2()
+         unique_lock<mutex> lock(mMutexGBA);
+         mbStopGBA = true;
+ 
+-        mnFullBAIdx++;
++        mnFullBAIdx = true;  // learn-slam: was mnFullBAIdx++ on a bool (ill-formed in C++17); same effect
+ 
+         if(mpThreadGBA)
+         {

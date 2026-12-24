@@ -1,0 +1,809 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step 2：ORB-SLAM3 重建腳本與 EuRoC 離線基線</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* learn-slam book — shared styles (every chapter inlines this same file).
+   Dark only, desktop, 1080px. Palette after a metro map: each line colour is
+   one kind of actor, fixed for the whole book (see the legend on index.html). */
+:root{
+  color-scheme:dark;
+  --bg:#0e1116; --panel:#161b23; --panel2:#1c2330; --rule:#2a3342;
+  --ink:#e8ecf2; --muted:#9aa6b8; --dim:#6b778a;
+  --ours:#4d8dff;     /* our scripts and tools (blue line)          */
+  --third:#ffb400;    /* third-party programs: evo, CMake, git, curl */
+  --sys:#19c27a;      /* the machine: OS, apt packages, GPU driver   */
+  --ext:#ff5147;      /* outside sources: GitHub, ETH, PyPI          */
+  --ok:#19c27a; --bad:#ff5147; --key:#ffcf5c;
+  --mono:"JetBrains Mono","Noto Sans Mono",ui-monospace,monospace;
+  --sans:"Figtree","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.7 var(--sans);overflow-x:clip}
+.wrap{max-width:67.5rem;margin:0 auto;padding:0 1.25rem}
+a{color:#8fb6ff;text-underline-offset:3px}
+h1,h2,h3,h4{line-height:1.2;margin:2.2em 0 .6em}
+h1{font-size:46px;font-weight:800;line-height:1.05;margin:.3em 0 .4em}
+h2{font-size:30px;font-weight:800;padding-top:.6em;border-top:1px solid var(--rule)}
+h3{font-size:21px;font-weight:700}
+h4{font-size:17px;font-weight:700;color:var(--muted);margin-top:1.6em}
+p,li{margin:.5em 0}
+code{font-family:var(--mono);font-size:.88em;background:var(--panel2);padding:.08em .35em;border-radius:4px;overflow-wrap:anywhere}
+strong.ok{color:var(--ok)} strong.bad{color:var(--bad)} strong.key{color:var(--key)}
+
+/* top and bottom navigation */
+nav.book{display:flex;justify-content:space-between;gap:1rem;padding:14px 0;font-size:15px;border-bottom:1px solid var(--rule)}
+nav.book.bottom{border-bottom:0;border-top:1px solid var(--rule);margin-top:3rem}
+nav.book .off{color:var(--dim)}
+
+/* chapter head */
+.badge{display:inline-block;background:var(--ours);color:#fff;font-weight:800;font-size:14px;padding:3px 12px;border-radius:999px;margin-top:2.2rem}
+.lede{font-size:19px;color:#cfd6e2}
+.guide{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:1.4rem 0}
+.guide div{background:var(--panel);border-radius:10px;padding:14px 16px}
+.guide b{display:block;color:var(--muted);font-size:14px;font-weight:600;margin-bottom:4px}
+
+/* tables */
+.tw{overflow-x:auto;margin:1rem 0}
+table{border-collapse:collapse;width:100%;font-size:15.5px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--rule)}
+th{color:var(--muted);font-weight:600;font-size:14px}
+td.new{color:var(--ours);font-weight:700}
+
+/* boxes */
+.box{background:var(--panel);border-left:4px solid var(--ours);border-radius:0 10px 10px 0;padding:12px 18px;margin:1.2rem 0}
+.box.warn{border-left-color:var(--third)}
+.box.sim{border-left-color:var(--ext)}
+.box > b:first-child{display:block;margin-bottom:2px}
+
+/* command blocks vs output blocks: two different looks, one marker each */
+.cmd,.out{margin:1rem 0;border-radius:10px;overflow:hidden}
+.cmd .lab,.out .lab{font-size:13px;padding:5px 14px;color:var(--muted)}
+.cmd{background:#101a2c;border-left:4px solid var(--ours)}
+.cmd .lab::before{content:"貼上執行 · "; color:var(--ours);font-weight:700}
+.out{background:#0b0d11;border:1px solid var(--rule)}
+.out .lab::before{content:"輸出 · ";color:var(--third);font-weight:700}
+pre{margin:0;padding:12px 16px;overflow-x:auto;font:14px/1.55 var(--mono);color:#dfe5ee}
+.out pre{color:#c9d1dc}
+.n{display:inline-block;min-width:1.45em;height:1.45em;line-height:1.45em;text-align:center;border-radius:50%;background:var(--third);color:#111;font:700 12px var(--sans);margin-left:.4em}
+
+/* source excerpts */
+figure.code{margin:1.2rem 0;background:#0b0d11;border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+figure.code figcaption{font-size:13.5px;color:var(--muted);padding:6px 14px;border-bottom:1px solid var(--rule)}
+figure.code pre{padding:10px 0}
+figure.code .l{display:block;padding:0 16px 0 0}
+figure.code .l::before{content:attr(data-n);display:inline-block;width:3.4em;padding-right:1em;text-align:right;color:var(--dim);user-select:none}
+figure.code .l.hl{background:#1f2a3d;box-shadow:inset 3px 0 0 var(--ours)}
+figure.code .c{color:#7d8aa0}
+
+/* figures */
+figure.fig{margin:1.6rem 0;background:var(--panel);border-radius:12px;padding:14px;overflow-x:auto}
+figure.fig svg{width:100%;height:auto;display:block}
+figure.fig figcaption{font-size:14.5px;color:var(--muted);margin-top:8px}
+.s-box{fill:var(--panel2);stroke:var(--rule);stroke-width:1.5}
+.s-lbl{fill:var(--ink);font:13px var(--sans)}
+.s-sm{fill:var(--muted);font:11.5px var(--sans)}
+.s-mono{fill:var(--muted);font:11.5px var(--mono);font-variant-ligatures:none}
+.s-key{fill:var(--key);font:12.5px var(--mono);font-variant-ligatures:none}
+.s-ours{stroke:var(--ours)} .s-third{stroke:var(--third)} .s-sys{stroke:var(--sys)} .s-ext{stroke:var(--ext)}
+svg a{cursor:pointer} svg a:hover .s-box{stroke:var(--ink)}
+
+/* legend */
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14.5px;margin:.8rem 0}
+.legend span::before{content:"";display:inline-block;width:22px;height:5px;border-radius:3px;margin-right:7px;vertical-align:middle;background:var(--c)}
+
+/* common-mistakes grid */
+.mistakes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:1.2rem 0}
+.mistakes div{background:var(--panel);border-radius:10px;padding:14px 16px;font-size:15.5px}
+.mistakes h4{margin:0 0 6px;color:var(--ink);font-size:16px}
+.mistakes p{margin:.3em 0}
+.mistakes p b{color:var(--muted);font-weight:600}
+
+details{background:var(--panel);border-radius:10px;padding:10px 16px;margin:.6rem 0}
+summary{cursor:pointer;font-weight:600}
+
+/* index page */
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.card{display:block;background:var(--panel);border-radius:12px;padding:16px 18px;text-decoration:none;color:var(--ink);border-left:5px solid var(--ours)}
+.card.off{border-left-color:var(--rule);color:var(--dim)}
+.card b{display:block;font-size:18px;margin-bottom:4px}
+
+.legend{display:flex;flex-wrap:wrap;gap:18px;font-size:14px;color:var(--muted);margin:.4rem 0 1rem}
+.legend span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;border:2px solid var(--c)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step01.html">← Step 1</a><span class="off">Step 3（還沒寫）→</span></nav>
+
+<span class="badge">Step 2</span>
+<h1>ORB-SLAM3 重建腳本與 EuRoC 離線基線</h1>
+<p class="lede">這一步第一次跑真的 SLAM：在 Ubuntu 24.04 上照 repo 把 ORB-SLAM3 編起來（<strong class="key">只改讓它編得過的地方，不改演算法</strong>），用四種感測器模式各跑 EuRoC 兩段序列 5 次，量出全書第一組 SLAM 基線。之後每個碰到 SLAM 的 step，都拿這組數字當對照組。</p>
+
+<div class="box"><b>先認識幾個名詞</b>這一章第一次碰到、後面會一直用的東西：
+<div class="tw"><table>
+<tr><th>名詞</th><th>是什麼</th><th>這一章為什麼碰到它</th></tr>
+<tr><td>ORB-SLAM3</td><td>西班牙 Zaragoza 大學的開源 SLAM 系統（GPLv3）。用 ORB 特徵點追蹤、關鍵影格與光束法平差（BA）建圖、詞袋做迴環；支援單目、雙目、RGB-D，以及加上 IMU 的版本</td><td>全書整合用的 SLAM 引擎（ROADMAP 決策 2）；這一步把它建起來、量基線</td></tr>
+<tr><td>四種模式</td><td><b>mono</b>（只用左相機）、<b>stereo</b>（左右相機）、<b>mono_inertial</b>（左相機＋IMU）、<b>stereo_inertial</b>（雙目＋IMU）。EuRoC 每段序列四種都能跑</td><td>每種模式各量一組基線；最終鏈路用 stereo_inertial</td></tr>
+<tr><td>Pangolin</td><td>一個 OpenGL 視窗與繪圖函式庫；ORB-SLAM3 的即時畫面（viewer）用它畫</td><td>ORB-SLAM3 編譯時一定要有它，即使不開畫面</td></tr>
+<tr><td>DBoW2、g2o</td><td>ORB-SLAM3 自帶在 <code>Thirdparty/</code> 的兩個函式庫：DBoW2 做詞袋（迴環偵測），g2o 做圖最佳化（BA）</td><td>要先編這兩個，主程式才編得起來（§3）</td></tr>
+<tr><td>詞彙檔 ORBvoc.txt</td><td>DBoW2 的詞典：事先從大量影像訓練好的 ORB 特徵分類樹，約 145 MB 的文字檔，repo 裡是壓縮檔</td><td>每次啟動都要讀它；建置時要先解壓（§3）</td></tr>
+<tr><td>T_w_c0、T_w_r1、T_w_b</td><td>位姿的寫法：T_w_c0 是「左相機 c0 在世界座標 w 裡的位姿」，T_w_r1 是「<b>校正（rectify）後</b>的左相機」，T_w_b 是「IMU 機體 b 在世界裡的位姿」</td><td>ORB-SLAM3 不同模式存的是不同的東西，評估時要拿對的真值比（§5）</td></tr>
+<tr><td>外參 T_BS</td><td>EuRoC 每個感測器資料夾裡 <code>sensor.yaml</code> 的 4×4 矩陣：這個感測器 S 在機體座標 B（就是 IMU）裡的位姿。cam0 的平移約 7 cm</td><td>用它把 IMU 真值換成相機真值（§5）</td></tr>
+<tr><td>非決定性</td><td>同一份程式、同一份資料，跑兩次結果不一樣。ORB-SLAM3 有追蹤、建圖、迴環三條執行緒，誰先做完不固定</td><td>所以每組要跑 5 次、記中位數和範圍（ROADMAP G2）</td></tr>
+</table></div></div>
+
+<h3>這一章動到的檔案</h3>
+<div class="tw"><table>
+<tr><th>小節</th><th>檔案</th><th>做什麼</th></tr>
+<tr><td><a href="#s3">§3</a></td><td>scripts/third_party.lock</td><td>加兩行：Pangolin 0.9.6、ORB-SLAM3 v1.0，各釘一個 commit</td></tr>
+<tr><td><a href="#s3">§3</a></td><td>scripts/setup_third_party.sh</td><td>新的元件種類 <code>kind=orbslam3</code>（照上游 build.sh 在原始碼目錄裡建）與 <code>deps=</code>（依賴重建就跟著重建）</td></tr>
+<tr><td><a href="#s4">§4</a></td><td class="new">patches/orbslam3/0001～0003</td><td>讓 ORB-SLAM3 在 24.04 編得過的兩個修改，加一個關畫面的開關；都標明 GPLv3</td></tr>
+<tr><td><a href="#s5">§5</a></td><td class="new">scripts/run_orbslam3_euroc.sh</td><td>每組（序列、模式）跑 N 次：關畫面、限時、自己收屍、評估、存每次的紀錄</td></tr>
+<tr><td><a href="#s5">§5</a></td><td class="new">tools/euroc_cam_gt.py</td><td>把 EuRoC 的 IMU 真值換成左相機真值</td></tr>
+<tr><td><a href="#s5">§5</a></td><td>tools/trajio.py</td><td>讀 ORB-SLAM3 存的軌跡格式（新格式 <code>orbslam3</code>）</td></tr>
+<tr><td><a href="#s6">§6</a></td><td class="new">tools/summarize_orbslam3.py</td><td>把每次的紀錄彙整成中位數、最小、最大與失敗次數</td></tr>
+<tr><td><a href="#s6">§6</a></td><td>docs/baseline.md</td><td>追加 step-2 段：ORB-SLAM3 的 EuRoC 基線、容差、踩坑</td></tr>
+<tr><td>—</td><td>ROADMAP.md、README.md、CLAUDE.md、.gitignore、tests/</td><td>打勾與修正容差、進度照實寫、建置與合併流程、忽略 <code>out/</code>、pytest</td></tr>
+</table></div>
+
+<div class="guide">
+<div><b>一句話</b>ORB-SLAM3 照 repo 重建得出來，四種模式在 EuRoC 上的精度與抖動有了第一組基線。</div>
+<div><b>這一章的互動雙方</b>我們的腳本 ↔ ORB-SLAM3 的範例程式（建置、執行、收屍）；ORB-SLAM3 存的軌跡 ↔ EuRoC 真值（評估）。</div>
+<div><b>這一步不做</b>不改 ORB-SLAM3 的演算法與參數；不碰 ROS 2（step-3）、不碰 Gazebo 與 PX4（step-4）。</div>
+</div>
+
+<div class="box"><b>這一章停在哪個版本</b>PR 進行中：章裡的節錄讀的是 <code>step-2</code> 分支的工作目錄。合併之後，會用一個只改 docs 的 commit 把它釘在合併 commit。</div>
+
+<div class="box warn"><b>這一章的數字是在哪台機器量的</b>全部在一台雲端 Ubuntu 24.04 容器上實跑：4 個邏輯核心、15.7 GiB RAM、<b>沒有 GPU</b>（poyi 決定基線先記這台）。ORB-SLAM3 不用 GPU，但它照影像時間戳<b>即時</b>播放，核心數不同時結果可能不同；你的數字和章裡不一樣時，先看 §6 的「抖動範圍」。</div>
+
+<h2 id="s1">1. 為什麼需要這一步</h2>
+<p>後面的 step 會把 ORB-SLAM3 接進 ROS 2、接進 Gazebo、最後接進飛控。每接一層，數字變差的時候都要問：是新接的那一層有問題，還是 ORB-SLAM3 本來就這樣？這一步先在最單純的環境（離線讀檔、沒有 ROS、沒有模擬器）回答「本來就這樣」是多少：</p>
+<div class="tw"><table>
+<tr><th>問題</th><th>不處理會怎樣</th><th>這一步的做法</th></tr>
+<tr><td>ORB-SLAM3 上游只測過 Ubuntu 16.04／18.04，<code>CMakeLists.txt</code> 寫死 C++11（ROADMAP G1）</td><td>每個人在 24.04 上各自亂改一通，改了什麼沒人記得</td><td>所有修改都是 <code>patches/orbslam3/</code> 裡的檔案，由腳本套用（§4）</td></tr>
+<tr><td>它沒有 <code>make install</code>，成品都留在原始碼目錄裡</td><td>step-1 的「看安裝清單判斷是否建好」用不上</td><td>新的元件種類 <code>kind=orbslam3</code>，用固定的成品清單判斷（§3）</td></tr>
+<tr><td>多執行緒，結果每次不同（G2）</td><td>跑一次的數字拿來比，差一點就以為改壞了</td><td>每組跑 5 次，記中位數、最小、最大、失敗次數（§6）</td></tr>
+<tr><td>範例程式預設開視窗；遠端／無頭執行會出事（G3）</td><td>批次跑不起來，或畫圖搶走 CPU</td><td>加一個環境變數開關，批次一律關（§4、§5）</td></tr>
+<tr><td>單目與雙目存的是<b>相機</b>位姿（雙目還是校正後的相機），EuRoC 真值是 <b>IMU</b> 位姿</td><td>相機和 IMU 之間約 7 cm 的距離被算成誤差；座標軸差的那 0.62° 被算進 RPE</td><td>每種模式比它自己那個座標的真值（§5）</td></tr>
+</table></div>
+
+<h2 id="s2">2. 全景：從鎖定檔到一張基線表</h2>
+<div class="legend"><span style="--c:var(--ours)">我們寫的腳本與工具</span><span style="--c:var(--third)">第三方程式（ORB-SLAM3、Pangolin、evo）</span><span style="--c:var(--sys)">這台機器</span><span style="--c:var(--ext)">外部來源（GitHub、ETH）</span></div>
+<figure class="fig">
+<svg viewBox="0 0 900 330" role="img" aria-label="setup_third_party.sh 從 GitHub 抓 Pangolin 與 ORB-SLAM3、套 patch 建好；run_orbslam3_euroc.sh 每次執行一個範例程式，存下的軌跡由 eval_traj.py 對真值評估，最後彙整成 summary.md 寫進基線">
+<defs><marker id="b1" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="var(--muted)"/></marker></defs>
+<rect x="10" y="20" width="160" height="56" rx="10" class="s-box s-ext" stroke-width="2.5"/>
+<text class="s-lbl" x="90" y="44" text-anchor="middle">GitHub</text>
+<text class="s-sm" x="90" y="62" text-anchor="middle">Pangolin、ORB-SLAM3</text>
+<a href="#s3"><rect x="210" y="20" width="200" height="56" rx="10" class="s-box s-ours" stroke-width="2.5"/>
+<text class="s-key" x="310" y="44" text-anchor="middle">setup_third_party.sh</text>
+<text class="s-sm" x="310" y="62" text-anchor="middle">§3 釘 commit、§4 套 patch</text></a>
+<rect x="450" y="20" width="200" height="56" rx="10" class="s-box s-third" stroke-width="2.5"/>
+<text class="s-lbl" x="550" y="44" text-anchor="middle">ORB-SLAM3 範例程式</text>
+<text class="s-sm" x="550" y="62" text-anchor="middle">mono_euroc 等四支</text>
+<rect x="690" y="20" width="200" height="56" rx="10" class="s-box s-ext" stroke-width="2.5"/>
+<text class="s-lbl" x="790" y="44" text-anchor="middle">EuRoC（step-1 下載）</text>
+<text class="s-sm" x="790" y="62" text-anchor="middle">影像、IMU、真值</text>
+<line x1="170" y1="48" x2="206" y2="48" stroke="var(--muted)" stroke-width="2" marker-end="url(#b1)"/>
+<line x1="410" y1="48" x2="446" y2="48" stroke="var(--muted)" stroke-width="2" marker-end="url(#b1)"/>
+<a href="#s5"><rect x="210" y="130" width="440" height="64" rx="10" class="s-box s-ours" stroke-width="2.5"/>
+<text class="s-key" x="430" y="156" text-anchor="middle">run_orbslam3_euroc.sh</text>
+<text class="s-sm" x="430" y="176" text-anchor="middle">§5 每組（序列 × 模式）跑 N 次：關畫面、限時、收屍、評估</text></a>
+<line x1="550" y1="76" x2="550" y2="126" stroke="var(--muted)" stroke-width="2" marker-end="url(#b1)"/>
+<line x1="790" y1="76" x2="790" y2="160" stroke="var(--muted)" stroke-width="2"/>
+<line x1="790" y1="160" x2="654" y2="160" stroke="var(--muted)" stroke-width="2" marker-end="url(#b1)"/>
+<rect x="10" y="240" width="200" height="56" rx="10" class="s-box s-third" stroke-width="2.5"/>
+<text class="s-key" x="110" y="264" text-anchor="middle">f_traj.txt</text>
+<text class="s-sm" x="110" y="282" text-anchor="middle">ORB-SLAM3 存的軌跡</text>
+<a href="#s5"><rect x="250" y="240" width="220" height="56" rx="10" class="s-box s-ours" stroke-width="2.5"/>
+<text class="s-key" x="360" y="264" text-anchor="middle">eval_traj.py（step-1）</text>
+<text class="s-sm" x="360" y="282" text-anchor="middle">對 cam0 或 IMU 真值</text></a>
+<a href="#s6"><rect x="510" y="240" width="170" height="56" rx="10" class="s-box s-ours" stroke-width="2.5"/>
+<text class="s-key" x="595" y="264" text-anchor="middle">summarize</text>
+<text class="s-sm" x="595" y="282" text-anchor="middle">§6 中位數與範圍</text></a>
+<rect x="720" y="240" width="170" height="56" rx="10" class="s-box s-ours" stroke-width="2.5"/>
+<text class="s-key" x="805" y="264" text-anchor="middle">docs/baseline.md</text>
+<text class="s-sm" x="805" y="282" text-anchor="middle">step-2 段</text>
+<line x1="260" y1="194" x2="130" y2="236" stroke="var(--muted)" stroke-width="2" marker-end="url(#b1)"/>
+<line x1="210" y1="268" x2="246" y2="268" stroke="var(--muted)" stroke-width="2" marker-end="url(#b1)"/>
+<line x1="470" y1="268" x2="506" y2="268" stroke="var(--muted)" stroke-width="2" marker-end="url(#b1)"/>
+<line x1="680" y1="268" x2="716" y2="268" stroke="var(--muted)" stroke-width="2" marker-end="url(#b1)"/>
+</svg>
+<figcaption>圖 2.1 — 上排建置一次；下排每組跑 N 次、每次一份軌跡，評估後彙整成一張表。方框可以點，跳到介紹它的那一節。</figcaption>
+</figure>
+
+<h2 id="s3">3. setup_third_party.sh 怎麼建 ORB-SLAM3</h2>
+<h3>先跑一次：在新 clone 上建兩次</h3>
+<div class="cmd"><div class="lab">在 repo 根目錄（step-1 的 apt 套件之外，還要先裝 CLAUDE.md 列的 Pangolin／ORB-SLAM3 套件；缺了腳本會印出 apt-get 指令）</div><pre>scripts/setup_third_party.sh pangolin orbslam3
+scripts/setup_third_party.sh pangolin orbslam3</pre></div>
+<div class="out"><div class="lab">第一次（新 clone 在 /tmp/fresh，雲端容器 2026-12-24，339 秒）：節錄，只留抓原始碼、套 patch、建置與結尾幾行，CMake 與編譯輸出（數千行）省略</div><pre>$ scripts/setup_third_party.sh pangolin orbslam3
+  fetching https://github.com/stevenlovegrove/Pangolin @ 3667bb76edcc
+[build] pangolin @ 3667bb76edcc <span class="n">1</span>
+  fetching https://github.com/UZ-SLAMLab/ORB_SLAM3 @ 4452a3c4ab75
+  [patch] 0001-build-with-cxx17-for-pangolin.patch: applied
+  [patch] 0002-bool-increment-is-ill-formed-in-cxx17.patch: applied
+  [patch] 0003-euroc-examples-viewer-switch.patch: applied
+[build] orbslam3 @ 4452a3c4ab75
+done: pangolin orbslam3
+  CMake packages: -DCMAKE_PREFIX_PATH=/tmp/fresh/third_party/install
+  Python tools:   /tmp/fresh/.venv/bin/python</pre></div>
+<div class="out"><div class="lab">第二次，完整輸出</div><pre>$ scripts/setup_third_party.sh pangolin orbslam3
+[skip] pangolin: built at 3667bb76edcc, stamp matches, install complete
+  [patch] 0001-build-with-cxx17-for-pangolin.patch: already applied
+  [patch] 0002-bool-increment-is-ill-formed-in-cxx17.patch: already applied
+  [patch] 0003-euroc-examples-viewer-switch.patch: already applied
+[skip] orbslam3: built at 4452a3c4ab75, stamp matches, all outputs present <span class="n">2</span>
+done: pangolin orbslam3
+  CMake packages: -DCMAKE_PREFIX_PATH=/tmp/fresh/third_party/install
+  Python tools:   /tmp/fresh/.venv/bin/python</pre></div>
+<ol>
+<li><span class="n">1</span> 鎖定檔照順序排：Pangolin 在前，因為 ORB-SLAM3 依賴它。只給 <code>orbslam3</code> 一個名字時，腳本會停下要你先建 Pangolin。</li>
+<li><span class="n">2</span> 第二次兩個都跳過。ORB-SLAM3 的「已經建好」不是看安裝清單（它沒有安裝步驟），而是看一份固定的成品清單（下面 ①）。</li>
+</ol>
+
+<h3>ORB-SLAM3 跟 step-1 的四個元件哪裡不一樣</h3>
+<p>step-1 的 <code>kind=cmake</code> 假設每個元件都是「設定、編譯、<code>cmake --install</code> 到共用目錄」，再用 CMake 寫的 <code>install_manifest.txt</code> 判斷有沒有裝完整。ORB-SLAM3 不是這樣：</p>
+<div class="tw"><table>
+<tr><th>你可能以為</th><th>實際上（ORB-SLAM3 v1.0）</th></tr>
+<tr><td>一個 <code>cmake</code> 專案</td><td>上游的 <code>build.sh</code> 依序建三個：<code>Thirdparty/DBoW2</code>、<code>Thirdparty/g2o</code>，最後才是主專案；中間還要解壓詞彙檔</td></tr>
+<tr><td>成品裝到 install 目錄</td><td>沒有 install 規則；<code>CMakeLists.txt</code> 把 <code>lib/libORB_SLAM3.so</code> 與範例程式直接輸出到<b>原始碼目錄</b>裡</td></tr>
+<tr><td>原始碼目錄裡多出成品，step-1 的「手改檢查」會報錯</td><td>上游的 <code>.gitignore</code> 第一行是 <code>*</code>（忽略所有沒有副檔名的檔），成品都被忽略，<code>git status</code> 還是乾淨的</td></tr>
+<tr><td>Pangolin 重建了，ORB-SLAM3 不用動</td><td>ORB-SLAM3 是對著 Pangolin 的標頭檔編的；Pangolin 換了 commit 或 patch，ORB-SLAM3 要跟著重建（下面 ②）</td></tr>
+</table></div>
+
+<h3>do_orbslam3 從頭到尾做了什麼</h3>
+<figure class="fig">
+<svg viewBox="0 0 900 300" role="img" aria-label="do_orbslam3 的流程：抓原始碼、套 patch、檢查手改，算出 stamp；stamp 相符且成品都在就跳過，否則刪舊成品、建 DBoW2 與 g2o、解壓詞彙檔、建主專案、確認成品、寫 stamp">
+<defs><marker id="b2" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="var(--muted)"/></marker></defs>
+<rect x="10" y="20" width="250" height="60" rx="10" class="s-box s-ours" stroke-width="2.5"/>
+<text class="s-lbl" x="135" y="44" text-anchor="middle">抓原始碼、套 patch、查手改</text>
+<text class="s-mono" x="135" y="64" text-anchor="middle">第 282–290 行（同 step-1）</text>
+<a href="#s3-2"><rect x="290" y="20" width="270" height="60" rx="10" class="s-box s-ours" stroke-width="2.5"/>
+<text class="s-lbl" x="425" y="44" text-anchor="middle">② stamp：commit、參數、patch、依賴</text>
+<text class="s-mono" x="425" y="64" text-anchor="middle">第 292–301 行</text></a>
+<a href="#s3-1"><rect x="590" y="20" width="300" height="60" rx="10" class="s-box s-ours" stroke-width="2.5"/>
+<text class="s-lbl" x="740" y="44" text-anchor="middle">① stamp 相符且成品都在？→ 跳過</text>
+<text class="s-mono" x="740" y="64" text-anchor="middle">第 302–305 行</text></a>
+<line x1="260" y1="50" x2="286" y2="50" stroke="var(--muted)" stroke-width="2" marker-end="url(#b2)"/>
+<line x1="560" y1="50" x2="586" y2="50" stroke="var(--muted)" stroke-width="2" marker-end="url(#b2)"/>
+<text class="s-sm" x="760" y="104" text-anchor="middle">否：要建</text>
+<line x1="740" y1="80" x2="740" y2="126" stroke="var(--muted)" stroke-width="2" marker-end="url(#b2)"/>
+<rect x="590" y="130" width="300" height="60" rx="10" class="s-box s-ours" stroke-width="2.5"/>
+<text class="s-lbl" x="740" y="154" text-anchor="middle">刪 stamp 與舊成品</text>
+<text class="s-mono" x="740" y="174" text-anchor="middle">第 309 行</text>
+<rect x="290" y="130" width="270" height="60" rx="10" class="s-box s-third" stroke-width="2.5"/>
+<text class="s-lbl" x="425" y="154" text-anchor="middle">建 DBoW2、g2o，解壓詞彙檔</text>
+<text class="s-mono" x="425" y="174" text-anchor="middle">第 311–322 行</text>
+<rect x="10" y="130" width="250" height="60" rx="10" class="s-box s-third" stroke-width="2.5"/>
+<text class="s-lbl" x="135" y="154" text-anchor="middle">建主專案（對著 Pangolin）</text>
+<text class="s-mono" x="135" y="174" text-anchor="middle">第 323–325 行</text>
+<line x1="590" y1="160" x2="564" y2="160" stroke="var(--muted)" stroke-width="2" marker-end="url(#b2)"/>
+<line x1="290" y1="160" x2="264" y2="160" stroke="var(--muted)" stroke-width="2" marker-end="url(#b2)"/>
+<rect x="10" y="230" width="550" height="56" rx="10" class="s-box s-ours" stroke-width="2.5"/>
+<text class="s-lbl" x="285" y="253" text-anchor="middle">每個成品都要在，才寫 stamp（缺一個就 exit 1）</text>
+<text class="s-mono" x="285" y="272" text-anchor="middle">第 327–330 行</text>
+<line x1="135" y1="190" x2="135" y2="226" stroke="var(--muted)" stroke-width="2" marker-end="url(#b2)"/>
+</svg>
+<figcaption>圖 2.2 — 藍框是我們的腳本自己做的事，琥珀框是交給上游的 CMake 專案。先刪舊成品再建：建到一半失敗時，不會留下舊的執行檔被誤認為建好了。</figcaption>
+</figure>
+
+<h3 id="s3-1">① 成品清單：憑什麼說「建好了」</h3>
+<figure class="code" data-src="scripts/setup_third_party.sh" data-rev="WORKTREE"><figcaption><code>scripts/setup_third_party.sh:259–280</code>（工作目錄）— 上游沒有安裝清單，就自己列一份成品清單</figcaption><pre data-start="259" data-hl="271,279"><code># ---- kind=orbslam3 ---------------------------------------------------------
+# ORB-SLAM3 v1.0 has no install step. This replays its build.sh: build
+# Thirdparty/DBoW2 and Thirdparty/g2o (each writes its .so to &lt;dir&gt;/lib),
+# unpack Vocabulary/ORBvoc.txt.tar.gz, then build the main project, which
+# writes lib/libORB_SLAM3.so and the example binaries INTO THE SOURCE TREE
+# (upstream sets CMAKE_LIBRARY_OUTPUT_DIRECTORY and RUNTIME_OUTPUT_DIRECTORY
+# to ${PROJECT_SOURCE_DIR}/...). Upstream's .gitignore ignores all of those,
+# so the hand-edit check still sees a clean tree. Only the build trees go to
+# third_party/build/&lt;name&gt;/{DBoW2,g2o,main}. Thirdparty/Sophus is header-only
+# and needs no build (build.sh builds only its tests).
+# "Complete" = every file in ORB_OUTPUTS exists; they are deleted before a
+# rebuild so a failed build can never leave old binaries that look done.
+ORB_OUTPUTS=(
+    lib/libORB_SLAM3.so
+    Thirdparty/DBoW2/lib/libDBoW2.so
+    Thirdparty/g2o/lib/libg2o.so
+    Vocabulary/ORBvoc.txt
+    Examples/Monocular/mono_euroc
+    Examples/Stereo/stereo_euroc
+    Examples/Monocular-Inertial/mono_inertial_euroc
+    Examples/Stereo-Inertial/stereo_inertial_euroc
+)
+</code></pre></figure>
+<p>清單只列這一章用得到的東西：主函式庫、兩個 Thirdparty 函式庫、詞彙檔、四支 EuRoC 範例。每次判斷「已經建好」都要清單裡每個檔案都在；刪掉任何一個（測試裡刪的是 <code>stereo_euroc</code>、詞彙檔、<code>libg2o.so</code>），下一次就重建。</p>
+<p>詞彙檔先解到建置目錄 <code>third_party/build/orbslam3/ORBvoc.txt.partial</code>，再搬進原始碼目錄：<code>tar</code> 被中斷時留下的是建置目錄裡的 <code>.partial</code>，不是一個看起來存在、內容卻只有一半的 <code>ORBvoc.txt</code>。第一版是解在 <code>Vocabulary/</code> 裡，自審指出那個 <code>.partial</code> 有副檔名、上游 <code>.gitignore</code> 不忽略它，中斷一次之後每次跑都會被手改檢查擋下；先補了一條「假的 tar 解到一半就失敗」的測試再改。</p>
+
+<h3 id="s3-2">② deps=：Pangolin 重建，ORB-SLAM3 為什麼要跟著重建</h3>
+<figure class="code" data-src="scripts/setup_third_party.sh" data-rev="WORKTREE"><figcaption><code>scripts/setup_third_party.sh:214–223</code>（工作目錄）— 依賴的 stamp 雜湊寫進自己的 stamp</figcaption><pre data-start="214" data-hl="219,221"><code>deps_stamp() {  # name -&gt; one line per dependency: its name and stamp hash
+    local name=$1 d ds
+    IFS=, read -r -a ds &lt;&lt;&lt; "${F[$name.deps]:-}"
+    for d in "${ds[@]}"; do
+        [[ -z $d ]] &amp;&amp; continue
+        [[ -s $TP/stamps/$d ]] || die "$name depends on $d, which is not built yet.
+  Build it first: $0 $d $name"
+        echo "dep=$d $(sha256_of &lt; "$TP/stamps/$d")"
+    done
+}
+</code></pre></figure>
+<p>鎖定檔的 <code>orbslam3</code> 那行寫了 <code>deps=pangolin</code>。ORB-SLAM3 的 stamp 裡多一行「Pangolin 的 stamp 的雜湊」：Pangolin 只要換了 commit、CMake 參數或 patch，它的 stamp 就變，ORB-SLAM3 的 stamp 跟著不相符，下一次就重建。這不是假設：這一章寫到一半，Pangolin 的參數加了一項（下面 ③），再跑一次腳本，兩個都重建了，而 ORB-SLAM3 這一行沒動過。</p>
+
+<h3 id="s3-3">③ 建好了卻跑不起來：Pangolin 少了 RUNPATH</h3>
+<p>第一次建好之後，直接執行範例程式：</p>
+<div class="out"><div class="lab">雲端容器上實跑（那時 Pangolin 還沒加 <code>CMAKE_INSTALL_RPATH</code>），原樣貼上</div><pre>$ /root/work/learn-slam/third_party/src/orbslam3/Examples/Stereo/stereo_euroc
+/root/work/learn-slam/third_party/src/orbslam3/Examples/Stereo/stereo_euroc: error while loading shared libraries: libpango_windowing.so.0: cannot open shared object file: No such file or directory <span class="n">1</span>
+$ ldd /root/work/learn-slam/third_party/src/orbslam3/Examples/Stereo/stereo_euroc | grep 'not found'
+	libpango_windowing.so.0 =&gt; not found <span class="n">2</span>
+	libpango_image.so.0 =&gt; not found</pre></div>
+<ol>
+<li><span class="n">1</span> 程式連啟動都沒有：動態載入器找不到 <code>libpango_windowing.so.0</code>。</li>
+<li><span class="n">2</span> 但範例程式自己並沒有直接連 <code>libpango_windowing</code>，是它連的 <code>libpango_display</code> 要它。</li>
+</ol>
+<figure class="fig">
+<svg viewBox="0 0 900 220" role="img" aria-label="範例程式的 RUNPATH 只用來找它直接依賴的函式庫；libpango_display 自己沒有 RUNPATH，所以找不到它依賴的 libpango_windowing；加上 ORIGIN 之後，Pangolin 的函式庫在自己的目錄裡找彼此">
+<defs><marker id="b3" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="var(--muted)"/></marker></defs>
+<rect x="10" y="70" width="190" height="70" rx="10" class="s-box s-third" stroke-width="2.5"/>
+<text class="s-key" x="105" y="98" text-anchor="middle">stereo_euroc</text>
+<text class="s-sm" x="105" y="118" text-anchor="middle">RUNPATH：install/lib 等</text>
+<rect x="300" y="70" width="230" height="70" rx="10" class="s-box s-third" stroke-width="2.5"/>
+<text class="s-key" x="415" y="98" text-anchor="middle">libpango_display.so.0</text>
+<text class="s-sm" x="415" y="118" text-anchor="middle">改之前：沒有 RUNPATH</text>
+<rect x="630" y="70" width="260" height="70" rx="10" class="s-box s-third" stroke-width="2.5"/>
+<text class="s-key" x="760" y="98" text-anchor="middle">libpango_windowing.so.0</text>
+<text class="s-sm" x="760" y="118" text-anchor="middle">就在同一個目錄裡</text>
+<line x1="200" y1="105" x2="296" y2="105" stroke="var(--ok)" stroke-width="2" marker-end="url(#b3)"/>
+<text class="s-sm" x="248" y="94" text-anchor="middle">找得到</text>
+<line x1="530" y1="105" x2="626" y2="105" stroke="var(--bad)" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#b3)"/>
+<text class="s-sm" x="578" y="94" text-anchor="middle">not found</text>
+<rect x="300" y="170" width="590" height="40" rx="10" class="s-box s-ours" stroke-width="2"/>
+<text class="s-lbl" x="595" y="195" text-anchor="middle">修正：Pangolin 用 -DCMAKE_INSTALL_RPATH=$ORIGIN（「在我自己所在的目錄找」）</text>
+<text class="s-sm" x="450" y="40" text-anchor="middle">RUNPATH 只管「這個檔案自己直接要的函式庫」，不往下傳；舊式的 RPATH 才會往下傳</text>
+</svg>
+<figcaption>圖 2.3 — 範例程式找得到直接依賴的 libpango_display，但 libpango_display 要找它自己的依賴時，用的是它自己的 RUNPATH，而 Pangolin 安裝時把它清空了。</figcaption>
+</figure>
+<figure class="code" data-src="scripts/third_party.lock" data-rev="WORKTREE"><figcaption><code>scripts/third_party.lock:18–23</code>（工作目錄）— 鎖定檔裡記下這個參數的原因</figcaption><pre data-start="18" data-hl="20"><code>#   Pangolin 0.9.6 (tag v0.9.6, 2026-08-18, the latest release); its headers
+#   need C++17. Python console, tools, examples and tests OFF: ORB-SLAM3
+#   only needs the display/OpenGL parts. CMAKE_INSTALL_RPATH=$ORIGIN: the
+#   installed libpango_*.so find each other in their own directory. Without
+#   it the examples fail with "libpango_windowing.so.0: not found" (their
+#   RUNPATH covers direct dependencies only, not libpango_display's).
+</code></pre></figure>
+<p>設 <code>LD_LIBRARY_PATH</code> 也能讓它跑起來，但那要每個執行的人、每支腳本都記得設；把 <code>$ORIGIN</code> 寫進 Pangolin 的函式庫，是修在出問題的地方。另外，編排腳本在跑 40 次之前先用 <code>ldd</code> 檢查每支範例，有 <code>not found</code> 就直接停下（§5）：否則 40 次會各在一毫秒內以 127 結束，批次「順利跑完」、表格裡全是失敗。</p>
+
+<h3>為什麼是 Pangolin 0.9.6 與 ORB-SLAM3 master，不用其他版本</h3>
+<div class="tw"><table>
+<tr><th>考量</th><th>這裡的情況</th></tr>
+<tr><td>ORB-SLAM3 選哪個版本</td><td>上游沒有 tag；<code>master</code> 的最後一個 commit 是 2022-02-10（<code>4452a3c4</code>，v1.0 之後只改了 README 與相依說明），就釘它。另有一個 <code>c++14_comp</code> 分支（最後一個 commit 2022-09-27），沒有採用：基線要對照的是 v1.0 本身</td></tr>
+<tr><td>Pangolin 選哪個版本</td><td>2026-12 時點最新的正式版 0.9.6（2026-08-18）。poyi 沒有指定，這是我選的；理由是「最新正式版、仍在維護」。代價是它的標頭檔要 C++17，所以多了 patch 0001</td></tr>
+<tr><td>事後對照：用舊版 Pangolin 0.6 能不能少一個 patch</td><td>沒試過。0.6 是 2021 年以前的版本，能不能在 24.04 的 gcc 13 上編過要另外驗；就算能，也只是把相容性問題從 ORB-SLAM3 換到 Pangolin</td></tr>
+</table></div>
+
+<h2 id="s4">4. 三個 patch：讓它在 24.04 編得過，不改它的行為</h2>
+<p>規則是 ROADMAP 寫的：只改「讓它編得過」的地方，演算法、參數、編譯最佳化（上游的 <code>-O3 -march=native</code>）都照上游。每個 patch 檔頭寫一段原因，並標明它是對 GPLv3 程式的修改、本身也是 GPLv3（repo 其他部分是 MIT）。</p>
+
+<h3>先跑一次：拿掉 patch 會怎樣</h3>
+<div class="cmd"><div class="lab">在 repo 根目錄，§3 建好之後（會重編 ORB-SLAM3 到出錯為止；最後兩行把 patch 放回去、重建）</div><pre>mkdir -p /tmp/held &amp;&amp; mv patches/orbslam3/0002-*.patch /tmp/held/
+rm -rf third_party/src/orbslam3
+scripts/setup_third_party.sh orbslam3 2&gt;&amp;1 | grep -m 3 'error:'
+mv /tmp/held/0002-*.patch patches/orbslam3/
+rm -rf third_party/src/orbslam3 &amp;&amp; scripts/setup_third_party.sh orbslam3</pre></div>
+<div class="out"><div class="lab">雲端容器上實跑，只留 grep 的輸出（拿掉的是 0002）</div><pre>/tmp/fresh/third_party/src/orbslam3/src/LoopClosing.cc:985:9: error: use of an operand of type 'bool' in 'operator++' is forbidden in C++17 <span class="n">1</span>
+/tmp/fresh/third_party/src/orbslam3/src/LoopClosing.cc:1236:9: error: use of an operand of type 'bool' in 'operator++' is forbidden in C++17
+/tmp/fresh/third_party/src/orbslam3/src/LoopClosing.cc:1809:9: error: use of an operand of type 'bool' in 'operator++' is forbidden in C++17</pre></div>
+<div class="out"><div class="lab">同樣的做法改成拿掉 0001（第一行改成 <code>mv patches/orbslam3/0001-*.patch /tmp/held/</code>，第四行也改成 0001），grep 的輸出</div><pre>/tmp/fresh/third_party/install/include/sigslot/signal.hpp:109:79: error: 'decay_t' is not a member of 'std'; did you mean 'decay'? <span class="n">2</span>
+/tmp/fresh/third_party/install/include/sigslot/signal.hpp:109:79: error: 'decay_t' is not a member of 'std'; did you mean 'decay'?
+/tmp/fresh/third_party/install/include/sigslot/signal.hpp:109:87: error: template argument 1 is invalid</pre></div>
+<ol>
+<li><span class="n">1</span> 沒有 0002：C++17 不准對 bool 做 ++，<code>LoopClosing.cc</code> 的三處都停下。</li>
+<li><span class="n">2</span> 沒有 0001：ORB-SLAM3 照上游用 C++11 編，一 include Pangolin 0.9 的標頭（它帶的 sigslot 用了 C++14 的 <code>std::decay_t</code>）就停下。兩個實驗都在 /tmp/fresh 的新 clone 裡做。</li>
+</ol>
+<p>原始碼目錄要先刪掉：裡面已經套過那個 patch，拿掉 patch 檔之後，腳本的手改檢查會把那個改動當成「沒有 patch 的手改」而停下（step-1 §4 的③）。</p>
+
+<h3>0001：C++11 → C++17</h3>
+<figure class="code" data-src="patches/orbslam3/0001-build-with-cxx17-for-pangolin.patch" data-rev="WORKTREE"><figcaption><code>patches/orbslam3/0001-build-with-cxx17-for-pangolin.patch:36–40</code>（工作目錄）— 替換掉上游的 C++11 檢查</figcaption><pre data-start="36" data-hl="36,38,39,40"><code>+# learn-slam: Pangolin 0.9 headers need C++17. COMPILEDWITHC11 is kept: the
++# sources use it only to pick std::chrono::steady_clock (any C++ &gt;= 11).
++set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++17")
++add_definitions(-DCOMPILEDWITHC11)
++message(STATUS "Using flag -std=c++17.")
+</code></pre></figure>
+<p>上游用 <code>CHECK_CXX_COMPILER_FLAG</code> 測 <code>-std=c++11</code>，然後定義 <code>COMPILEDWITHC11</code>。這個巨集在原始碼裡只用來選時鐘：有它就用 C++11 的 <code>std::chrono::steady_clock</code>，沒有就用很舊的 <code>monotonic_clock</code>（現在的編譯器沒有）。改成 C++17 之後這個巨集還是要定義，否則程式改走那條不存在的路。</p>
+
+<h3>0002：對 bool 做 ++</h3>
+<figure class="code" data-src="patches/orbslam3/0002-bool-increment-is-ill-formed-in-cxx17.patch" data-rev="WORKTREE"><figcaption><code>patches/orbslam3/0002-bool-increment-is-ill-formed-in-cxx17.patch:18–25</code>（工作目錄）— 三處之一</figcaption><pre data-start="18" data-hl="23"><code>@@ -982,7 +982,7 @@ void LoopClosing::CorrectLoop()
+         unique_lock&lt;mutex&gt; lock(mMutexGBA);
+         mbStopGBA = true;
+ 
+-        mnFullBAIdx++;
++        mnFullBAIdx = true;  // learn-slam: was mnFullBAIdx++ on a bool (ill-formed in C++17); same effect
+ 
+         if(mpThreadGBA)
+</code></pre></figure>
+<p><code>mnFullBAIdx</code> 宣告成 <code>bool</code>，卻在三個地方被 <code>++</code>。C++17 起這是錯誤；C++11 裡對 bool 做 ++ 的效果是「設成 true」。所以改成 <code>= true</code>，行為一模一樣。</p>
+<div class="box warn"><b>為什麼不順手改成 int</b>讀 <code>LoopClosing.cc</code> 的用法：全域 BA 開始時記下 <code>int idx = mnFullBAIdx</code>，結束時 <code>if(idx != mnFullBAIdx) return;</code>，意思是「跑的期間有人開了新的一輪 BA，這輪的結果就丟掉」。變數是 bool 時，它第一次被設成 true 之後就不會再變，這個判斷只有第一次有效。上游原意多半是 int 計數器（這是讀碼的推論，沒跑實驗證明）。改成 int 會改變 ORB-SLAM3 的行為，而這一步的規則是不改行為，所以照原樣保留，記在 <code>docs/baseline.md</code> 的踩坑段。</div>
+
+<h3>0003：關掉畫面的開關</h3>
+<figure class="code" data-src="patches/orbslam3/0003-euroc-examples-viewer-switch.patch" data-rev="WORKTREE"><figcaption><code>patches/orbslam3/0003-euroc-examples-viewer-switch.patch:87–108</code>（工作目錄）— 四支範例之一（stereo_euroc）</figcaption><pre data-start="87" data-hl="87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108"><code>diff --git a/Examples/Stereo/stereo_euroc.cc b/Examples/Stereo/stereo_euroc.cc
+index 1250f2e..b6eaea2 100644
+--- a/Examples/Stereo/stereo_euroc.cc
++++ b/Examples/Stereo/stereo_euroc.cc
+@@ -16,6 +16,7 @@
+ * If not, see &lt;http://www.gnu.org/licenses/&gt;.
+ */
+ 
++#include&lt;cstdlib&gt;
+ #include&lt;iostream&gt;
+ #include&lt;algorithm&gt;
+ #include&lt;fstream&gt;
+@@ -88,7 +89,11 @@ int main(int argc, char **argv)
+     cout.precision(17);
+ 
+     // Create SLAM system. It initializes all system threads and gets ready to process frames.
+-    ORB_SLAM3::System SLAM(argv[1],argv[2],ORB_SLAM3::System::STEREO, true);
++    // learn-slam: LEARN_SLAM_ORBSLAM3_VIEWER=0 turns the Pangolin viewer off for
++    // headless runs, =1 turns it on; unset keeps upstream's choice (true).
++    const char* viewer_env = std::getenv("LEARN_SLAM_ORBSLAM3_VIEWER");
++    const bool use_viewer = viewer_env ? std::string(viewer_env) != "0" : true;
++    ORB_SLAM3::System SLAM(argv[1],argv[2],ORB_SLAM3::System::STEREO, use_viewer);
+</code></pre></figure>
+<p>四支 EuRoC 範例對畫面的處理不一樣：<code>mono_inertial_euroc</code> 與 <code>stereo_euroc</code> 寫死開，<code>mono_euroc</code> 與 <code>stereo_inertial_euroc</code> 寫死關。patch 給它們同一個開關：環境變數 <code>LEARN_SLAM_ORBSLAM3_VIEWER</code> 是 <code>0</code> 就關、<code>1</code> 就開，沒設就照上游原本的選擇。這樣不設環境變數時行為跟上游一樣，編排腳本則一律設 0。</p>
+<p>沒有螢幕又開了畫面會怎樣：</p>
+<div class="cmd"><div class="lab">在 repo 根目錄，§3 建好、step-1 下載好 V1_02_medium 之後；沒有 DISPLAY 的 shell（例如 ssh 進來、沒有 X 轉送）</div><pre>(cd /tmp &amp;&amp; env -u DISPLAY -u WAYLAND_DISPLAY LEARN_SLAM_ORBSLAM3_VIEWER=1 timeout 60 \
+    "$OLDPWD"/third_party/src/orbslam3/Examples/Stereo/stereo_euroc \
+    "$OLDPWD"/third_party/src/orbslam3/Vocabulary/ORBvoc.txt \
+    "$OLDPWD"/third_party/src/orbslam3/Examples/Stereo/EuRoC.yaml \
+    "$OLDPWD"/datasets/euroc/V1_02_medium \
+    "$OLDPWD"/third_party/src/orbslam3/Examples/Stereo/EuRoC_TimeStamps/V102.txt viewer_test; echo "exit $?")</pre></div>
+<div class="out"><div class="lab">雲端容器上實跑：節錄，省略前 55 行的設定與詞彙檔載入，最後一行 bash 印出的完整指令縮成 (...)</div><pre>(...前 55 行是設定與詞彙檔載入，省略)
+There are 1 cameras in the atlas
+Camera 0 is pinhole
+error: XDG_RUNTIME_DIR is invalid or not set in the environment.
+terminate called after throwing an instance of 'std::runtime_error'
+  what():  Pangolin X11: Failed to open X display <span class="n">1</span>
+/bin/bash: line 11:  3163 Aborted                 env -u DISPLAY -u WAYLAND_DISPLAY LEARN_SLAM_ORBSLAM3_VIEWER=1 timeout 60 (...)
+exit 134 <span class="n">2</span></pre></div>
+<ol>
+<li><span class="n">1</span> 載入詞彙檔、建好第一張地圖之後，viewer 執行緒要開 X 視窗，開不到就丟例外；沒有人接住它，整個程式 abort。</li>
+<li><span class="n">2</span> 134＝128＋6（SIGABRT）。軌跡沒有存：存檔在程式最後，根本走不到。批次如果用這個設定跑，40 次都會這樣結束。</li>
+</ol>
+
+<h2 id="s5">5. run_orbslam3_euroc.sh 怎麼跑一組、評一組</h2>
+<h3>先跑一次：一組、一次</h3>
+<div class="cmd"><div class="lab">在 repo 根目錄（§3 建好、step-1 下載好 V1_02_medium；約 2 分鐘）</div><pre>scripts/run_orbslam3_euroc.sh --runs 1 --seqs V1_02_medium --modes "mono stereo_inertial" --out /tmp/orb_try</pre></div>
+<div class="out"><div class="lab">雲端容器上實跑：節錄，開頭補上指令那一行，彙整表（4 行）省略</div><pre>$ scripts/run_orbslam3_euroc.sh --runs 1 --seqs V1_02_medium --modes "mono stereo_inertial" --out /tmp/orb_try
+euroc_cam_gt: wrote 16702 cam0 poses to /tmp/orb_try/V1_02_medium/gt_cam0.tum <span class="n">1</span>
+[run] V1_02_medium mono 1/1
+  -&gt; ok, exit 0, 95.14 s, coverage 0.936, ATE 0.0434 m <span class="n">2</span>
+[run] V1_02_medium stereo_inertial 1/1
+  -&gt; ok, exit 0, 97.95 s, coverage 0.864, ATE 0.0198 m
+(彙整表 4 行，格式和 §6 的表相同，這裡省略)  <span class="n">3</span>
+pgrep: no process left behind <span class="n">4</span>
+done: /tmp/orb_try/summary.md</pre></div>
+<ol>
+<li><span class="n">1</span> 單目要比的是相機真值，所以第一次用到時先由 <code>tools/euroc_cam_gt.py</code> 產生（下面 ③）。</li>
+<li><span class="n">2</span> 每次一行：狀態、結束碼、花多久、覆蓋率（存下的位姿數 ÷ ORB-SLAM3 時間戳檔裡的影格數）、ATE。</li>
+<li><span class="n">3</span> 彙整表就是 <code>summary.md</code>，§6 的基線表是同一個格式，只是每組 5 次。</li>
+<li><span class="n">4</span> 最後確認沒有任何程序留下來，才算成功結束。</li>
+</ol>
+<p>這一次單目是 4.3 cm、stereo_inertial 的覆蓋率 0.864，和 §6 批次的中位數（2.6 cm、0.947）都不一樣：同一個設定重跑本來就會變，§6 量的就是變多少。</p>
+<p>每次執行都有自己的資料夾：<code>/tmp/orb_try/V1_02_medium/mono/run1/</code> 裡有 ORB-SLAM3 的完整輸出 <code>orbslam3.log</code>、它存的軌跡 <code>f_traj.txt</code>、評估結果 <code>metrics.json</code> 與俯視圖 <code>trajectory_xy.png</code>、這次的紀錄 <code>run.json</code>。</p>
+
+<h3>一次執行從頭到尾做了什麼（run_one 執行、evaluate_one 評估）</h3>
+<figure class="fig">
+<svg viewBox="0 0 900 330" role="img" aria-label="run_one 的流程：在自己的資料夾、自己的程序群組裡用 timeout 執行範例；結束後清掉群組裡剩下的程序；依結束碼與軌跡判斷狀態；有軌跡就評估；寫 run.json">
+<defs><marker id="b4" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="var(--muted)"/></marker></defs>
+<a href="#s5-1"><rect x="10" y="20" width="280" height="62" rx="10" class="s-box s-ours" stroke-width="2.5"/>
+<text class="s-lbl" x="150" y="44" text-anchor="middle">① 在 run&lt;i&gt;/ 裡、自己的群組裡執行</text>
+<text class="s-mono" x="150" y="66" text-anchor="middle">第 185–189 行</text></a>
+<rect x="320" y="20" width="250" height="62" rx="10" class="s-box s-third" stroke-width="2.5"/>
+<text class="s-lbl" x="445" y="44" text-anchor="middle">ORB-SLAM3 範例：即時播放</text>
+<text class="s-sm" x="445" y="66" text-anchor="middle">存 f_traj.txt 到目前目錄</text>
+<a href="#s5-1"><rect x="600" y="20" width="290" height="62" rx="10" class="s-box s-ours" stroke-width="2.5"/>
+<text class="s-lbl" x="745" y="44" text-anchor="middle">② 等它結束，清掉群組裡剩下的</text>
+<text class="s-mono" x="745" y="66" text-anchor="middle">第 190–193 行</text></a>
+<line x1="290" y1="51" x2="316" y2="51" stroke="var(--muted)" stroke-width="2" marker-end="url(#b4)"/>
+<line x1="570" y1="51" x2="596" y2="51" stroke="var(--muted)" stroke-width="2" marker-end="url(#b4)"/>
+<text class="s-sm" x="445" y="104" text-anchor="middle">超過 --timeout：timeout 對整個群組送 TERM，10 秒後 KILL</text>
+<a href="#s5-2"><rect x="560" y="130" width="330" height="62" rx="10" class="s-box s-ours" stroke-width="2.5"/>
+<text class="s-lbl" x="725" y="154" text-anchor="middle">③ 判斷狀態（結束碼、有沒有軌跡）</text>
+<text class="s-mono" x="725" y="176" text-anchor="middle">第 206–219 行</text></a>
+<line x1="745" y1="82" x2="745" y2="126" stroke="var(--muted)" stroke-width="2" marker-end="url(#b4)"/>
+<a href="#s5-3"><rect x="200" y="130" width="330" height="62" rx="10" class="s-box s-ours" stroke-width="2.5"/>
+<text class="s-lbl" x="365" y="154" text-anchor="middle">④ 有軌跡就評估：cam0 或 IMU 真值</text>
+<text class="s-mono" x="365" y="176" text-anchor="middle">第 215–217 行</text></a>
+<line x1="560" y1="161" x2="534" y2="161" stroke="var(--muted)" stroke-width="2" marker-end="url(#b4)"/>
+<rect x="200" y="240" width="690" height="62" rx="10" class="s-box s-ours" stroke-width="2.5"/>
+<text class="s-lbl" x="545" y="264" text-anchor="middle">⑤ 寫 run.json：狀態、結束碼、時間、影格、位姿、覆蓋率、地圖數、ATE、RPE</text>
+<text class="s-mono" x="545" y="286" text-anchor="middle">第 221–242 行</text>
+<line x1="365" y1="192" x2="365" y2="236" stroke="var(--muted)" stroke-width="2" marker-end="url(#b4)"/>
+<rect x="10" y="130" width="160" height="172" rx="10" class="s-box s-ours" stroke-width="2"/>
+<text class="s-lbl" x="90" y="156" text-anchor="middle">整批之外</text>
+<text class="s-sm" x="90" y="182" text-anchor="middle">開始前：檢查輸入、</text>
+<text class="s-sm" x="90" y="200" text-anchor="middle">ldd 查函式庫</text>
+<text class="s-sm" x="90" y="226" text-anchor="middle">Ctrl-C／TERM：</text>
+<text class="s-sm" x="90" y="244" text-anchor="middle">殺掉正在跑的群組</text>
+<text class="s-sm" x="90" y="270" text-anchor="middle">結束前：pgrep 確認</text>
+<text class="s-sm" x="90" y="288" text-anchor="middle">每個群組都空了</text>
+</svg>
+<figcaption>圖 2.4 — 一次執行的五步：①② 在 run_one，③④⑤ 在 evaluate_one（<code>--eval-only</code> 只跑這三步，結束碼與時間用上次記下的）。方框裡是原始碼行號，可以點，跳到介紹它的小節。左邊是整批只做一次的檢查與收尾。</figcaption>
+</figure>
+
+<h3 id="s5-1">① ② 範例程式為什麼要放進自己的程序群組</h3>
+<figure class="code" data-src="scripts/run_orbslam3_euroc.sh" data-rev="WORKTREE"><figcaption><code>scripts/run_orbslam3_euroc.sh:183–193</code>（工作目錄）— 執行一次與事後收屍</figcaption><pre data-start="183" data-hl="185,192"><code>    # setsid: own process group, so everything the example starts can be
+    # killed with one signal; timeout signals that whole group by itself.
+    ( cd "$d" &amp;&amp; exec env LEARN_SLAM_ORBSLAM3_VIEWER=0 setsid timeout -k 10 "$TIMEOUT" \
+        "$ORB/Examples/${DIR[$mode]}/${EXE[$mode]}" "$ORB/Vocabulary/ORBvoc.txt" \
+        "$ORB/Examples/${DIR[$mode]}/EuRoC.yaml" "$EUROC/$seq" "$times" traj \
+        &gt; "$d/orbslam3.log" 2&gt;&amp;1 ) &amp;
+    PGID=$!
+    wait "$PGID" || rc=$?
+    t1=$(date +%s.%N)
+    kill_group "$PGID" || LEFT+=("$PGID")   # a child that outlived the example
+    PGID=
+</code></pre></figure>
+<p>規則 8 要求腳本「自己收屍」。ORB-SLAM3 本身是一個程序多條執行緒，但 SLAM 程式常常會再開子程序（之後的 ROS 2 launch 更是一大串）。要一次收乾淨，靠的是程序群組：</p>
+<div class="tw"><table>
+<tr><th>做法</th><th>效果</th></tr>
+<tr><td><code>setsid</code></td><td>範例程式開一個新的 session 與程序群組，群組編號就是它的 PID（<code>PGID=$!</code>）；它之後開的子程序都在這個群組裡</td></tr>
+<tr><td><code>timeout -k 10 900</code></td><td>超過時間就對<b>整個群組</b>送 TERM，10 秒後還在就送 KILL（GNU timeout 不加 <code>--foreground</code> 時對群組送訊號）</td></tr>
+<tr><td><code>kill_group</code>（正常結束後也做）</td><td>範例程式結束了，它開的子程序不一定結束；測試用一個「開了子程序就自己結束」的假 ORB-SLAM3 證明這一步是必要的：拿掉它，那條測試就紅</td></tr>
+<tr><td>TERM／INT 的 trap</td><td>你按 Ctrl-C 或從外面 kill 編排腳本時，先殺正在跑的那個群組再離開</td></tr>
+<tr><td><code>kill_group</code> 的回傳值＋最後的 <code>pgrep -f</code></td><td>每個群組在那次結束時就確認清空（KILL 之後還在，就記下來）；整批最後再找命令列<b>以範例路徑開頭</b>的程序。有任何一個就 exit 1。第一版最後才對所有用過的群組編號跑 <code>pgrep -g</code>，自審指出跑 100 分鐘時編號可能被別的程序重用，而且比對整條命令列會把開著範例原始碼的編輯器當成殘留</td></tr>
+</table></div>
+<p>範例程式還有一個特性決定了 <code>cd</code>：它把 <code>f_traj.txt</code> 存在<b>目前目錄</b>。所以每次都在自己的 <code>run&lt;i&gt;/</code> 裡執行，而且 <code>--out</code> 要先換成絕對路徑：這一章寫到一半，用相對路徑 <code>--out out/orbslam3_euroc</code> 開跑，第一次執行就因為「進了 run1/ 之後找不到 out/…/orbslam3.log」而失敗，加了測試再修。</p>
+
+<h3 id="s5-2">③ 一次執行的六種結局</h3>
+<div class="tw"><table>
+<tr><th>狀態</th><th>怎麼判斷</th><th>算失敗嗎</th></tr>
+<tr><td>ok</td><td>結束碼 0、有軌跡、評估成功</td><td>否</td></tr>
+<tr><td>crash_after_save</td><td>結束碼不是 0，但軌跡已經存好而且評估得出來（例如結束時才當掉）</td><td>否，ATE 照算，狀態另外記</td></tr>
+<tr><td>crash</td><td>結束碼不是 0，沒有軌跡</td><td>是</td></tr>
+<tr><td>timeout</td><td>結束碼 124；或 137 且等滿了時間（137 但時間沒到，多半是別的原因，例如記憶體不足被殺）</td><td>是</td></tr>
+<tr><td>no_trajectory</td><td>結束碼 0，卻沒有軌跡</td><td>是</td></tr>
+<tr><td>eval_failed</td><td>有軌跡，評估工具不收（格式錯、時間對不上、位姿太少）</td><td>是</td></tr>
+</table></div>
+<p>失敗的那幾次不進中位數，但次數一定記（ROADMAP G2）。只報「成功的那幾次的中位數」而不報失敗次數，會讓一個十次掛三次的設定看起來跟穩定的一樣好。</p>
+
+<h3 id="s5-3">④ 評估：每種模式比它自己存的那個座標</h3>
+<figure class="code" data-src="scripts/run_orbslam3_euroc.sh" data-rev="WORKTREE"><figcaption><code>scripts/run_orbslam3_euroc.sh:80–86</code>（工作目錄）— 每種模式：範例在哪、比哪個真值、用哪種對齊</figcaption><pre data-start="80" data-hl="85,86"><code># mode -&gt; Examples/&lt;dir&gt;, binary, reference (cam0|body), alignment
+declare -A DIR=([mono]=Monocular [stereo]=Stereo
+                [mono_inertial]=Monocular-Inertial [stereo_inertial]=Stereo-Inertial)
+declare -A EXE=([mono]=mono_euroc [stereo]=stereo_euroc
+                [mono_inertial]=mono_inertial_euroc [stereo_inertial]=stereo_inertial_euroc)
+declare -A REF=([mono]=cam0 [stereo]=cam0_rect [mono_inertial]=body [stereo_inertial]=body)
+declare -A ALIGN=([mono]=sim3 [stereo]=se3 [mono_inertial]=se3 [stereo_inertial]=se3)
+</code></pre></figure>
+<p>這兩張對照表是從 ORB-SLAM3 的原始碼長出來的，不是從我們的偏好：<code>System::SaveTrajectoryEuRoC</code>（<code>src/System.cc</code>）在慣性模式寫的是 IMU 機體的位姿 T_w_b，在單目與雙目寫的是相機的位姿；論文第 VII 節則說單目用 Sim(3) 對齊、其他都用 SE(3)。EuRoC 的真值是 IMU 的位姿，所以相機模式要先把真值換成相機的（雙目還多一步，見下面的框）：</p>
+<figure class="fig">
+<svg viewBox="0 0 900 250" role="img" aria-label="相機 c0 固定在機體 b 上，相距約 7 公分；機體轉向時這段距離跟著轉，所以相機軌跡和機體軌跡之間的差不是一個固定的平移，SE(3) 對齊消不掉">
+<defs><marker id="b5" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="var(--muted)"/></marker></defs>
+<path d="M60,200 C250,40 520,40 840,190" fill="none" stroke="var(--sys)" stroke-width="2.5"/>
+<path d="M75,215 C270,70 540,75 820,220" fill="none" stroke="var(--third)" stroke-width="2.5" stroke-dasharray="7 4"/>
+<g><circle cx="150" cy="120" r="9" fill="var(--sys)"/><circle cx="166" cy="140" r="7" fill="var(--third)"/><line x1="150" y1="120" x2="166" y2="140" stroke="var(--muted)" stroke-width="2"/></g>
+<g><circle cx="450" cy="66" r="9" fill="var(--sys)"/><circle cx="450" cy="92" r="7" fill="var(--third)"/><line x1="450" y1="66" x2="450" y2="92" stroke="var(--muted)" stroke-width="2"/></g>
+<g><circle cx="750" cy="146" r="9" fill="var(--sys)"/><circle cx="732" cy="166" r="7" fill="var(--third)"/><line x1="750" y1="146" x2="732" y2="166" stroke="var(--muted)" stroke-width="2"/></g>
+<text class="s-lbl" x="470" y="40">機體 b（IMU）：EuRoC 真值走的路</text>
+<text class="s-lbl" x="560" y="215">左相機 c0：ORB-SLAM3 單目、雙目存的路</text>
+<text class="s-sm" x="40" y="40">兩點之間是外參 T_B_C0 的平移（EuRoC cam0 約 7 cm），</text>
+<text class="s-sm" x="40" y="58">固定在機體上、跟著機體轉：不是一個固定的位移</text>
+<text class="s-mono" x="40" y="242">T_R_C0(t) = T_R_Sgt(t) · inv(T_B_Sgt) · T_B_C0　（tools/euroc_cam_gt.py）</text>
+</svg>
+<figcaption>圖 2.5 — 相機和 IMU 的路形狀差不多，但差的那一段會跟著轉向。SE(3) 對齊只能把整條路平移、旋轉一次，消不掉跟著轉的差。</figcaption>
+</figure>
+<figure class="code" data-src="tools/euroc_cam_gt.py" data-rev="WORKTREE"><figcaption><code>tools/euroc_cam_gt.py:108–114</code>（工作目錄）— 位置＝機體位置＋轉到世界座標的外參平移</figcaption><pre data-start="108" data-hl="113"><code>    T_Sgt_C = np.linalg.inv(T_B_Sgt) @ T_B_C
+    if T_B_C1 is not None:
+        R_r1_u1 = rectification_rotation(np.linalg.inv(T_B_C) @ T_B_C1)
+        T_Sgt_C[:3, :3] = T_Sgt_C[:3, :3] @ R_r1_u1.T  # same centre, rectified axes
+    R_R_S = Rotation.from_quat(traj.orientations_quat_wxyz[:, [1, 2, 3, 0]])  # scipy: w last
+    xyz = traj.positions_xyz + R_R_S.apply(T_Sgt_C[:3, 3])
+    R_R_C = R_R_S * Rotation.from_matrix(T_Sgt_C[:3, :3])
+</code></pre></figure>
+<p>這支工具跟 ORB-SLAM3 自己處理過的真值對過：ORB-SLAM3 的 repo 附了一份 <code>evaluation/Ground_truth/EuRoC_left_cam/MH01_GT.txt</code>，在兩邊都有的 2910 個時間戳上，位置差最大 0.001 µm（印出來的位數造成的差）。也就是說，我們從 <code>sensor.yaml</code> 自己算出來的，跟論文作者用的是同一份相機真值。</p>
+<div class="box warn"><b>雙目存的是「校正後」的左相機（自審抓到）</b>EuRoC.yaml 是針孔（PinHole）雙目，ORB-SLAM3 在 <code>Settings::precomputeRectificationMaps</code> 用 <code>cv::stereoRectify</code> 把左右影像轉到同一個平面再追蹤，所以雙目模式的位姿是校正後的左相機 r1：中心和 cam0 一樣，座標軸轉了一個 R_r1_u1（EuRoC 上 0.62°）。只有 stereo_inertial 把這個旋轉併進了相機到 IMU 的外參，所以慣性模式不受影響。第一版把雙目當 cam0 比：ATE 只看位置，一位都沒變；RPE 是在每個位姿自己的軸裡算 1 m 的位移，被多算了 0.25～0.45 cm（中位數）。修法是 <code>euroc_cam_gt.py --rectify-with cam1</code> 照 OpenCV 的做法算出 R_r1_u1（和 OpenCV 自己算的差 6e-15），再用 <code>--eval-only</code> 對保存的 40 份軌跡重算，不用重跑。</div>
+<div class="box"><b>如果拿相機軌跡比 IMU 真值會怎樣</b>測試裡做過：一條完美的相機軌跡，對相機真值 ATE &lt; 1e-6 m，對 IMU 真值大於 1 cm。差多少取決於這段路轉了多少，所以它不是一個可以事後扣掉的常數。</div>
+
+<h3>為什麼評估寫在編排腳本外面，每次都重算</h3>
+<div class="tw"><table>
+<tr><th>考量</th><th>這裡的情況</th></tr>
+<tr><td>能不能用 ORB-SLAM3 自己的評估腳本（<code>evaluation/evaluate_ate_scale.py</code>）</td><td>它是 Python 2 時代的腳本，對齊方式與我們 step-1 特性化過的 <code>eval_traj.py</code> 不同；全書要用同一支被量過的工具，數字才能跨 step 比</td></tr>
+<tr><td>為什麼每次都存原始軌跡</td><td>評估改了，可以用 <code>--eval-only</code> 只重算不重跑（一次批次約 100 分鐘）。這一步就用過一次：自審發現雙目的真值座標軸不對，重算花了不到一分鐘</td></tr>
+<tr><td>為什麼編排寫成 bash、彙整寫成 Python</td><td>啟動、限時、收屍是程序管理，bash 的 <code>setsid</code>／<code>timeout</code>／<code>trap</code> 最直接；統計與表格是資料處理，用 Python。這是我的選擇，事後對照需求覺得合適；step-1 的腳本也是同樣的分工</td></tr>
+</table></div>
+
+<h2 id="s6">6. 驗證：ORB-SLAM3 在 EuRoC 上的第一組基線</h2>
+<h3>先跑一次：完整的批次</h3>
+<div class="cmd"><div class="lab">在 repo 根目錄（2 段序列 × 4 種模式 × 5 次；這台 4 核心容器約 100 分鐘。跑的時候不要做別的吃 CPU 的事。這一章的數字是用 <code>--runs 5 --out out/orbslam3_euroc</code> 跑的，和預設值相同）</div><pre>scripts/run_orbslam3_euroc.sh</pre></div>
+<div class="out"><div class="lab">雲端容器上實跑（2026-12-24 12:24–14:05 UTC，6038 秒），最後印出的 summary.md 轉成表格，數字原樣；前面每次一行的進度（40 行）省略</div></div>
+<div class="tw"><table>
+<tr><th>序列</th><th>模式</th><th>對齊 / 真值</th><th>次數</th><th>失敗</th><th>ATE 中位數 [m]</th><th>ATE 最小–最大 [m]</th><th>RPE 1 m 中位數 [m]</th><th>覆蓋率中位數</th><th>狀態</th></tr>
+<tr><td>MH_01_easy</td><td>mono</td><td>sim3 / cam0</td><td>5</td><td>0</td><td>0.0239</td><td>0.0163–0.0298</td><td>0.0212</td><td>0.999</td><td>ok 5</td></tr>
+<tr><td>MH_01_easy</td><td>stereo</td><td>se3 / cam0_rect</td><td>5</td><td>0</td><td>0.0299</td><td>0.0265–0.0440</td><td>0.0204</td><td>1.000</td><td>ok 5</td></tr>
+<tr><td>MH_01_easy</td><td>mono_inertial</td><td>se3 / body</td><td>5</td><td>0</td><td>0.0458</td><td>0.0272–0.0698</td><td>0.0267</td><td>0.967</td><td>ok 5</td></tr>
+<tr><td>MH_01_easy</td><td>stereo_inertial</td><td>se3 / body</td><td>5</td><td>0</td><td>0.0427</td><td>0.0368–0.0453</td><td>0.0207</td><td>0.999</td><td>ok 5</td></tr>
+<tr><td>V1_02_medium</td><td>mono</td><td>sim3 / cam0</td><td>5</td><td>0</td><td>0.0263</td><td>0.0140–0.8409</td><td>0.0700</td><td>0.944</td><td>ok 5</td></tr>
+<tr><td>V1_02_medium</td><td>stereo</td><td>se3 / cam0_rect</td><td>5</td><td>0</td><td>0.0453</td><td>0.0378–0.0838</td><td>0.0541</td><td>1.000</td><td>ok 5</td></tr>
+<tr><td>V1_02_medium</td><td>mono_inertial</td><td>se3 / body</td><td>5</td><td>0</td><td>0.0267</td><td>0.0170–0.0452</td><td>0.0377</td><td>0.886</td><td>ok 5</td></tr>
+<tr><td>V1_02_medium</td><td>stereo_inertial</td><td>se3 / body</td><td>5</td><td>0</td><td>0.0173</td><td>0.0162–0.0186</td><td>0.0345</td><td>0.947</td><td>ok 5</td></tr>
+</table></div>
+<p>表裡的數字是自審修正之後，用 <code>--eval-only</code> 對同一批軌跡重算的 <code>summary.md</code>：和批次當時印出的相比，只有 stereo 的 RPE 變了（MH_01 0.0229 → 0.0204、V1_02 0.0586 → 0.0541），其他逐位相同。這張表和 <code>out/orbslam3_euroc/summary.md</code> 是同一份；<code>docs/baseline.md</code> step-2 段貼的是 Markdown 原文，外加每一次的 ATE。</p>
+<figure class="fig">
+<svg viewBox="0 0 900 422" role="img" aria-label="ORB-SLAM3 在 MH_01 與 V1_02 上四種模式的 ATE：每次執行一個點、中位數一條線，和論文表二的數字對照">
+<text class="s-sm" x="230" y="24">ATE RMSE [m]（對數刻度）。點＝每次執行，粗線＝中位數，空心菱形＝論文表二（10 次的中位數）</text>
+<line x1="230.0" y1="50" x2="230.0" y2="328" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-mono" x="230.0" y="348" text-anchor="middle">0.005</text>
+<line x1="348.4" y1="50" x2="348.4" y2="328" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-mono" x="348.4" y="348" text-anchor="middle">0.01</text>
+<line x1="466.8" y1="50" x2="466.8" y2="328" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-mono" x="466.8" y="348" text-anchor="middle">0.02</text>
+<line x1="623.2" y1="50" x2="623.2" y2="328" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-mono" x="623.2" y="348" text-anchor="middle">0.05</text>
+<line x1="741.6" y1="50" x2="741.6" y2="328" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-mono" x="741.6" y="348" text-anchor="middle">0.1</text>
+<line x1="860.0" y1="50" x2="860.0" y2="328" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-mono" x="860.0" y="348" text-anchor="middle">0.2</text>
+<text class="s-lbl" x="20" y="73">MH_01_easy　mono</text>
+<circle cx="497.9" cy="68" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="497.2" cy="68" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="440.6" cy="68" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="535.0" cy="68" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="432.2" cy="68" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<line x1="497.2" y1="57" x2="497.2" y2="79" stroke="var(--key)" stroke-width="3"/>
+<path d="M428.6,61 L435.6,68 L428.6,75 L421.6,68 Z" fill="none" stroke="var(--third)" stroke-width="2"/>
+<text class="s-lbl" x="20" y="107">MH_01_easy　stereo</text>
+<circle cx="597.9" cy="102" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="518.8" cy="102" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="514.7" cy="102" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="601.4" cy="102" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="535.5" cy="102" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<line x1="535.5" y1="91" x2="535.5" y2="113" stroke="var(--key)" stroke-width="3"/>
+<path d="M530.2,95 L537.2,102 L530.2,109 L523.2,102 Z" fill="none" stroke="var(--third)" stroke-width="2"/>
+<text class="s-lbl" x="20" y="141">MH_01_easy　mono_inertial</text>
+<circle cx="678.8" cy="136" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="519.0" cy="136" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="680.3" cy="136" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="608.4" cy="136" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="548.5" cy="136" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<line x1="608.4" y1="125" x2="608.4" y2="147" stroke="var(--key)" stroke-width="3"/>
+<path d="M660.0,129 L667.0,136 L660.0,143 L653.0,136 Z" fill="none" stroke="var(--third)" stroke-width="2"/>
+<text class="s-lbl" x="20" y="175">MH_01_easy　stereo_inertial</text>
+<circle cx="570.9" cy="170" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="598.7" cy="170" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="596.5" cy="170" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="606.6" cy="170" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="574.3" cy="170" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<line x1="596.5" y1="159" x2="596.5" y2="181" stroke="var(--key)" stroke-width="3"/>
+<path d="M567.1,163 L574.1,170 L567.1,177 L560.1,170 Z" fill="none" stroke="var(--third)" stroke-width="2"/>
+<line x1="20" y1="187" x2="880" y2="187" stroke="var(--rule)" stroke-width="1.5"/>
+<text class="s-lbl" x="20" y="209">V1_02_medium　mono</text>
+<circle cx="625.9" cy="204" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="406.3" cy="204" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="1105.3" cy="204" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="513.6" cy="204" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="413.5" cy="204" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<line x1="513.6" y1="193" x2="513.6" y2="215" stroke="var(--key)" stroke-width="3"/>
+<path d="M417.6,197 L424.6,204 L417.6,211 L410.6,204 Z" fill="none" stroke="var(--third)" stroke-width="2"/>
+<text class="s-lbl" x="20" y="243">V1_02_medium　stereo</text>
+<circle cx="664.1" cy="238" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="575.7" cy="238" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="606.4" cy="238" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="599.4" cy="238" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="711.5" cy="238" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<line x1="606.4" y1="227" x2="606.4" y2="249" stroke="var(--key)" stroke-width="3"/>
+<path d="M504.9,231 L511.9,238 L504.9,245 L497.9,238 Z" fill="none" stroke="var(--third)" stroke-width="2"/>
+<text class="s-lbl" x="20" y="277">V1_02_medium　mono_inertial</text>
+<circle cx="516.0" cy="272" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="605.9" cy="272" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="533.2" cy="272" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="439.5" cy="272" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="483.2" cy="272" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<line x1="516.0" y1="261" x2="516.0" y2="283" stroke="var(--key)" stroke-width="3"/>
+<path d="M417.6,265 L424.6,272 L417.6,279 L410.6,272 Z" fill="none" stroke="var(--third)" stroke-width="2"/>
+<text class="s-lbl" x="20" y="311">V1_02_medium　stereo_inertial</text>
+<circle cx="454.3" cy="306" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="437.4" cy="306" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="430.5" cy="306" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="454.6" cy="306" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<circle cx="441.6" cy="306" r="4.5" fill="var(--ours)" fill-opacity="0.75"/>
+<line x1="441.6" y1="295" x2="441.6" y2="317" stroke="var(--key)" stroke-width="3"/>
+<path d="M405.8,299 L412.8,306 L405.8,313 L398.8,306 Z" fill="none" stroke="var(--third)" stroke-width="2"/>
+</svg>
+<figcaption>圖 2.6 — 每一次執行一個點、粗線是 5 次的中位數、空心菱形是論文表二。V1_02 單目最右邊那個點（0.84 m）就是唯一的離群值。</figcaption>
+</figure>
+<h3>和 ORB-SLAM3 論文比：同一數量級</h3>
+<div class="tw"><table>
+<tr><th>序列</th><th>模式</th><th>這裡的中位數 [m]</th><th>論文表二 [m]</th><th>比值</th></tr>
+<tr><td>MH_01_easy</td><td>mono</td><td>0.0239</td><td>0.016</td><td>1.49</td></tr>
+<tr><td>MH_01_easy</td><td>stereo</td><td>0.0299</td><td>0.029</td><td>1.03</td></tr>
+<tr><td>MH_01_easy</td><td>mono_inertial</td><td>0.0458</td><td>0.062</td><td>0.74</td></tr>
+<tr><td>MH_01_easy</td><td>stereo_inertial</td><td>0.0427</td><td>0.036</td><td>1.19</td></tr>
+<tr><td>V1_02_medium</td><td>mono</td><td>0.0263</td><td>0.015</td><td>1.75</td></tr>
+<tr><td>V1_02_medium</td><td>stereo</td><td>0.0453</td><td>0.025</td><td>1.81</td></tr>
+<tr><td>V1_02_medium</td><td>mono_inertial</td><td>0.0267</td><td>0.015</td><td>1.78</td></tr>
+<tr><td>V1_02_medium</td><td>stereo_inertial</td><td><strong class="ok">0.0173</strong></td><td>0.014</td><td>1.23</td></tr>
+</table></div>
+<p>論文（<a href="https://arxiv.org/abs/2007.11898">arXiv 2007.11898</a> v2）的表二是 10 次的中位數，單目 Sim(3)、其他 SE(3)，和這裡的做法一樣。八組的比值都在 0.74～1.81 之間，ROADMAP 要求的「同一數量級」成立；最終鏈路用的 stereo_inertial 在 V1_02 是 1.73 cm 對 1.4 cm。這裡普遍比論文差一點，原因<strong class="bad">沒有查</strong>：4 核心容器上執行緒搶 CPU、次數少一半、Pangolin 與編譯器版本都可能有關，都是推論。</p>
+
+<h3>抖動有多大：同一個設定重跑 5 次</h3>
+<div class="tw"><table>
+<tr><th>模式</th><th>5 次的範圍相對中位數（兩段序列）</th><th>可能的原因（推論）</th></tr>
+<tr><td>stereo_inertial</td><td>−14%～+8%</td><td>最穩：雙目給尺度、IMU 撐住快速轉動</td></tr>
+<tr><td>stereo</td><td>−16%～+85%</td><td>偶爾有一次明顯差</td></tr>
+<tr><td>mono、mono_inertial</td><td>約 −50%～+70%</td><td>單目靠初始化與迴環，重跑差很多</td></tr>
+<tr><td>V1_02 mono</td><td>另有一次 0.84 m（中位數的 32 倍）</td><td>有軌跡、覆蓋率正常，但錯得很遠；log 裡比別次多了 3 次迴環</td></tr>
+</table></div>
+<p>所以 ROADMAP 規則 6 原本暫定的「±10% 或 ±1 cm」對多數模式太窄：沒改任何東西的重跑就會被判成回歸。這一步把它改成：<b>之後的 step 同一組跑 5 次，ATE 中位數落在這裡 5 次的最小～最大之間，或和這裡的中位數差 ≤ 1 cm，算一致；失敗次數另外比</b>（這裡 40 次 0 次失敗）。step-3 從 ROS 2 訂閱端收到的軌跡，就用這條比。</p>
+
+<h3>log 裡看得到的兩件事</h3>
+<div class="tw"><table>
+<tr><th>現象</th><th>log 裡的證據</th><th>結果</th></tr>
+<tr><td>MH_01 mono_inertial 的覆蓋率只有 0.67～0.97</td><td>開頭飛機停在地上：<code>Not enough motion for initializing. Reseting...</code>、<code>IMU is not or recently initialized. Reseting active map...</code>（覆蓋率 0.671 那次重設了 25 次）</td><td>重設前的位姿不會存進軌跡</td></tr>
+<tr><td>V1_02 mono 的 0.84 m</td><td>那次 4 次 <code>*Loop detected</code>，別次各 1 次；<code>Fail to track local map!</code> 的次數和 ATE 對不上（62 次那次 ATE 0.051 m）</td><td>是不是錯的迴環沒有查，留給 step-14（讀碼推論與實驗都還沒做）</td></tr>
+</table></div>
+
+<h3>自己重現時，數字跟這裡不一樣</h3>
+<p>從 §3 建好、step-1 的 <code>fetch_euroc.sh MH_01_easy V1_02_medium</code> 下載好開始，在 repo 根目錄跑上面那一行，結果在 <code>out/orbslam3_euroc/summary.md</code>。和這張表比的時候：</p>
+<ul>
+<li>中位數落在上表的最小～最大之間，或差 1 cm 以內：正常，那就是 ORB-SLAM3 本來的抖動。</li>
+<li>差很多、或有失敗：先看你的核心數與批次期間有沒有別的程式在跑（範例即時播放，CPU 不夠時三條執行緒的節奏會變；這是推論）。再看 <code>run&lt;i&gt;/orbslam3.log</code> 有沒有大量 <code>Reseting</code>。</li>
+<li>某一次特別大、其他正常：看圖 2.6 的 V1_02 單目，那種一次離群在 5 次裡本來就可能出現，中位數就是為此而用。</li>
+</ul>
+
+<h2 id="s7">7. 常見錯誤</h2>
+<p>前六條是寫這一步時真的踩到的；第七條是開 PR 之後自審抓到的；最後一條是讀 ORB-SLAM3 原始碼時發現、決定不修的。</p>
+<div class="mistakes">
+<div><h4>以為 ORB-SLAM3 的 C++11 跟新版 Pangolin 相容</h4><p><b>症狀：</b>第一個 include Pangolin 的檔就停：<code>'decay_t' is not a member of 'std'</code>。</p><p><b>後果：</b>看起來像 OpenCV 或 Eigen 的問題，往錯的方向找。</p><p><b>正解：</b>Pangolin 0.9 的標頭要 C++17；ORB-SLAM3 改用 C++17（patch 0001），但保留 <code>COMPILEDWITHC11</code>。</p></div>
+<div><h4>改成 C++17 之後冒出 bool 的 ++</h4><p><b>症狀：</b><code>use of an operand of type 'bool' in 'operator++' is forbidden in C++17</code>。</p><p><b>後果：</b>想「順手」把它改成 int，結果改了全域 BA 的行為。</p><p><b>正解：</b>改成 <code>= true</code>，和 C++11 的效果相同（patch 0002）；原意的問題記下來，不在基線 step 修。</p></div>
+<div><h4>以為範例程式的 RUNPATH 會傳下去</h4><p><b>症狀：</b>建置成功，執行時 <code>libpango_windowing.so.0: cannot open shared object file</code>。</p><p><b>後果：</b>批次的 40 次各在一毫秒內以 127 結束。</p><p><b>正解：</b>Pangolin 加 <code>-DCMAKE_INSTALL_RPATH=$ORIGIN</code>；編排腳本開跑前用 <code>ldd</code> 檢查。</p></div>
+<div><h4>拿相機軌跡比 IMU 真值</h4><p><b>症狀：</b>單目、雙目的 ATE 比論文差一截，而且怎麼對齊都差。</p><p><b>後果：</b>把 7 cm 外參造成的、跟著轉向的差算成 SLAM 的誤差。</p><p><b>正解：</b>單目、雙目比 <code>tools/euroc_cam_gt.py</code> 產生的 cam0 真值；慣性模式比 IMU 真值。</p></div>
+<div><h4>用相對路徑給 --out</h4><p><b>症狀：</b>第一次執行就 <code>No such file or directory</code>，指的是 log 檔。</p><p><b>後果：</b>範例程式要在自己的資料夾裡跑（它把軌跡存在目前目錄），進去之後相對路徑就錯了。</p><p><b>正解：</b>腳本先把 <code>--out</code> 換成絕對路徑。</p></div>
+<div><h4>下載到 12 GB 時連線被重設</h4><p><b>症狀：</b><code>curl: (56) Recv failure: Connection reset by peer</code>，腳本停下。</p><p><b>後果：</b>以為要整個重抓。</p><p><b>正解：</b>重跑 <code>fetch_euroc.sh</code>，<code>curl -C -</code> 從斷點續傳；等前一個程序真的結束再重跑（step-1 踩過兩個 curl 寫同一個檔）。</p></div>
+<div><h4>以為雙目存的是 cam0</h4><p><b>症狀：</b>雙目的 ATE 正常，RPE 卻比雙目＋IMU 大一截。</p><p><b>後果：</b>ORB-SLAM3 追蹤在校正後的影像上，存的是轉了 0.62° 的 r1；把它當 cam0 比，RPE 每 1 m 多出約半公分。</p><p><b>正解：</b>雙目比 <code>euroc_cam_gt.py --rectify-with cam1</code> 的真值；評估改了就 <code>--eval-only</code> 重算。</p></div>
+<div><h4>以為 mnFullBAIdx 是計數器</h4><p><b>症狀：</b>讀 <code>LoopClosing.cc</code>：<code>if(idx != mnFullBAIdx) return;</code> 想用它丟掉過時的全域 BA。</p><p><b>後果：</b>變數是 bool，第一次之後就不會再變，判斷只有第一次有效（讀碼推論）。</p><p><b>正解：</b>這一步不修（不改行為）；記在基線踩坑段，之後要改行為時另開 step 對照這組基線。</p></div>
+</div>
+
+<h2 id="s8">8. 小結與下一步</h2>
+<ul>
+<li>ORB-SLAM3 v1.0 加上三個 patch，照 repo 在新 clone 上建得起來，第二次全部跳過；Pangolin 重建時 ORB-SLAM3 也會跟著重建。</li>
+<li>四種模式 × MH_01、V1_02 × 5 次＝40 次，全部成功、沒有殘留程序；八組中位數都和論文同一數量級，stereo_inertial 在 V1_02 是 1.73 cm。ROADMAP 規則 6 的容差依這組數字改寫。</li>
+<li><b>目前限制</b>：數字都在沒有 GPU 的 4 核心雲端容器上量；ORB-SLAM3 即時播放，換到工作站要再量一次、和這組比。這一步讀的是檔案，沒有 ROS 2：訊息會不會掉、時間戳會不會變，都還沒碰到。</li>
+</ul>
+<p>下一章 step-3 把 EuRoC 轉成 ROS 2 bag，用 Jazzy 上的 ORB-SLAM3 wrapper 跑同一件事，並且在一個<b>獨立的訂閱端</b>收位姿：訂閱端收到的軌跡，ATE 要落在這一章的容差裡。</p>
+
+<h3>自我測驗</h3>
+<details><summary>1. 為什麼 ORB-SLAM3 不能用 step-1 的 kind=cmake 判斷「已經建好」？</summary><p>kind=cmake 看 <code>cmake --install</code> 寫的安裝清單；ORB-SLAM3 沒有安裝步驟，成品直接輸出在原始碼目錄裡。所以 <code>kind=orbslam3</code> 改用一份固定的成品清單，每個檔都在、stamp 也相符才跳過。</p></details>
+<details><summary>2. Pangolin 換了一個 CMake 參數，ORB-SLAM3 為什麼也要重建？腳本怎麼知道？</summary><p>ORB-SLAM3 是對著 Pangolin 的標頭檔與函式庫編的。鎖定檔寫了 <code>deps=pangolin</code>，ORB-SLAM3 的 stamp 裡有 Pangolin stamp 的雜湊；Pangolin 的參數一改，它的 stamp 變，ORB-SLAM3 的 stamp 就不相符。</p></details>
+<details><summary>3. patch 0002 把 <code>mnFullBAIdx++</code> 改成 <code>mnFullBAIdx = true</code>，為什麼說行為沒變？</summary><p>變數是 bool。C++17 以前，對 bool 做 ++ 的定義就是設成 true；所以改寫前後，這三行執行完的結果完全一樣。</p></details>
+<details><summary>4. 雙目模式的軌跡，為什麼不直接拿 EuRoC 的 data.csv 當真值？</summary><p>雙目存的是（校正後的）左相機位姿，data.csv 是 IMU 的位姿；兩者差一段固定在機體上、跟著轉向的外參（約 7 cm）。SE(3) 對齊消不掉，會被算進 ATE。要先用 <code>tools/euroc_cam_gt.py --rectify-with cam1</code> 換成同一個座標的真值。</p></details>
+<details><summary>5. 一組設定 5 次裡有 1 次 timeout，彙整表怎麼呈現？為什麼不乾脆重跑那一次？</summary><p>failed 欄寫 1、statuses 寫 timeout 1，中位數與範圍只用另外 4 次。不重跑是因為失敗本身就是這個設定的特性：重跑到成功為止，表格就看不出它會失敗。</p></details>
+
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step01.html">← Step 1</a><span class="off">Step 3（還沒寫）→</span></nav>
+</div>
+<script>
+// Line numbers for source excerpts: line i of an excerpt shows (data-start + i),
+// i.e. the line number in the original file. Drawn with ::before, so copying
+// the code does not copy the numbers. Whole-line comments are dimmed.
+document.addEventListener("DOMContentLoaded", () => {
+  for (const pre of document.querySelectorAll("figure.code pre[data-start]")) {
+    const start = +pre.dataset.start;
+    const hl = new Set((pre.dataset.hl || "").split(",").filter(Boolean).map(Number));
+    const code = pre.querySelector("code");
+    const lines = code.innerHTML.split("\n");
+    if (lines.at(-1) === "") lines.pop();
+    code.innerHTML = lines.map((html, i) => {
+      const n = start + i;
+      const cls = "l" + (hl.has(n) ? " hl" : "");
+      const body = /^\s*#/.test(html) ? `<span class="c">${html}</span>` : html;
+      return `<span class="${cls}" data-n="${n}">${body || " "}</span>`;
+    }).join("");
+  }
+});
+
+</script>
+</body>
+</html>

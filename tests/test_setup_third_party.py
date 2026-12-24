@@ -218,3 +218,215 @@ def test_changing_python_recreates_the_venv(world, tmp_path):
         v = run([venv / "bin" / "python", "-c",
                  "import sys; print('%d.%d' % sys.version_info[:2])"]).stdout.strip()
         assert v == want, (py, v, r.stdout)
+
+
+# ---- step-2: kind=orbslam3 and deps= ----------------------------------------
+# ORB-SLAM3 v1.0 has no install step: its build.sh builds Thirdparty/DBoW2
+# and Thirdparty/g2o (each writes its .so into <its dir>/lib), unpacks
+# Vocabulary/ORBvoc.txt.tar.gz, then builds the main CMake project, which
+# writes lib/libORB_SLAM3.so and the example binaries INTO THE SOURCE TREE
+# (CMAKE_LIBRARY_OUTPUT_DIRECTORY / RUNTIME_OUTPUT_DIRECTORY set to
+# ${PROJECT_SOURCE_DIR}/...). The fake below has that shape, taken from the
+# upstream build.sh and CMakeLists.txt, and the upstream .gitignore idea
+# ("ignore everything without an extension") that keeps those outputs out
+# of `git status`.
+
+ORB_OUTPUTS = [
+    "lib/libORB_SLAM3.so",
+    "Thirdparty/DBoW2/lib/libDBoW2.so",
+    "Thirdparty/g2o/lib/libg2o.so",
+    "Vocabulary/ORBvoc.txt",
+    "Examples/Monocular/mono_euroc",
+    "Examples/Stereo/stereo_euroc",
+    "Examples/Monocular-Inertial/mono_inertial_euroc",
+    "Examples/Stereo-Inertial/stereo_inertial_euroc",
+]
+
+THIRDPARTY_CMAKE = """cmake_minimum_required(VERSION 3.16)
+project({name} CXX)
+set(LIBRARY_OUTPUT_PATH ${{PROJECT_SOURCE_DIR}}/lib)
+add_library({name} SHARED {name}.cc)
+"""
+
+ORB_CMAKE = """cmake_minimum_required(VERSION 3.16)
+project(ORB_SLAM3 CXX)
+foreach(lib DBoW2 g2o)
+  if(NOT EXISTS ${PROJECT_SOURCE_DIR}/Thirdparty/${lib}/lib/lib${lib}.so)
+    message(FATAL_ERROR "Thirdparty/${lib} must be built first")
+  endif()
+endforeach()
+if(NOT EXISTS ${PROJECT_SOURCE_DIR}/Vocabulary/ORBvoc.txt)
+  message(FATAL_ERROR "vocabulary not unpacked")
+endif()
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/lib)
+add_library(${PROJECT_NAME} SHARED src/System.cc)
+foreach(ex Monocular/mono_euroc Stereo/stereo_euroc
+           Monocular-Inertial/mono_inertial_euroc Stereo-Inertial/stereo_inertial_euroc)
+  get_filename_component(dir ${ex} DIRECTORY)
+  get_filename_component(exe ${ex} NAME)
+  add_executable(${exe} Examples/main.cc)
+  target_link_libraries(${exe} ${PROJECT_NAME})
+  set_target_properties(${exe} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/Examples/${dir})
+endforeach()
+"""
+
+
+@pytest.fixture
+def orb_world(world):
+    """world + a fake ORB-SLAM3 upstream that depends on fakelib."""
+    up = world["root"] / "orb_upstream"
+    for lib in ("DBoW2", "g2o"):
+        d = up / "Thirdparty" / lib
+        d.mkdir(parents=True)
+        (d / "CMakeLists.txt").write_text(THIRDPARTY_CMAKE.format(name=lib))
+        (d / f"{lib}.cc").write_text(f"int {lib}_fn() {{ return 1; }}\n")
+    (up / "src").mkdir()
+    (up / "src" / "System.cc").write_text("int orb_fn() { return 3; }\n")
+    (up / "Examples").mkdir()
+    (up / "Examples" / "main.cc").write_text("int orb_fn();\nint main() { return orb_fn() - 3; }\n")
+    (up / "CMakeLists.txt").write_text(ORB_CMAKE)
+    voc = up / "Vocabulary"
+    voc.mkdir()
+    (world["root"] / "ORBvoc.txt").write_text("fake vocabulary\n")
+    subprocess.run(["tar", "-czf", voc / "ORBvoc.txt.tar.gz", "-C", world["root"], "ORBvoc.txt"],
+                   check=True)
+    (up / ".gitignore").write_text("*\n!*.*\n!*/\nlib/\nThirdparty/*/lib/\nVocabulary/ORBvoc.txt\n")
+    git("init", "-q", "-b", "main", cwd=up)
+    git("add", "-f", ".", cwd=up)
+    git("commit", "-q", "-m", "v1.0", cwd=up)
+    git("config", "uploadpack.allowAnySHA1InWant", "true", cwd=up)
+    commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=up, check=True,
+                            capture_output=True, text=True).stdout.strip()
+    world["orb_commit"] = commit
+    world["orb_line"] = (f"orbslam3 kind=orbslam3 url=file://{up} commit={commit} "
+                         f"deps=fakelib apt= cmake=-DBAR=1\n")
+    world["lock"].write_text(world["lock"].read_text() + world["orb_line"])
+    return world
+
+
+def orb_src(world):
+    return world["tp"] / "src" / "orbslam3"
+
+
+def test_orbslam3_kind_builds_every_in_tree_output(orb_world):
+    r = setup(orb_world)
+    assert r.returncode == 0, r.stdout + r.stderr
+    for rel in ORB_OUTPUTS:
+        assert (orb_src(orb_world) / rel).exists(), rel
+    assert (orb_src(orb_world) / "Vocabulary" / "ORBvoc.txt").read_text() == "fake vocabulary\n"
+    # the outputs live in the source tree but are ignored there, so the
+    # hand-edit check stays quiet
+    st = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"],
+                        cwd=orb_src(orb_world), capture_output=True, text=True).stdout
+    assert st == "", st
+
+
+def test_orbslam3_second_run_skips(orb_world):
+    assert setup(orb_world).returncode == 0
+    lib = orb_src(orb_world) / "lib" / "libORB_SLAM3.so"
+    mtime = lib.stat().st_mtime_ns
+    r = setup(orb_world)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "[skip] orbslam3" in r.stdout
+    assert "[build] orbslam3" not in r.stdout
+    assert lib.stat().st_mtime_ns == mtime
+
+
+@pytest.mark.parametrize("rel", ["Examples/Stereo/stereo_euroc", "Vocabulary/ORBvoc.txt",
+                                 "Thirdparty/g2o/lib/libg2o.so"])
+def test_orbslam3_missing_output_is_rebuilt(orb_world, rel):
+    assert setup(orb_world).returncode == 0
+    (orb_src(orb_world) / rel).unlink()
+    r = setup(orb_world)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "[build] orbslam3" in r.stdout
+    assert (orb_src(orb_world) / rel).exists()
+
+
+def test_rebuilt_dependency_forces_rebuild_of_dependent(orb_world):
+    # ORB-SLAM3 links against Pangolin from the shared prefix: a Pangolin
+    # rebuilt at another commit or with another patch must not leave an
+    # ORB-SLAM3 that was compiled against the old headers marked "skip".
+    assert setup(orb_world).returncode == 0
+    add_patch(orb_world, "0001-bump.patch", "int fake_version = 1;", "int fake_version = 2;")
+    r = setup(orb_world)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "[build] fakelib" in r.stdout
+    assert "[build] orbslam3" in r.stdout
+
+
+def test_dependency_never_built_fails_loud(orb_world):
+    r = setup(orb_world, "orbslam3")
+    assert r.returncode != 0
+    assert "fakelib" in r.stdout + r.stderr
+
+
+def test_dependency_selected_together_is_built_first(orb_world):
+    r = setup(orb_world, "orbslam3", "fakelib")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stdout.index("[build] fakelib") < r.stdout.index("[build] orbslam3")
+
+
+@pytest.mark.parametrize("deps", ["deps=nosuchlib", "deps=orbslam3"])
+def test_unknown_or_later_dependency_is_a_lock_error(orb_world, deps):
+    orb_world["lock"].write_text(orb_world["lock"].read_text().replace("deps=fakelib", deps))
+    r = setup(orb_world)
+    assert r.returncode != 0
+    assert "deps" in r.stdout + r.stderr
+
+
+def test_failed_build_leaves_no_stamp_and_no_stale_outputs(orb_world):
+    assert setup(orb_world).returncode == 0
+    d = orb_world["patches"] / "orbslam3"
+    d.mkdir(parents=True)
+    (d / "0001-break.patch").write_text(
+        "--- a/src/System.cc\n+++ b/src/System.cc\n@@ -1 +1 @@\n"
+        "-int orb_fn() { return 3; }\n+int orb_fn() { return 3 }\n")
+    r = setup(orb_world)
+    assert r.returncode != 0
+    assert not (orb_src(orb_world) / "lib" / "libORB_SLAM3.so").exists()
+    assert not (orb_world["tp"] / "stamps" / "orbslam3").exists()
+
+
+def test_real_lock_has_pangolin_and_orbslam3():
+    lock = SCRIPTS / "third_party.lock"
+    rows = {}
+    for l in lock.read_text().splitlines():
+        if l.strip() and not l.startswith("#"):
+            rows[l.split()[0]] = dict(f.split("=", 1) for f in l.split()[1:])
+    assert rows["pangolin"]["kind"] == "cmake"
+    assert rows["orbslam3"]["kind"] == "orbslam3"
+    assert rows["orbslam3"]["deps"] == "pangolin"
+    assert rows["orbslam3"]["url"] == "https://github.com/UZ-SLAMLab/ORB_SLAM3"
+    for name in ("pangolin", "orbslam3"):
+        assert re.fullmatch(r"[0-9a-f]{40}", rows[name]["commit"])
+    names = list(rows)
+    assert names.index("pangolin") < names.index("orbslam3")
+
+
+def test_orbslam3_patches_say_they_are_gplv3():
+    # CLAUDE.md / ROADMAP D1: a change to GPLv3 code is GPLv3; every patch
+    # header says so.
+    patches = sorted((SCRIPTS.parent / "patches" / "orbslam3").glob("*.patch"))
+    assert patches, "step-2 needs its ORB-SLAM3 patches in patches/orbslam3/"
+    for p in patches:
+        head = p.read_text().split("\ndiff --git", 1)[0]
+        assert "GPLv3" in head or "GPL-3.0" in head, p.name
+        assert re.match(r"\d{4}-[a-z0-9-]+\.patch$", p.name), p.name
+
+
+def test_interrupted_vocabulary_unpack_does_not_block_the_next_run(orb_world, tmp_path):
+    # Review finding (step-2): the unpack wrote Vocabulary/ORBvoc.txt.partial
+    # INSIDE the source tree; upstream's .gitignore does not ignore it (it has
+    # an extension), so after an interrupted unpack the hand-edit check
+    # stopped every later run with an advice that cannot remove it.
+    fakebin = tmp_path / "fakebin"
+    fakebin.mkdir()
+    (fakebin / "tar").write_text("#!/bin/sh\necho 'half a vocabulary'\nexit 1\n")
+    (fakebin / "tar").chmod(0o755)
+    env = dict(orb_world["env"], PATH=f"{fakebin}:/usr/bin:/bin")
+    r = run(["bash", SCRIPT], env=env, timeout=300)
+    assert r.returncode != 0
+    r = setup(orb_world)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (orb_src(orb_world) / "Vocabulary" / "ORBvoc.txt").read_text() == "fake vocabulary\n"

@@ -118,7 +118,7 @@ summary{cursor:pointer;font-weight:600}
 </head>
 <body>
 <div class="wrap">
-<nav class="book"><a href="index.html">↑ 目錄</a><span class="off">← 沒有上一章</span><span class="off">Step 2（還沒寫）→</span></nav>
+<nav class="book"><a href="index.html">↑ 目錄</a><span class="off">← 沒有上一章</span><a href="step02.html">Step 2 →</a></nav>
 
 <span class="badge">Step 1</span>
 <h1>repo 骨架、環境盤點、評估工具基線</h1>
@@ -793,7 +793,7 @@ B 的 10 個種子：中位數 0.086533 m，最小 0.086434 m，最大 0.086880 
 <details><summary>3. 每軸 σ = 5 cm 的雜訊，ATE RMSE 大約多少？為什麼？</summary><p>約 5√3 ≈ 8.66 cm。三軸獨立，距離平方的期望值是 3σ²，開根號就是 √3·σ。SE(3) 對齊只有 6 個自由度，對上幾萬筆資料幾乎吃不掉雜訊；實測和理論的差主要來自抽樣。</p></details>
 <details><summary>4. 單目 SLAM 的 ATE 用 SE(3) 對齊會怎樣？</summary><p>單目算不出真實尺度，估測軌跡和真值差一個倍數；SE(3) 不改尺度，ATE 會被這個倍數撐大，像圖 1.4 左邊一樣。單目要用 Sim(3)。</p></details>
 
-<nav class="book bottom"><a href="index.html">↑ 目錄</a><span class="off">← 沒有上一章</span><span class="off">Step 2（還沒寫）→</span></nav>
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><span class="off">← 沒有上一章</span><a href="step02.html">Step 2 →</a></nav>
 </div>
 <script>
 // Line numbers for source excerpts: line i of an excerpt shows (data-start + i),

@@ -57,7 +57,8 @@
 | px4_msgs | `release/1.17` 分支（package 版本 2.0.1） | 必須與韌體版本一致 | [PX4/px4_msgs](https://github.com/PX4/px4_msgs/tree/release/1.17) |
 | DDS Agent | Micro-XRCE-DDS-Agent | 2026-12 有更新 | [eProsima/Micro-XRCE-DDS-Agent](https://github.com/eProsima/Micro-XRCE-DDS-Agent) |
 | EKF2 外部視覺參數 | `EKF2_EV_CTRL`（bitmask：0 水平位置、1 垂直位置、2 3D 速度、3 yaw；預設 0＝關）、`EKF2_HGT_REF`（0 氣壓、1 GPS、2 測距、3 視覺；預設 1）、`EKF2_GPS_CTRL`（預設 7）、`EKF2_EV_DELAY`（預設 0 ms）、`EKF2_EV_NOISE_MD` | 讀自 v1.17.0 參數定義檔 | [params_external_vision.yaml](https://github.com/PX4/PX4-Autopilot/blob/v1.17.0/src/modules/ekf2/params_external_vision.yaml)、[External Position Estimation](https://docs.px4.io/v1.17/en/ros/external_position_estimation.html) |
-| ORB-SLAM3 | v1.0（上游最後更新 2024-07） | **未在 24.04 官方測過**：README 只寫 16.04/18.04；`CMakeLists.txt` 寫死 `-std=c++11`、`find_package(OpenCV 4.4)` | [UZ-SLAMLab/ORB_SLAM3](https://github.com/UZ-SLAMLab/ORB_SLAM3) |
+| ORB-SLAM3 | v1.0（`master` 最後一個 commit `4452a3c4`，2022-02-10；另有 `c++14_comp` 分支最後在 2022-09-27。這一版之前寫的「上游最後更新 2024-07」在 git 歷史裡找不到對應的 commit） | **未在 24.04 官方測過**：README 只寫 16.04/18.04；`CMakeLists.txt` 寫死 `-std=c++11`、`find_package(OpenCV 4.4)`。step-2 實測：OpenCV 4.6 可用，要 3 個 patch（C++17、bool 的 `++`、關畫面開關） | [UZ-SLAMLab/ORB_SLAM3](https://github.com/UZ-SLAMLab/ORB_SLAM3) |
+| Pangolin | 0.9.6（2026-08-18，`3667bb76`） | ORB-SLAM3 的 viewer 相依；0.9 的標頭要 C++17。安裝時要設 `CMAKE_INSTALL_RPATH=$ORIGIN`，否則範例程式載不到它的間接相依（step-2） | [stevenlovegrove/Pangolin](https://github.com/stevenlovegrove/Pangolin) |
 | ORB-SLAM3 ROS 2 wrapper | Mechazo11/ros2_orb_slam3 | README：主分支只支援 Humble，另有 `jazzy` 分支；唯一提到 Jazzy 的 | [Mechazo11/ros2_orb_slam3](https://github.com/Mechazo11/ros2_orb_slam3) |
 | wrapper（後備） | suchetanrs/ORB-SLAM3-ROS2-Docker | README：Ubuntu 22.04 + Humble，Docker | [suchetanrs/ORB-SLAM3-ROS2-Docker](https://github.com/suchetanrs/ORB-SLAM3-ROS2-Docker) |
 | wrapper（參考） | zang09/ORB_SLAM3_ROS2 | README：Ubuntu 22.04 + Humble | [zang09/ORB_SLAM3_ROS2](https://github.com/zang09/ORB_SLAM3_ROS2) |
@@ -151,7 +152,7 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 5. **基線先於修改，且與修改分開**：特性化現狀的 step（基線 PR）和改變行為的 step（行為 PR）不合併。範圍外發現的缺陷記成清單、排進後續 step，不順手修。
 6. **基線紀錄 `docs/baseline.md` 是 append-only 純文字**：每個 step 在最後追加自己那段，不回頭改舊數字。每段要寫：
    - 量了什麼、怎麼量（指令、資料序列、對齊方式）；
-   - **對照方法與容差**：非決定性系統（ORB-SLAM3、VIO、模擬）至少跑 5 次，記中位數與最小／最大值；初始容差暫定「中位數 ATE ±10% 或 ±1 cm 取大者」，由 step-2 實測後修正並寫回；
+   - **對照方法與容差**：非決定性系統（ORB-SLAM3、VIO、模擬）至少跑 5 次，記中位數與最小／最大值；容差（step-2 實測後修正，2026-12-24）：同一組（序列、模式）跑 5 次，ATE 中位數落在基線 5 次的最小～最大之間，或和基線中位數相差 ≤ 1 cm，算一致；失敗次數另外比，基線沒有失敗而新的有，就要查。原本暫定的「±10% 或 ±1 cm 取大者」只對雙目＋IMU 合用，其他模式單純重跑的範圍就到 −50%～+85%（數字與理由見 `docs/baseline.md` step-2 段）；
    - 踩坑：寫「**原本以為**什麼」，再寫正解。
 7. **測試編排腳本入庫**（`scripts/`），不寫拋棄式。後續 step 重跑同一套編排對照基線；坑若屬腳本缺陷，修進腳本本體。
 8. **腳本自我終結**：背景程序有 timeout 與 `trap` 清理；用 `setsid` 起跑，訊號送整個 process group（`kill -- -$PGID`），或 `pkill` 直接找 binary（不打 launcher 的 PID）；退出前 `pgrep` 確認沒有殘留（gz、px4、MicroXRCEAgent、ros2 節點、SLAM）才准 `exit 0`。
@@ -227,16 +228,30 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 **目標**：在 24.04 原生把 ORB-SLAM3 編起來，**不改演算法行為**，量出 EuRoC 基線。
 
 **內容**
-- [ ] `setup_third_party.sh` 加入 ORB-SLAM3 與 Pangolin，釘 commit
-- [ ] 讓它在 24.04 編得過的修改（C++ 標準、OpenCV、Pangolin 相關）全部放 `patches/`，每個 patch 一句原因（G1）
-- [ ] `scripts/run_orbslam3_euroc.sh`：可關 viewer（G3）、有 timeout、自我終結（規則 8）、跑 N 次
-- [ ] 跑 `MH_01_easy`、`V1_02_medium` 的單目、雙目、單目＋IMU、雙目＋IMU
+- [x] `setup_third_party.sh` 加入 ORB-SLAM3 與 Pangolin，釘 commit
+- [x] 讓它在 24.04 編得過的修改（C++ 標準、OpenCV、Pangolin 相關）全部放 `patches/`，每個 patch 一句原因（G1）
+- [x] `scripts/run_orbslam3_euroc.sh`：可關 viewer（G3）、有 timeout、自我終結（規則 8）、跑 N 次
+- [x] 跑 `MH_01_easy`、`V1_02_medium` 的單目、雙目、單目＋IMU、雙目＋IMU
 
 **驗收標準**
 - 每個組合至少 5 次，`docs/baseline.md` 記錄 ATE 中位數／最小／最大、對齊方式、失敗次數（G2）。
 - 雙目＋IMU 在 `V1_02_medium` 的 ATE 與 [ORB-SLAM3 論文](https://arxiv.org/abs/2007.11898) 表格同一數量級；差一個數量級以上要在基線段落寫出原因或標為未解。
 - 腳本結束後 `pgrep` 無殘留。
 - 依實測修正規則 6 的初始容差並寫回本 ROADMAP。
+
+**驗收狀態（2026-12-24，雲端容器，詳見 `docs/baseline.md` step-2 段）**
+- [x] 每個組合 5 次（2 段序列 × 4 種模式 × 5 次 ＝ 40 次）：ATE 中位數／最小／最大、對齊方式、失敗次數都在基線段落；40 次 0 次失敗。
+- [x] 雙目＋IMU 在 `V1_02_medium`：中位數 0.0173 m（0.0162～0.0186），論文表二 0.014 m，同一數量級。另外七組和論文的比值 0.74～1.81，也都在同一數量級。
+- [x] 腳本結束後 `pgrep` 無殘留（批次結束時逐一檢查用過的程序群組；測試另外驗了逾時、留下子程序、被 SIGTERM 三種情況）。
+- [x] 依實測修正規則 6 的初始容差並寫回本 ROADMAP（見 §5 規則 6）。
+
+**實作中定的事（2026-12-24）**
+- Pangolin 釘 0.9.6（當時最新正式版）。它的標頭要 C++17，所以 ORB-SLAM3 改用 C++17（patch 0001）；C++17 讓上游對 `bool` 做 `++` 的三行變成錯誤，改成 `= true`，行為不變（patch 0002）。上游 `-O3 -march=native` 不動。
+- ORB-SLAM3 沒有 install：`setup_third_party.sh` 新增 `kind=orbslam3`，照上游 `build.sh` 在原始碼目錄裡建，以固定的成品清單判斷是否完成；鎖定檔新增 `deps=`，依賴的 stamp 進入自己的 stamp。
+- 關 viewer 用環境變數 `LEARN_SLAM_ORBSLAM3_VIEWER`（patch 0003），不設時照上游各範例原本的選擇。
+- 評估：mono 的輸出是左相機位姿 T_w_c0，比 `tools/euroc_cam_gt.py` 由 `sensor.yaml` 算出的 cam0 真值；stereo 的輸出是校正（rectify）後的左相機 T_w_r1（中心同 cam0、軸轉了 `cv::stereoRectify` 的 R_r1_u1，EuRoC 上 0.62°），比 `--rectify-with cam1` 的真值（自審發現，ATE 不受影響、RPE 會）；慣性模式的輸出是 IMU 位姿 T_w_b，比 EuRoC 的 `data.csv`。對齊照論文：mono Sim(3)，其他 SE(3)。
+- 失敗的定義：沒有 ATE 的執行（timeout、crash、no_trajectory、eval_failed）。結束碼非 0 但軌跡已存好的記成 `crash_after_save`，ATE 照算。
+- 範圍外發現、排到 step-14：`LoopClosing::mnFullBAIdx` 是 `bool`，「丟掉過時的全域 BA」的判斷只有第一次有效（讀碼推論）。這是行為改變，不在基線 step 修。
 
 ### step-3：EuRoC ROS 2 bag 與 Jazzy wrapper 基線
 
@@ -382,6 +397,7 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 
 **內容**
 - [ ] 參考 [ORB-SLAM2](https://arxiv.org/abs/1610.06475)
+- [ ] （step-2 轉來）讀 ORB-SLAM3 `LoopClosing` 的全域 BA：`mnFullBAIdx` 是 `bool`，「跑的期間又開了新一輪就丟掉結果」的判斷只有第一次有效。寫一個會觸發兩次全域 BA 的序列確認這個推論；要不要修另外決定（修了是行為改變，對照 step-2 基線）
 
 **驗收標準**
 - 迴環 precision 100%，recall 記入基線。
