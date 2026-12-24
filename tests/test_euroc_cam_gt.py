@@ -1,7 +1,8 @@
 """Spec for tools/euroc_cam_gt.py (step-2).
 
-ORB-SLAM3's non-inertial modes (mono, stereo) save T_w_c0, the pose of the
-LEFT CAMERA cam0; the inertial modes save T_w_b, the IMU body pose
+ORB-SLAM3's mono mode saves T_w_c0, the pose of the LEFT CAMERA cam0 (stereo
+saves the rectified left camera, see the end of this file); the inertial
+modes save T_w_b, the IMU body pose
 (src/System.cc, SaveTrajectoryEuRoC). EuRoC's ground truth is the pose of
 its own sensor frame S_gt in the Vicon/Leica reference R; every sensor's
 sensor.yaml gives T_BS, the sensor's pose in the body frame B (the IMU).
@@ -137,3 +138,56 @@ def test_non_rigid_T_BS_is_rejected(tmp_path):
     mav0, *_ = make_mav0(tmp_path / "seq", T, n=10)
     r = convert(mav0, tmp_path / "x.tum")
     assert r.returncode == 3
+
+
+# ---- review finding (step-2): stereo saves the RECTIFIED left camera -------
+# ORB-SLAM3 v1.0 with a PinHole stereo pair rectifies the images
+# (Settings::precomputeRectificationMaps calls cv::stereoRectify with
+# CALIB_ZERO_DISPARITY) and tracks in the rectified left frame r1. Only for
+# IMU_STEREO does it fold R_r1_u1 into Tbc; plain STEREO saves T_w_r1, which
+# has cam0's centre but is rotated by R_r1_u1. ATE (positions) does not care;
+# RPE translation (expressed in each pose's own frame) does.
+# Oracle: OpenCV 4.6's cv::stereoRectify itself, called the way ORB-SLAM3
+# calls it, with Examples/Stereo/EuRoC.yaml's Stereo.T_c1_c2 (a 12-line C++
+# program, run 2026-12-24; the numbers below are its output).
+EUROC_T_C1_C2 = np.array([
+    [0.999997256477797, -0.002317135723275, -0.000343393120620, 0.110074137800478],
+    [0.002312067192432, 0.999898048507103, -0.014090668452683, -0.000156612054392],
+    [0.000376008102320, 0.014089835846691, 0.999900662638081, 0.000889382785432],
+    [0, 0, 0, 1]])
+OPENCV_R1 = np.array([
+    [0.999966347530033, -0.001422739138725, 0.008079580483488],
+    [0.001365741834646, 0.999974176089485, 0.007055629199251],
+    [-0.008089410156935, -0.007044357138828, 0.999942467582917]])
+
+
+def test_rectification_rotation_matches_opencv_stereo_rectify():
+    import sys
+    from conftest import TOOLS
+    sys.path.insert(0, str(TOOLS))
+    import euroc_cam_gt
+    R1 = euroc_cam_gt.rectification_rotation(EUROC_T_C1_C2)
+    np.testing.assert_allclose(R1, OPENCV_R1, atol=1e-12)
+
+
+def test_rectified_ground_truth_keeps_position_and_rotates_orientation(tmp_path):
+    lever = np.array([-0.0216, -0.0647, 0.0098])
+    T_B_C0 = T_of([0.0, 0.0, np.pi / 2], lever)
+    mav0, stamps, xyz, quat = make_mav0(tmp_path / "seq", T_B_C0, n=50)
+    write_sensor_yaml(mav0 / "cam1" / "sensor.yaml", T_B_C0 @ EUROC_T_C1_C2)
+    plain, rect = tmp_path / "cam0.tum", tmp_path / "cam0_rect.tum"
+    assert convert(mav0, plain).returncode == 0
+    r = convert(mav0, rect, "--rectify-with", "cam1")
+    assert r.returncode == 0, r.stderr
+    _, p0, q0 = read_tum(plain)
+    _, p1, q1 = read_tum(rect)
+    np.testing.assert_allclose(p1, p0, atol=1e-12)
+    want = (Rotation.from_quat(q0) * Rotation.from_matrix(OPENCV_R1.T)).as_quat()
+    np.testing.assert_allclose(np.abs(np.sum(q1 * want, axis=1)), 1.0, atol=1e-9)
+
+
+def test_rectify_with_missing_camera_is_an_input_error(tmp_path):
+    mav0, *_ = make_mav0(tmp_path / "seq", np.eye(4), n=10)
+    r = convert(mav0, tmp_path / "x.tum", "--rectify-with", "cam1")
+    assert r.returncode == 3
+    assert "cam1" in r.stderr

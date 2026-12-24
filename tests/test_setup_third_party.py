@@ -413,3 +413,20 @@ def test_orbslam3_patches_say_they_are_gplv3():
         head = p.read_text().split("\ndiff --git", 1)[0]
         assert "GPLv3" in head or "GPL-3.0" in head, p.name
         assert re.match(r"\d{4}-[a-z0-9-]+\.patch$", p.name), p.name
+
+
+def test_interrupted_vocabulary_unpack_does_not_block_the_next_run(orb_world, tmp_path):
+    # Review finding (step-2): the unpack wrote Vocabulary/ORBvoc.txt.partial
+    # INSIDE the source tree; upstream's .gitignore does not ignore it (it has
+    # an extension), so after an interrupted unpack the hand-edit check
+    # stopped every later run with an advice that cannot remove it.
+    fakebin = tmp_path / "fakebin"
+    fakebin.mkdir()
+    (fakebin / "tar").write_text("#!/bin/sh\necho 'half a vocabulary'\nexit 1\n")
+    (fakebin / "tar").chmod(0o755)
+    env = dict(orb_world["env"], PATH=f"{fakebin}:/usr/bin:/bin")
+    r = run(["bash", SCRIPT], env=env, timeout=300)
+    assert r.returncode != 0
+    r = setup(orb_world)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (orb_src(orb_world) / "Vocabulary" / "ORBvoc.txt").read_text() == "fake vocabulary\n"

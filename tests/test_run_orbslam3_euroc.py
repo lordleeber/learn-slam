@@ -10,9 +10,11 @@ From the ROADMAP:
 From ORB-SLAM3 v1.0's sources (not from our script):
 - the examples take: vocabulary settings sequence_dir times_file name, and
   write f_<name>.txt in the CURRENT directory (Examples/*/..._euroc.cc);
-- mono / stereo save the LEFT CAMERA pose T_w_c0, the inertial modes the IMU
-  BODY pose T_w_b (src/System.cc, SaveTrajectoryEuRoC); so the camera modes
-  must be compared with the cam0 ground truth (tools/euroc_cam_gt.py);
+- mono saves the LEFT CAMERA pose T_w_c0, stereo the RECTIFIED left camera
+  T_w_r1 (src/Settings.cc rectifies PinHole pairs), the inertial modes the
+  IMU BODY pose T_w_b (src/System.cc, SaveTrajectoryEuRoC); so the camera
+  modes must be compared with the matching ground truth from
+  tools/euroc_cam_gt.py;
 - the paper aligns monocular with Sim(3) and everything else with SE(3).
 The fake ORB-SLAM3 below is a shell script in the real directory layout; it
 copies a trajectory the test prepared, so only the right reference frame
@@ -29,7 +31,7 @@ import numpy as np
 import pytest
 
 from conftest import REPO, SCRIPTS, TOOLS, helix, run, write_euroc_gt
-from test_euroc_cam_gt import T_of, write_sensor_yaml
+from test_euroc_cam_gt import EUROC_T_C1_C2, T_of, write_sensor_yaml
 
 SCRIPT = SCRIPTS / "run_orbslam3_euroc.sh"
 MODES = {  # mode -> (Examples dir, binary)
@@ -80,17 +82,24 @@ def bench(tmp_path):
     write_euroc_gt(mav0 / "state_groundtruth_estimate0" / "data.csv", stamps, xyz, quat)
     write_sensor_yaml(mav0 / "state_groundtruth_estimate0" / "sensor.yaml", np.eye(4))
     lever = np.array([-0.0216, -0.0647, 0.0098])
-    write_sensor_yaml(mav0 / "cam0" / "sensor.yaml", T_of([0, 0, np.pi / 2], lever))
-    # camera trajectory = what the cam0 ground truth tool computes
-    cam_tum = tmp_path / "cam0.tum"
-    r = run([sys.executable, TOOLS / "euroc_cam_gt.py", "--mav0", mav0, "--out", cam_tum])
-    assert r.returncode == 0, r.stderr
-    rows = np.array([[float(v) for v in l.split()] for l in cam_tum.read_text().splitlines()])
-    cam_xyz, cam_q = rows[:, 1:4], rows[:, [7, 4, 5, 6]]
+    T_B_C0 = T_of([0, 0, np.pi / 2], lever)
+    write_sensor_yaml(mav0 / "cam0" / "sensor.yaml", T_B_C0)
+    write_sensor_yaml(mav0 / "cam1" / "sensor.yaml", T_B_C0 @ EUROC_T_C1_C2)
+
+    def gt(*extra):
+        out = tmp_path / f"gt{len(extra)}.tum"
+        r = run([sys.executable, TOOLS / "euroc_cam_gt.py", "--mav0", mav0, "--out", out, *extra])
+        assert r.returncode == 0, r.stderr
+        rows = np.array([[float(v) for v in l.split()] for l in out.read_text().splitlines()])
+        return rows[:, 1:4], rows[:, [7, 4, 5, 6]]
+
+    # mono saves T_w_c0 (cam0); stereo saves T_w_r1 (rectified left camera)
+    cam_xyz, cam_q = gt()
+    rect_xyz, rect_q = gt("--rectify-with", "cam1")
     trajs = tmp_path / "trajs"
     trajs.mkdir()
     write_orbslam3(trajs / "mono.txt", stamps, cam_xyz, cam_q, scale=0.5)  # arbitrary scale
-    write_orbslam3(trajs / "stereo.txt", stamps, cam_xyz, cam_q)
+    write_orbslam3(trajs / "stereo.txt", stamps, rect_xyz, rect_q)
     write_orbslam3(trajs / "mono_inertial.txt", stamps, xyz, quat)
     write_orbslam3(trajs / "stereo_inertial.txt", stamps, xyz, quat)
     for mode, (d, exe) in MODES.items():
@@ -140,13 +149,17 @@ def test_every_mode_uses_its_own_reference_frame_and_alignment(bench):
     assert r.returncode == 0, r.stdout + r.stderr
     s = summary(bench)
     want_align = {"mono": "sim3", "stereo": "se3", "mono_inertial": "se3", "stereo_inertial": "se3"}
-    want_ref = {"mono": "cam0", "stereo": "cam0", "mono_inertial": "body", "stereo_inertial": "body"}
+    want_ref = {"mono": "cam0", "stereo": "cam0_rect", "mono_inertial": "body",
+                "stereo_inertial": "body"}
     for mode in MODES:
         c = row(s, mode)
         assert c["runs"] == 2 and c["failed"] == 0, c
         assert c["align"] == want_align[mode]
         assert c["reference"] == want_ref[mode]
         assert c["ate_rmse_m"]["median"] < 1e-5, (mode, c)
+        # RPE is expressed in each pose's own frame: only the right frame
+        # (rectified for stereo) gives ~0 here
+        assert c["rpe_rmse_m"]["median"] < 1e-5, (mode, c)
         assert c["ate_rmse_m"]["min"] <= c["ate_rmse_m"]["median"] <= c["ate_rmse_m"]["max"]
         assert c["coverage"]["median"] == pytest.approx(1.0)
     assert abs(row(s, "mono")["scale"]["median"] - 2.0) < 1e-6
@@ -283,3 +296,53 @@ def test_relative_out_dir_works(bench):
     assert r.returncode == 0, r.stdout + r.stderr
     s = json.loads((bench["root"] / "rel_out" / "summary.json").read_text())
     assert row(s, "stereo")["failed"] == 0
+
+
+# ---- review findings (step-2) ------------------------------------------------
+
+def test_second_batch_into_the_same_out_dir_is_refused(bench):
+    # A second, smaller batch into the same --out used to leave the first
+    # batch's run<i> directories in place, and the summary mixed both.
+    assert go(bench, "--runs", "2", "--modes", "stereo").returncode == 0
+    before = (bench["out"] / "summary.json").read_text()
+    r = go(bench, "--runs", "1", "--modes", "stereo")
+    assert r.returncode == 1
+    assert "--out" in r.stderr
+    assert (bench["out"] / "summary.json").read_text() == before
+
+
+def test_eval_only_re_evaluates_saved_trajectories_with_fresh_ground_truth(bench):
+    assert go(bench, "--runs", "1", "--modes", "stereo mono").returncode == 0
+    rec0 = json.loads((bench["out"] / "MH_01_easy" / "stereo" / "run1" / "run.json").read_text())
+    for name in ("gt_cam0.tum", "gt_cam0_rect.tum"):  # a half-written reference
+        f = bench["out"] / "MH_01_easy" / name
+        f.write_text("\n".join(f.read_text().splitlines()[:5]) + "\n")
+    r = go(bench, "--runs", "1", "--modes", "stereo mono", "--eval-only")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "[run]" not in r.stdout  # nothing was executed again
+    s = summary(bench)
+    for mode in ("stereo", "mono"):
+        c = row(s, mode)
+        assert c["failed"] == 0 and c["ate_rmse_m"]["median"] < 1e-5, c
+    rec1 = json.loads((bench["out"] / "MH_01_easy" / "stereo" / "run1" / "run.json").read_text())
+    assert rec1["exit_code"] == rec0["exit_code"] and rec1["wall_s"] == rec0["wall_s"]
+    assert rec1["n_matched"] == bench["n_frames"]
+
+
+def test_eval_only_without_an_earlier_batch_fails(bench):
+    r = go(bench, "--runs", "1", "--modes", "stereo", "--eval-only")
+    assert r.returncode == 1
+    assert "run.json" in r.stderr
+
+
+def test_unrelated_process_naming_the_examples_path_is_not_a_leftover(bench):
+    # The final check used to match any command line containing the path,
+    # e.g. an editor or a pager opened on an example's source.
+    path = str(bench["root"] / "orbslam3" / "Examples" / "Stereo" / "stereo_euroc.cc")
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", path])
+    try:
+        r = go(bench, "--runs", "1", "--modes", "stereo")
+        assert r.returncode == 0, r.stdout + r.stderr
+    finally:
+        other.kill()
+        other.wait()

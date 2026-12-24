@@ -312,10 +312,14 @@ do_orbslam3() {
         cmake -S "$src/Thirdparty/$sub" -B "$build/$sub" -DCMAKE_BUILD_TYPE=Release
         cmake --build "$build/$sub" -j "$JOBS"
     done
-    # unpack to a temporary name first: an interrupted tar must not leave a
-    # half-written ORBvoc.txt that counts as an output
-    tar -xzf "$src/Vocabulary/ORBvoc.txt.tar.gz" -O ORBvoc.txt > "$src/Vocabulary/ORBvoc.txt.partial"
-    mv "$src/Vocabulary/ORBvoc.txt.partial" "$src/Vocabulary/ORBvoc.txt"
+    # unpack to a temporary file in the BUILD tree first, then move it in:
+    # an interrupted tar must leave neither a half-written ORBvoc.txt that
+    # counts as an output, nor a stray file in the source tree (upstream's
+    # .gitignore would not ignore it, and the hand-edit check would stop
+    # every later run)
+    mkdir -p "$build"
+    tar -xzf "$src/Vocabulary/ORBvoc.txt.tar.gz" -O ORBvoc.txt > "$build/ORBvoc.txt.partial"
+    mv "$build/ORBvoc.txt.partial" "$src/Vocabulary/ORBvoc.txt"
     cmake -S "$src" -B "$build/main" -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_PREFIX_PATH="$PREFIX" "${args[@]}"
     cmake --build "$build/main" -j "$JOBS"

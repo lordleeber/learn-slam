@@ -10,7 +10,8 @@ Formats:
             through a double, so the last digits are rounded by up to
             ~128 ns; harmless next to the 0.01 s association window).
             Which pose it is depends on the ORB-SLAM3 mode: T_w_c0 (left
-            camera) for mono/stereo, T_w_b (IMU body) for the inertial modes.
+            camera) for mono, T_w_r1 (rectified left camera) for stereo,
+            T_w_b (IMU body) for the inertial modes.
 evo reads tum and euroc itself; orbslam3 is parsed here.
 
 Timestamps: evo converts EuRoC nanoseconds to float seconds. A float64 of
