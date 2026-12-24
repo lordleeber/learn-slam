@@ -17,7 +17,12 @@ What it does, in order:
   4. ATE: translation error after alignment (evo APE, translation part) [m];
   5. RPE: translation error over --rpe-delta metres of travelled path
      (evo RPE, translation part, delta unit = m) [m]; RPE does not depend
-     on the global alignment except through the Sim(3) scale.
+     on the global alignment except through the Sim(3) scale. The segments
+     are cut on the REFERENCE path (pairs_from_reference=True): evo's
+     default cuts them on the estimate's own path, and a noisy estimate
+     accumulates "1 m" of jitter within a few frames (EuRoC V1_02 with
+     5 cm noise: 1767 segments instead of 75), so RPE would compare poses
+     milliseconds apart instead of 1 m of real travel.
 Result: one JSON object on stdout; with --out-dir also metrics.json and
 trajectory_xy.png (top view of reference vs aligned estimate).
 
@@ -109,7 +114,8 @@ def main(argv=None):
     ape = metrics.APE(metrics.PoseRelation.translation_part)
     ape.process_data((ref_m, est_m))
     rpe = metrics.RPE(metrics.PoseRelation.translation_part, delta=a.rpe_delta,
-                      delta_unit=Unit.meters, all_pairs=False)
+                      delta_unit=Unit.meters, all_pairs=False,
+                      pairs_from_reference=True)  # see step 5 in the docstring
     try:
         rpe.process_data((ref_m, est_m))
         rpe_stats = stats(rpe)
@@ -131,7 +137,8 @@ def main(argv=None):
         "n_matched": est_m.num_poses,
         "align_scale": float(scale),
         "ate": {"unit": "m", **stats(ape)},
-        "rpe": {"unit": "m", "delta": a.rpe_delta, "delta_unit": "m", **rpe_stats},
+        "rpe": {"unit": "m", "delta": a.rpe_delta, "delta_unit": "m",
+                "pairs_from": "reference", "n_pairs": len(rpe.error), **rpe_stats},
     }
     text = json.dumps(result, indent=2)
     if a.out_dir:

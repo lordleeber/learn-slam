@@ -109,3 +109,17 @@ def test_plot_dir_gets_trajectory_plot_and_json(tmp_path):
     out = ok_json(evaluate(est, gt, "--align", "se3", "--out-dir", plots))
     assert (plots / "trajectory_xy.png").stat().st_size > 1000
     assert json.loads((plots / "metrics.json").read_text()) == out
+
+
+def test_rpe_segments_are_measured_on_the_reference_path(tmp_path, gt_csv):
+    # "RPE per 1 m" must mean 1 m of REAL travel (the ground truth). If the
+    # pairs were chosen on the estimate's own path, a noisy estimate racks up
+    # 1 m of jitter within a few frames and RPE would compare poses only
+    # milliseconds apart. So the number of 1 m segments must follow the
+    # reference path length, whatever the noise.
+    stamps, xyz, quat = helix()
+    ref_len = float(np.sum(np.linalg.norm(np.diff(xyz, axis=0), axis=1)))
+    est = perturb(gt_csv, tmp_path / "n.tum", "--noise-sigma", "0.05", "--seed", "0")
+    out = ok_json(evaluate(est, gt_csv, "--align", "se3"))
+    assert out["rpe"]["pairs_from"] == "reference"
+    assert 0.8 * ref_len <= out["rpe"]["n_pairs"] <= 1.05 * ref_len, (out["rpe"], ref_len)
