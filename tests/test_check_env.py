@@ -82,3 +82,36 @@ def test_hanging_probe_does_not_hang_the_script(tmp_path):
                                     "CHECK_ENV_TIMEOUT": "2"}, timeout=90)
     assert r.returncode == 0, r.stderr
     assert "逾時" in table_rows(r.stdout)["GPU"][2]
+
+
+def test_failing_nvidia_smi_is_not_reported_as_the_gpu(tmp_path):
+    # review finding: nvidia-smi prints its failure on stdout and exits
+    # non-zero when the driver is not loaded; that text is not a GPU model.
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    fake_bin(bindir, "nvidia-smi",
+             'echo "NVIDIA-SMI has failed because it couldn\'t communicate with the NVIDIA driver."\nexit 9\n')
+    r = run(["bash", SCRIPT], env={"PATH": f"{bindir}:/usr/bin:/bin"}, timeout=60)
+    assert r.returncode == 0, r.stderr
+    gpu = table_rows(r.stdout)["GPU"][2]
+    assert "失敗" in gpu and "exit 9" in gpu, gpu
+    assert "未偵測到" in table_rows(r.stdout)["VRAM"][2]
+
+
+def test_missing_lscpu_and_df_do_not_abort(tmp_path):
+    # review finding: under set -euo pipefail a missing lscpu ended the
+    # script. PATH here has every system command except lscpu and df.
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    for d in ("/usr/bin", "/bin"):
+        for p in os.listdir(d):
+            if p in ("lscpu", "df") or (bindir / p).exists():
+                continue
+            src = os.path.join(d, p)
+            if os.path.isfile(src) and os.access(src, os.X_OK):
+                (bindir / p).symlink_to(src)
+    r = run(["bash", SCRIPT], env={"PATH": str(bindir)}, timeout=120)
+    assert r.returncode == 0, r.stderr
+    rows = table_rows(r.stdout)
+    assert "未偵測到" in rows["CPU"][2]
+    assert "OS" in rows and "Python" in rows

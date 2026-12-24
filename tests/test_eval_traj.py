@@ -123,3 +123,26 @@ def test_rpe_segments_are_measured_on_the_reference_path(tmp_path, gt_csv):
     out = ok_json(evaluate(est, gt_csv, "--align", "se3"))
     assert out["rpe"]["pairs_from"] == "reference"
     assert 0.8 * ref_len <= out["rpe"]["n_pairs"] <= 1.05 * ref_len, (out["rpe"], ref_len)
+
+
+def test_path_shorter_than_rpe_delta_is_exit_3(tmp_path, gt_csv):
+    # review finding: evo raises FilterException (not MetricsException) when
+    # no segment of --rpe-delta metres exists; that is a data error, exit 3.
+    r = evaluate(gt_csv, gt_csv, "--align", "se3", "--rpe-delta", "100000",
+                 est_format="euroc")
+    assert r.returncode == 3, r.stderr
+    assert "rpe" in r.stderr.lower()
+
+
+def test_euroc_with_float_seconds_stamps_is_exit_3(tmp_path):
+    # review finding: a EuRoC CSV whose first column is seconds (float), not
+    # integer nanoseconds, is an input error, not a traceback.
+    stamps, xyz, quat = helix(n=50)
+    gt = write_euroc_gt(tmp_path / "gt.csv", stamps, xyz, quat)
+    lines = gt.read_text().splitlines()
+    fixed = [lines[0]] + [f"{int(l.split(',')[0]) / 1e9:.6f}," + l.split(",", 1)[1]
+                          for l in lines[1:]]
+    gt.write_text("\n".join(fixed) + "\n")
+    r = evaluate(gt, gt, "--align", "se3", est_format="euroc")
+    assert r.returncode == 3, r.stderr
+    assert "Traceback" not in r.stderr

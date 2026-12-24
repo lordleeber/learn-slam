@@ -54,7 +54,7 @@ sha256_of() { sha256sum | cut -d' ' -f1; }
 LOCK_DIR=$(cd "$(dirname "$LOCK")" && pwd)
 declare -A F=()
 NAMES=()
-while read -r name rest; do
+while read -r name rest || [[ -n ${name:-} ]]; do  # keep a last line with no newline
     [[ -z $name || $name == \#* ]] && continue
     NAMES+=("$name")
     for kv in $rest; do
@@ -260,6 +260,20 @@ PY
     fi
     echo "[build] $name: venv $VENV from $(basename "$req")"
     rm -f -- "$stamp"
+    # A venv is tied to the interpreter that made it: if LEARN_SLAM_PYTHON
+    # changed, installing into the old venv would leave the old Python in
+    # place while the stamp claims the new one. Recreate it instead; delete
+    # only a directory that really is a venv (has pyvenv.cfg).
+    if [[ -x $VENV/bin/python ]]; then
+        local have wantv
+        have=$("$VENV/bin/python" -c 'import sys; print("%d.%d.%d" % sys.version_info[:3])')
+        wantv=$("$PYTHON" -c 'import sys; print("%d.%d.%d" % sys.version_info[:3])')
+        if [[ $have != "$wantv" ]]; then
+            [[ -f $VENV/pyvenv.cfg ]] || die "$VENV exists but is not a venv (no pyvenv.cfg); refusing to delete it"
+            echo "  venv is Python $have, $PYTHON is $wantv: recreating $VENV"
+            rm -rf -- "$VENV"
+        fi
+    fi
     [[ -x $VENV/bin/python ]] || "$PYTHON" -m venv "$VENV"
     "$VENV/bin/python" -m pip install --disable-pip-version-check -q -r "$req"
     printf '%s\n' "$want" > "$stamp.tmp"

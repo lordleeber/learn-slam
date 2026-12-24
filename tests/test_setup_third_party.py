@@ -12,6 +12,7 @@ The fixture is a tiny local CMake project in a file:// git repo, so these
 tests need no network.
 """
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -190,3 +191,30 @@ def test_real_lock_pins_full_commit_hashes():
             assert re.fullmatch(r"[0-9a-f]{40}", fields["commit"]), l
         if fields["kind"] == "pip":
             assert (SCRIPTS / fields["requirements"]).exists(), l
+
+
+def test_lock_without_final_newline_still_builds_last_component(world):
+    # review finding: plain `while read` drops a last line with no newline.
+    world["lock"].write_text(world["lock"].read_text().rstrip("\n"))
+    r = setup(world)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "[build] fakelib" in r.stdout
+    assert installed_header(world).exists()
+
+
+@pytest.mark.skipif(not (shutil.which("python3.11") and shutil.which("python3.12")),
+                    reason="needs python3.11 and python3.12")
+def test_changing_python_recreates_the_venv(world, tmp_path):
+    # review finding: an existing venv was reused when LEARN_SLAM_PYTHON
+    # changed, while the stamp claimed the new interpreter.
+    req = world["root"] / "req-empty.txt"
+    req.write_text("# nothing to install; enough to exercise the venv logic\n")
+    world["lock"].write_text(f"tool kind=pip requirements={req.name} apt=\n")
+    venv = tmp_path / "venv"
+    env = dict(world["env"], LEARN_SLAM_VENV=str(venv))
+    for py, want in (("python3.11", "3.11"), ("python3.12", "3.12")):
+        r = run(["bash", SCRIPT], env=dict(env, LEARN_SLAM_PYTHON=py), timeout=300)
+        assert r.returncode == 0, r.stdout + r.stderr
+        v = run([venv / "bin" / "python", "-c",
+                 "import sys; print('%d.%d' % sys.version_info[:2])"]).stdout.strip()
+        assert v == want, (py, v, r.stdout)

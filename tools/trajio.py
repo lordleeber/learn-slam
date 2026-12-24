@@ -53,7 +53,12 @@ def _stamp_strings(path, fmt, n):
                 continue
             tok = s.split("," if fmt == "euroc" else None)[0].strip()
             if fmt == "euroc":
-                sec, nsec = divmod(int(tok), 1_000_000_000)
+                try:
+                    ns = int(tok)
+                except ValueError:
+                    raise TrajectoryInputError(
+                        f"{path}: EuRoC timestamps must be integer nanoseconds, got {tok!r}")
+                sec, nsec = divmod(ns, 1_000_000_000)
                 out.append(f"{sec}.{nsec:09d}")
             else:
                 out.append(tok)

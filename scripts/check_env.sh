@@ -23,14 +23,26 @@ NOTFOUND=未偵測到
 # `timeout` puts the command in its own process group and signals the whole
 # group, so a probe that forks (nvidia-smi talking to the driver) cannot
 # leave a child behind holding our pipe open.
+# A command that exits non-zero prints "__FAIL__ <rc>" and its first line:
+# nvidia-smi without a loaded driver prints its error on stdout, and that
+# text must not end up in the table as if it were the GPU's name.
 run_probe() {
     local out rc=0
     out=$(timeout --kill-after=2 "$TMO" "$@" 2>/dev/null) || rc=$?
     if ((rc == 124 || rc == 137)); then
         echo "__TIMEOUT__"
+    elif ((rc != 0)); then
+        printf '__FAIL__ %s %s' "$rc" "$(head -n1 <<< "$out")"
     else
         printf '%s' "$out"
     fi
+}
+failed() { [[ $1 == __FAIL__* ]]; }
+fail_text() {  # probe-output tool -> "tool 失敗（exit N）：first line"
+    local rest=${1#__FAIL__ } rc
+    rc=${rest%% *}
+    rest=${rest#"$rc"}
+    printf '%s 失敗（exit %s）%s' "$2" "$rc" "${rest:+：${rest# }}"
 }
 
 # cell TEXT : make TEXT safe for one Markdown table cell
@@ -45,11 +57,13 @@ tmo_text="逾時（${TMO} 秒內沒有回應）"
 os=$NOTFOUND
 if [[ -r /etc/os-release ]]; then os=$(. /etc/os-release && echo "${PRETTY_NAME:-$NAME}"); fi
 kernel=$(uname -r)
-cpu_model=$(LC_ALL=C lscpu 2>/dev/null | sed -n 's/^Model name:[[:space:]]*//p' | head -n1)
+# "|| x=" on these: a missing tool must give an empty value, not end the
+# script through set -e / pipefail (minimal containers have no lscpu).
+cpu_model=$(LC_ALL=C lscpu 2>/dev/null | sed -n 's/^Model name:[[:space:]]*//p' | head -n1) || cpu_model=
 cpu="${cpu_model:-$NOTFOUND}（$(nproc) 個邏輯核心）"
 mem_kb=$(sed -n 's/^MemTotal:[[:space:]]*\([0-9]*\) kB/\1/p' /proc/meminfo)
 ram=$(awk -v k="$mem_kb" 'BEGIN { printf "%.1f GiB", k / 1048576 }')
-disk=$(df -h --output=avail,size "$REPO" 2>/dev/null | tail -n1 | awk '{ print $1 " 可用 / " $2 }')
+disk=$(df -h --output=avail,size "$REPO" 2>/dev/null | tail -n1 | awk '{ print $1 " 可用 / " $2 }') || disk=
 
 # ---- GPU / driver / CUDA ----------------------------------------------------
 gpu=$NOTFOUND vram=$NOTFOUND driver=$NOTFOUND cuda=$NOTFOUND driver_cuda=
@@ -57,6 +71,8 @@ if command -v nvidia-smi >/dev/null 2>&1; then
     q=$(run_probe nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader)
     if timed_out "$q"; then
         gpu=$tmo_text vram=$tmo_text driver=$tmo_text
+    elif failed "$q"; then
+        gpu=$(fail_text "$q" nvidia-smi)
     elif [[ -n $q ]]; then
         # one line per GPU: "<name>, <memory.total>, <driver_version>"
         gpu=$(awk -F', ' '{ print $1 }' <<< "$q" | paste -sd ';' -)
@@ -65,6 +81,7 @@ if command -v nvidia-smi >/dev/null 2>&1; then
         # The banner's "CUDA Version" is the newest CUDA the DRIVER supports,
         # not the toolkit that is installed; reported separately below.
         banner=$(run_probe nvidia-smi)
+        failed "$banner" && banner=
         driver_cuda=$(sed -n 's/.*CUDA Version: *\([0-9.]*\).*/\1/p' <<< "$banner" | head -n1)
     else
         gpu="nvidia-smi 沒有輸出（driver 未載入？）" vram=$NOTFOUND driver=$NOTFOUND
@@ -76,6 +93,7 @@ toolkit=
 if [[ -n $nvcc_bin ]]; then
     v=$(run_probe "$nvcc_bin" --version)
     if timed_out "$v"; then toolkit=$tmo_text
+    elif failed "$v"; then toolkit=$(fail_text "$v" nvcc)
     else toolkit=$(sed -n 's/.*release \([0-9.]*\).*/\1/p' <<< "$v" | head -n1); fi
 fi
 if [[ -n $toolkit || -n $driver_cuda ]]; then
@@ -93,7 +111,9 @@ fi
 gz=$NOTFOUND
 if command -v gz >/dev/null 2>&1; then
     v=$(run_probe gz sim --version)
-    if timed_out "$v"; then gz=$tmo_text; else gz=$(head -n1 <<< "$v"); fi
+    if timed_out "$v"; then gz=$tmo_text
+    elif failed "$v"; then gz=$(fail_text "$v" "gz sim")
+    else gz=$(head -n1 <<< "$v"); fi
 fi
 
 # ---- toolchain --------------------------------------------------------------
@@ -101,7 +121,9 @@ first_line() {  # cmd... : first line of --version output, or NOTFOUND
     command -v "$1" >/dev/null 2>&1 || { echo "$NOTFOUND"; return; }
     local v
     v=$(run_probe "$@")
-    if timed_out "$v"; then echo "$tmo_text"; else head -n1 <<< "$v"; fi
+    if timed_out "$v"; then echo "$tmo_text"
+    elif failed "$v"; then fail_text "$v" "$1"
+    else head -n1 <<< "$v"; fi
 }
 pkg_version() {
     local v

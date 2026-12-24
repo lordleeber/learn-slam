@@ -35,7 +35,7 @@ import sys
 from pathlib import Path
 
 import evo
-from evo.core import metrics, sync
+from evo.core import filters, metrics, sync
 from evo.core.units import Unit
 
 import trajio
@@ -117,9 +117,12 @@ def main(argv=None):
                       delta_unit=Unit.meters, all_pairs=False,
                       pairs_from_reference=True)  # see step 5 in the docstring
     try:
+        # evo raises FilterException when no segment of --rpe-delta exists
         rpe.process_data((ref_m, est_m))
+        if len(rpe.error) == 0:
+            raise metrics.MetricsException("no RPE segments")
         rpe_stats = stats(rpe)
-    except metrics.MetricsException as e:
+    except (metrics.MetricsException, filters.FilterException) as e:
         print(f"eval_traj: RPE failed (path shorter than --rpe-delta?): {e}",
               file=sys.stderr)
         return 3
