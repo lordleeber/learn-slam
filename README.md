@@ -71,7 +71,7 @@ scripts/run_orbslam3_euroc.sh             # ORB-SLAM3 EuRoC 基線：4 種模式
 見 `docs/baseline.md` 各 step 的「踩坑」段。step-1 最重要的一條：EuRoC 已搬到 ETH Research Collection，
 一個房間一個大 zip、沒有官方 checksum（我們第一次下載的值釘在 `scripts/euroc.sha256`），舊的 `robotics.ethz.ch`
 逐序列下載網址不能用了；壓縮檔是在 Mac 上做的，裡面的 `__MACOSX/` 與 `.DS_Store` 要排除。
-step-2 最重要的兩條：ORB-SLAM3 的單目、雙目存的是**左相機**位姿，要比 cam0 真值（`tools/euroc_cam_gt.py`），
+step-2 最重要的兩條：ORB-SLAM3 的單目存的是**左相機**位姿、雙目存的是**校正（rectify）後的左相機**位姿，要比 `tools/euroc_cam_gt.py` 產生的對應真值，
 不能直接比 EuRoC 的 IMU 真值；Pangolin 要裝成 `CMAKE_INSTALL_RPATH=$ORIGIN`，否則範例程式載不到 `libpango_windowing.so.0`。
 
 ## 授權

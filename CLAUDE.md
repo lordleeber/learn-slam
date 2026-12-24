@@ -49,8 +49,8 @@ scripts/run_orbslam3_euroc.sh        # ORB-SLAM3 四種模式 × EuRoC，每組�
 - 新功能先寫會紅的測試（ROADMAP 規則 3）。跨模組的測試從對方的規格或原始碼長。
 - 評估工具的特性化：`scripts/baseline_eval_traj.sh [真值 data.csv]`，輸出貼進 `docs/baseline.md`。
 - SLAM 基線：`scripts/run_orbslam3_euroc.sh [--runs N] [--seqs ...] [--modes ...]`，結果在
-  `out/orbslam3_euroc/summary.md`（git 忽略 `out/`）。單目用 Sim(3)、其他 SE(3)；mono／stereo 比 cam0 真值
-  （`tools/euroc_cam_gt.py`），慣性模式比 IMU 真值。跑的時候不要同時做吃 CPU 的事：範例照影像時間戳即時播放、
+  `out/orbslam3_euroc/summary.md`（git 忽略 `out/`）。單目用 Sim(3)、其他 SE(3)；mono 比 cam0 真值、stereo 比校正後的 cam0 真值
+  （`tools/euroc_cam_gt.py [--rectify-with cam1]`），慣性模式比 IMU 真值。同一個 `--out` 不能放第二批；評估改了用 `--eval-only` 重算。跑的時候不要同時做吃 CPU 的事：範例照影像時間戳即時播放、
   不丟影格，但追蹤和建圖、迴環執行緒搶 CPU 的比例會變，結果可能跟著變（推論，沒量過）。
 
 ## PR 流程

@@ -134,7 +134,7 @@ summary{cursor:pointer;font-weight:600}
 <tr><td>Pangolin</td><td>一個 OpenGL 視窗與繪圖函式庫；ORB-SLAM3 的即時畫面（viewer）用它畫</td><td>ORB-SLAM3 編譯時一定要有它，即使不開畫面</td></tr>
 <tr><td>DBoW2、g2o</td><td>ORB-SLAM3 自帶在 <code>Thirdparty/</code> 的兩個函式庫：DBoW2 做詞袋（迴環偵測），g2o 做圖最佳化（BA）</td><td>要先編這兩個，主程式才編得起來（§3）</td></tr>
 <tr><td>詞彙檔 ORBvoc.txt</td><td>DBoW2 的詞典：事先從大量影像訓練好的 ORB 特徵分類樹，約 145 MB 的文字檔，repo 裡是壓縮檔</td><td>每次啟動都要讀它；建置時要先解壓（§3）</td></tr>
-<tr><td>T_w_c0、T_w_b</td><td>位姿的寫法：T_w_c0 是「左相機 c0 在世界座標 w 裡的位姿」，T_w_b 是「IMU 機體 b 在世界裡的位姿」</td><td>ORB-SLAM3 不同模式存的是不同的東西，評估時要拿對的真值比（§5）</td></tr>
+<tr><td>T_w_c0、T_w_r1、T_w_b</td><td>位姿的寫法：T_w_c0 是「左相機 c0 在世界座標 w 裡的位姿」，T_w_r1 是「<b>校正（rectify）後</b>的左相機」，T_w_b 是「IMU 機體 b 在世界裡的位姿」</td><td>ORB-SLAM3 不同模式存的是不同的東西，評估時要拿對的真值比（§5）</td></tr>
 <tr><td>外參 T_BS</td><td>EuRoC 每個感測器資料夾裡 <code>sensor.yaml</code> 的 4×4 矩陣：這個感測器 S 在機體座標 B（就是 IMU）裡的位姿。cam0 的平移約 7 cm</td><td>用它把 IMU 真值換成相機真值（§5）</td></tr>
 <tr><td>非決定性</td><td>同一份程式、同一份資料，跑兩次結果不一樣。ORB-SLAM3 有追蹤、建圖、迴環三條執行緒，誰先做完不固定</td><td>所以每組要跑 5 次、記中位數和範圍（ROADMAP G2）</td></tr>
 </table></div></div>
@@ -171,7 +171,7 @@ summary{cursor:pointer;font-weight:600}
 <tr><td>它沒有 <code>make install</code>，成品都留在原始碼目錄裡</td><td>step-1 的「看安裝清單判斷是否建好」用不上</td><td>新的元件種類 <code>kind=orbslam3</code>，用固定的成品清單判斷（§3）</td></tr>
 <tr><td>多執行緒，結果每次不同（G2）</td><td>跑一次的數字拿來比，差一點就以為改壞了</td><td>每組跑 5 次，記中位數、最小、最大、失敗次數（§6）</td></tr>
 <tr><td>範例程式預設開視窗；遠端／無頭執行會出事（G3）</td><td>批次跑不起來，或畫圖搶走 CPU</td><td>加一個環境變數開關，批次一律關（§4、§5）</td></tr>
-<tr><td>單目與雙目存的是<b>相機</b>位姿，EuRoC 真值是 <b>IMU</b> 位姿</td><td>相機和 IMU 之間約 7 cm 的距離被算成誤差</td><td>相機模式改比相機真值（§5）</td></tr>
+<tr><td>單目與雙目存的是<b>相機</b>位姿（雙目還是校正後的相機），EuRoC 真值是 <b>IMU</b> 位姿</td><td>相機和 IMU 之間約 7 cm 的距離被算成誤差；座標軸差的那 0.62° 被算進 RPE</td><td>每種模式比它自己那個座標的真值（§5）</td></tr>
 </table></div>
 
 <h2 id="s2">2. 全景：從鎖定檔到一張基線表</h2>
@@ -280,15 +280,15 @@ done: pangolin orbslam3
 <text class="s-mono" x="740" y="174" text-anchor="middle">第 309 行</text>
 <rect x="290" y="130" width="270" height="60" rx="10" class="s-box s-third" stroke-width="2.5"/>
 <text class="s-lbl" x="425" y="154" text-anchor="middle">建 DBoW2、g2o，解壓詞彙檔</text>
-<text class="s-mono" x="425" y="174" text-anchor="middle">第 311–318 行</text>
+<text class="s-mono" x="425" y="174" text-anchor="middle">第 311–322 行</text>
 <rect x="10" y="130" width="250" height="60" rx="10" class="s-box s-third" stroke-width="2.5"/>
 <text class="s-lbl" x="135" y="154" text-anchor="middle">建主專案（對著 Pangolin）</text>
-<text class="s-mono" x="135" y="174" text-anchor="middle">第 319–321 行</text>
+<text class="s-mono" x="135" y="174" text-anchor="middle">第 323–325 行</text>
 <line x1="590" y1="160" x2="564" y2="160" stroke="var(--muted)" stroke-width="2" marker-end="url(#b2)"/>
 <line x1="290" y1="160" x2="264" y2="160" stroke="var(--muted)" stroke-width="2" marker-end="url(#b2)"/>
 <rect x="10" y="230" width="550" height="56" rx="10" class="s-box s-ours" stroke-width="2.5"/>
 <text class="s-lbl" x="285" y="253" text-anchor="middle">每個成品都要在，才寫 stamp（缺一個就 exit 1）</text>
-<text class="s-mono" x="285" y="272" text-anchor="middle">第 323–326 行</text>
+<text class="s-mono" x="285" y="272" text-anchor="middle">第 327–330 行</text>
 <line x1="135" y1="190" x2="135" y2="226" stroke="var(--muted)" stroke-width="2" marker-end="url(#b2)"/>
 </svg>
 <figcaption>圖 2.2 — 藍框是我們的腳本自己做的事，琥珀框是交給上游的 CMake 專案。先刪舊成品再建：建到一半失敗時，不會留下舊的執行檔被誤認為建好了。</figcaption>
@@ -319,7 +319,7 @@ ORB_OUTPUTS=(
 )
 </code></pre></figure>
 <p>清單只列這一章用得到的東西：主函式庫、兩個 Thirdparty 函式庫、詞彙檔、四支 EuRoC 範例。每次判斷「已經建好」都要清單裡每個檔案都在；刪掉任何一個（測試裡刪的是 <code>stereo_euroc</code>、詞彙檔、<code>libg2o.so</code>），下一次就重建。</p>
-<p>詞彙檔先解到 <code>ORBvoc.txt.partial</code> 再改名：<code>tar</code> 被中斷時留下的是 <code>.partial</code>，不是一個看起來存在、內容卻只有一半的 <code>ORBvoc.txt</code>。</p>
+<p>詞彙檔先解到建置目錄 <code>third_party/build/orbslam3/ORBvoc.txt.partial</code>，再搬進原始碼目錄：<code>tar</code> 被中斷時留下的是建置目錄裡的 <code>.partial</code>，不是一個看起來存在、內容卻只有一半的 <code>ORBvoc.txt</code>。第一版是解在 <code>Vocabulary/</code> 裡，自審指出那個 <code>.partial</code> 有副檔名、上游 <code>.gitignore</code> 不忽略它，中斷一次之後每次跑都會被手改檢查擋下；先補了一條「假的 tar 解到一半就失敗」的測試再改。</p>
 
 <h3 id="s3-2">② deps=：Pangolin 重建，ORB-SLAM3 為什麼要跟著重建</h3>
 <figure class="code" data-src="scripts/setup_third_party.sh" data-rev="WORKTREE"><figcaption><code>scripts/setup_third_party.sh:214–223</code>（工作目錄）— 依賴的 stamp 雜湊寫進自己的 stamp</figcaption><pre data-start="214" data-hl="219,221"><code>deps_stamp() {  # name -&gt; one line per dependency: its name and stamp hash
@@ -479,9 +479,9 @@ exit 134 <span class="n">2</span></pre></div>
 <div class="out"><div class="lab">雲端容器上實跑：節錄，開頭補上指令那一行，彙整表（4 行）省略</div><pre>$ scripts/run_orbslam3_euroc.sh --runs 1 --seqs V1_02_medium --modes "mono stereo_inertial" --out /tmp/orb_try
 euroc_cam_gt: wrote 16702 cam0 poses to /tmp/orb_try/V1_02_medium/gt_cam0.tum <span class="n">1</span>
 [run] V1_02_medium mono 1/1
-  -&gt; ok, exit 0, 95.81 s, coverage 0.935, ATE 0.0794 m <span class="n">2</span>
+  -&gt; ok, exit 0, 95.14 s, coverage 0.936, ATE 0.0434 m <span class="n">2</span>
 [run] V1_02_medium stereo_inertial 1/1
-  -&gt; ok, exit 0, 97.0 s, coverage 0.947, ATE 0.0180 m
+  -&gt; ok, exit 0, 97.95 s, coverage 0.864, ATE 0.0198 m
 (彙整表 4 行，格式和 §6 的表相同，這裡省略)  <span class="n">3</span>
 pgrep: no process left behind <span class="n">4</span>
 done: /tmp/orb_try/summary.md</pre></div>
@@ -491,36 +491,36 @@ done: /tmp/orb_try/summary.md</pre></div>
 <li><span class="n">3</span> 彙整表就是 <code>summary.md</code>，§6 的基線表是同一個格式，只是每組 5 次。</li>
 <li><span class="n">4</span> 最後確認沒有任何程序留下來，才算成功結束。</li>
 </ol>
-<p>這一次單目是 7.9 cm，比 §6 批次 5 次的中位數 2.6 cm 大；V1_02 的單目本來就抖得厲害（§6）。</p>
+<p>這一次單目是 4.3 cm、stereo_inertial 的覆蓋率 0.864，和 §6 批次的中位數（2.6 cm、0.947）都不一樣：同一個設定重跑本來就會變，§6 量的就是變多少。</p>
 <p>每次執行都有自己的資料夾：<code>/tmp/orb_try/V1_02_medium/mono/run1/</code> 裡有 ORB-SLAM3 的完整輸出 <code>orbslam3.log</code>、它存的軌跡 <code>f_traj.txt</code>、評估結果 <code>metrics.json</code> 與俯視圖 <code>trajectory_xy.png</code>、這次的紀錄 <code>run.json</code>。</p>
 
-<h3>run_one 從頭到尾做了什麼</h3>
+<h3>一次執行從頭到尾做了什麼（run_one 執行、evaluate_one 評估）</h3>
 <figure class="fig">
 <svg viewBox="0 0 900 330" role="img" aria-label="run_one 的流程：在自己的資料夾、自己的程序群組裡用 timeout 執行範例；結束後清掉群組裡剩下的程序；依結束碼與軌跡判斷狀態；有軌跡就評估；寫 run.json">
 <defs><marker id="b4" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="var(--muted)"/></marker></defs>
 <a href="#s5-1"><rect x="10" y="20" width="280" height="62" rx="10" class="s-box s-ours" stroke-width="2.5"/>
 <text class="s-lbl" x="150" y="44" text-anchor="middle">① 在 run&lt;i&gt;/ 裡、自己的群組裡執行</text>
-<text class="s-mono" x="150" y="66" text-anchor="middle">第 168–172 行</text></a>
+<text class="s-mono" x="150" y="66" text-anchor="middle">第 185–189 行</text></a>
 <rect x="320" y="20" width="250" height="62" rx="10" class="s-box s-third" stroke-width="2.5"/>
 <text class="s-lbl" x="445" y="44" text-anchor="middle">ORB-SLAM3 範例：即時播放</text>
 <text class="s-sm" x="445" y="66" text-anchor="middle">存 f_traj.txt 到目前目錄</text>
 <a href="#s5-1"><rect x="600" y="20" width="290" height="62" rx="10" class="s-box s-ours" stroke-width="2.5"/>
 <text class="s-lbl" x="745" y="44" text-anchor="middle">② 等它結束，清掉群組裡剩下的</text>
-<text class="s-mono" x="745" y="66" text-anchor="middle">第 174–177 行</text></a>
+<text class="s-mono" x="745" y="66" text-anchor="middle">第 190–193 行</text></a>
 <line x1="290" y1="51" x2="316" y2="51" stroke="var(--muted)" stroke-width="2" marker-end="url(#b4)"/>
 <line x1="570" y1="51" x2="596" y2="51" stroke="var(--muted)" stroke-width="2" marker-end="url(#b4)"/>
 <text class="s-sm" x="445" y="104" text-anchor="middle">超過 --timeout：timeout 對整個群組送 TERM，10 秒後 KILL</text>
 <a href="#s5-2"><rect x="560" y="130" width="330" height="62" rx="10" class="s-box s-ours" stroke-width="2.5"/>
 <text class="s-lbl" x="725" y="154" text-anchor="middle">③ 判斷狀態（結束碼、有沒有軌跡）</text>
-<text class="s-mono" x="725" y="176" text-anchor="middle">第 179–192 行</text></a>
+<text class="s-mono" x="725" y="176" text-anchor="middle">第 206–219 行</text></a>
 <line x1="745" y1="82" x2="745" y2="126" stroke="var(--muted)" stroke-width="2" marker-end="url(#b4)"/>
 <a href="#s5-3"><rect x="200" y="130" width="330" height="62" rx="10" class="s-box s-ours" stroke-width="2.5"/>
 <text class="s-lbl" x="365" y="154" text-anchor="middle">④ 有軌跡就評估：cam0 或 IMU 真值</text>
-<text class="s-mono" x="365" y="176" text-anchor="middle">第 188–190 行</text></a>
+<text class="s-mono" x="365" y="176" text-anchor="middle">第 215–217 行</text></a>
 <line x1="560" y1="161" x2="534" y2="161" stroke="var(--muted)" stroke-width="2" marker-end="url(#b4)"/>
 <rect x="200" y="240" width="690" height="62" rx="10" class="s-box s-ours" stroke-width="2.5"/>
 <text class="s-lbl" x="545" y="264" text-anchor="middle">⑤ 寫 run.json：狀態、結束碼、時間、影格、位姿、覆蓋率、地圖數、ATE、RPE</text>
-<text class="s-mono" x="545" y="286" text-anchor="middle">第 194–215 行</text>
+<text class="s-mono" x="545" y="286" text-anchor="middle">第 221–242 行</text>
 <line x1="365" y1="192" x2="365" y2="236" stroke="var(--muted)" stroke-width="2" marker-end="url(#b4)"/>
 <rect x="10" y="130" width="160" height="172" rx="10" class="s-box s-ours" stroke-width="2"/>
 <text class="s-lbl" x="90" y="156" text-anchor="middle">整批之外</text>
@@ -531,21 +531,20 @@ done: /tmp/orb_try/summary.md</pre></div>
 <text class="s-sm" x="90" y="270" text-anchor="middle">結束前：pgrep 確認</text>
 <text class="s-sm" x="90" y="288" text-anchor="middle">每個群組都空了</text>
 </svg>
-<figcaption>圖 2.4 — 一次執行的五步；方框裡是原始碼行號，可以點，跳到介紹它的小節。左邊是整批只做一次的檢查與收尾。</figcaption>
+<figcaption>圖 2.4 — 一次執行的五步：①② 在 run_one，③④⑤ 在 evaluate_one（<code>--eval-only</code> 只跑這三步，結束碼與時間用上次記下的）。方框裡是原始碼行號，可以點，跳到介紹它的小節。左邊是整批只做一次的檢查與收尾。</figcaption>
 </figure>
 
 <h3 id="s5-1">① ② 範例程式為什麼要放進自己的程序群組</h3>
-<figure class="code" data-src="scripts/run_orbslam3_euroc.sh" data-rev="WORKTREE"><figcaption><code>scripts/run_orbslam3_euroc.sh:166–177</code>（工作目錄）— 執行一次與事後收屍</figcaption><pre data-start="166" data-hl="168,176"><code>    # setsid: own process group, so everything the example starts can be
+<figure class="code" data-src="scripts/run_orbslam3_euroc.sh" data-rev="WORKTREE"><figcaption><code>scripts/run_orbslam3_euroc.sh:183–193</code>（工作目錄）— 執行一次與事後收屍</figcaption><pre data-start="183" data-hl="185,192"><code>    # setsid: own process group, so everything the example starts can be
     # killed with one signal; timeout signals that whole group by itself.
     ( cd "$d" &amp;&amp; exec env LEARN_SLAM_ORBSLAM3_VIEWER=0 setsid timeout -k 10 "$TIMEOUT" \
         "$ORB/Examples/${DIR[$mode]}/${EXE[$mode]}" "$ORB/Vocabulary/ORBvoc.txt" \
         "$ORB/Examples/${DIR[$mode]}/EuRoC.yaml" "$EUROC/$seq" "$times" traj \
         &gt; "$d/orbslam3.log" 2&gt;&amp;1 ) &amp;
     PGID=$!
-    ALL_PGIDS+=("$PGID")
     wait "$PGID" || rc=$?
     t1=$(date +%s.%N)
-    kill_group "$PGID"   # a child that outlived the example
+    kill_group "$PGID" || LEFT+=("$PGID")   # a child that outlived the example
     PGID=
 </code></pre></figure>
 <p>規則 8 要求腳本「自己收屍」。ORB-SLAM3 本身是一個程序多條執行緒，但 SLAM 程式常常會再開子程序（之後的 ROS 2 launch 更是一大串）。要一次收乾淨，靠的是程序群組：</p>
@@ -555,7 +554,7 @@ done: /tmp/orb_try/summary.md</pre></div>
 <tr><td><code>timeout -k 10 900</code></td><td>超過時間就對<b>整個群組</b>送 TERM，10 秒後還在就送 KILL（GNU timeout 不加 <code>--foreground</code> 時對群組送訊號）</td></tr>
 <tr><td><code>kill_group</code>（正常結束後也做）</td><td>範例程式結束了，它開的子程序不一定結束；測試用一個「開了子程序就自己結束」的假 ORB-SLAM3 證明這一步是必要的：拿掉它，那條測試就紅</td></tr>
 <tr><td>TERM／INT 的 trap</td><td>你按 Ctrl-C 或從外面 kill 編排腳本時，先殺正在跑的那個群組再離開</td></tr>
-<tr><td>最後的 <code>pgrep -g</code></td><td>每個用過的群組都要空了才 exit 0，否則 exit 1</td></tr>
+<tr><td><code>kill_group</code> 的回傳值＋最後的 <code>pgrep -f</code></td><td>每個群組在那次結束時就確認清空（KILL 之後還在，就記下來）；整批最後再找命令列<b>以範例路徑開頭</b>的程序。有任何一個就 exit 1。第一版最後才對所有用過的群組編號跑 <code>pgrep -g</code>，自審指出跑 100 分鐘時編號可能被別的程序重用，而且比對整條命令列會把開著範例原始碼的編輯器當成殘留</td></tr>
 </table></div>
 <p>範例程式還有一個特性決定了 <code>cd</code>：它把 <code>f_traj.txt</code> 存在<b>目前目錄</b>。所以每次都在自己的 <code>run&lt;i&gt;/</code> 裡執行，而且 <code>--out</code> 要先換成絕對路徑：這一章寫到一半，用相對路徑 <code>--out out/orbslam3_euroc</code> 開跑，第一次執行就因為「進了 run1/ 之後找不到 out/…/orbslam3.log」而失敗，加了測試再修。</p>
 
@@ -571,16 +570,16 @@ done: /tmp/orb_try/summary.md</pre></div>
 </table></div>
 <p>失敗的那幾次不進中位數，但次數一定記（ROADMAP G2）。只報「成功的那幾次的中位數」而不報失敗次數，會讓一個十次掛三次的設定看起來跟穩定的一樣好。</p>
 
-<h3 id="s5-3">④ 評估：單目、雙目比相機真值，慣性模式比 IMU 真值</h3>
-<figure class="code" data-src="scripts/run_orbslam3_euroc.sh" data-rev="WORKTREE"><figcaption><code>scripts/run_orbslam3_euroc.sh:68–74</code>（工作目錄）— 每種模式：範例在哪、比哪個真值、用哪種對齊</figcaption><pre data-start="68" data-hl="73,74"><code># mode -&gt; Examples/&lt;dir&gt;, binary, reference (cam0|body), alignment
+<h3 id="s5-3">④ 評估：每種模式比它自己存的那個座標</h3>
+<figure class="code" data-src="scripts/run_orbslam3_euroc.sh" data-rev="WORKTREE"><figcaption><code>scripts/run_orbslam3_euroc.sh:80–86</code>（工作目錄）— 每種模式：範例在哪、比哪個真值、用哪種對齊</figcaption><pre data-start="80" data-hl="85,86"><code># mode -&gt; Examples/&lt;dir&gt;, binary, reference (cam0|body), alignment
 declare -A DIR=([mono]=Monocular [stereo]=Stereo
                 [mono_inertial]=Monocular-Inertial [stereo_inertial]=Stereo-Inertial)
 declare -A EXE=([mono]=mono_euroc [stereo]=stereo_euroc
                 [mono_inertial]=mono_inertial_euroc [stereo_inertial]=stereo_inertial_euroc)
-declare -A REF=([mono]=cam0 [stereo]=cam0 [mono_inertial]=body [stereo_inertial]=body)
+declare -A REF=([mono]=cam0 [stereo]=cam0_rect [mono_inertial]=body [stereo_inertial]=body)
 declare -A ALIGN=([mono]=sim3 [stereo]=se3 [mono_inertial]=se3 [stereo_inertial]=se3)
 </code></pre></figure>
-<p>這兩張對照表是從 ORB-SLAM3 的原始碼長出來的，不是從我們的偏好：<code>System::SaveTrajectoryEuRoC</code>（<code>src/System.cc</code>）在慣性模式寫的是 IMU 機體的位姿 T_w_b，在單目與雙目寫的是左相機的位姿 T_w_c0；論文第 VII 節則說單目用 Sim(3) 對齊、其他都用 SE(3)。EuRoC 的真值是 IMU 的位姿，所以單目與雙目要先把真值換成相機的：</p>
+<p>這兩張對照表是從 ORB-SLAM3 的原始碼長出來的，不是從我們的偏好：<code>System::SaveTrajectoryEuRoC</code>（<code>src/System.cc</code>）在慣性模式寫的是 IMU 機體的位姿 T_w_b，在單目與雙目寫的是相機的位姿；論文第 VII 節則說單目用 Sim(3) 對齊、其他都用 SE(3)。EuRoC 的真值是 IMU 的位姿，所以相機模式要先把真值換成相機的（雙目還多一步，見下面的框）：</p>
 <figure class="fig">
 <svg viewBox="0 0 900 250" role="img" aria-label="相機 c0 固定在機體 b 上，相距約 7 公分；機體轉向時這段距離跟著轉，所以相機軌跡和機體軌跡之間的差不是一個固定的平移，SE(3) 對齊消不掉">
 <defs><marker id="b5" markerWidth="9" markerHeight="9" refX="7" refY="3.2" orient="auto"><path d="M0,0 L7,3.2 L0,6.4 z" fill="var(--muted)"/></marker></defs>
@@ -597,19 +596,23 @@ declare -A ALIGN=([mono]=sim3 [stereo]=se3 [mono_inertial]=se3 [stereo_inertial]
 </svg>
 <figcaption>圖 2.5 — 相機和 IMU 的路形狀差不多，但差的那一段會跟著轉向。SE(3) 對齊只能把整條路平移、旋轉一次，消不掉跟著轉的差。</figcaption>
 </figure>
-<figure class="code" data-src="tools/euroc_cam_gt.py" data-rev="WORKTREE"><figcaption><code>tools/euroc_cam_gt.py:67–70</code>（工作目錄）— 位置＝機體位置＋轉到世界座標的外參平移</figcaption><pre data-start="67" data-hl="69"><code>    T_Sgt_C = np.linalg.inv(T_B_Sgt) @ T_B_C
+<figure class="code" data-src="tools/euroc_cam_gt.py" data-rev="WORKTREE"><figcaption><code>tools/euroc_cam_gt.py:108–114</code>（工作目錄）— 位置＝機體位置＋轉到世界座標的外參平移</figcaption><pre data-start="108" data-hl="113"><code>    T_Sgt_C = np.linalg.inv(T_B_Sgt) @ T_B_C
+    if T_B_C1 is not None:
+        R_r1_u1 = rectification_rotation(np.linalg.inv(T_B_C) @ T_B_C1)
+        T_Sgt_C[:3, :3] = T_Sgt_C[:3, :3] @ R_r1_u1.T  # same centre, rectified axes
     R_R_S = Rotation.from_quat(traj.orientations_quat_wxyz[:, [1, 2, 3, 0]])  # scipy: w last
     xyz = traj.positions_xyz + R_R_S.apply(T_Sgt_C[:3, 3])
     R_R_C = R_R_S * Rotation.from_matrix(T_Sgt_C[:3, :3])
 </code></pre></figure>
 <p>這支工具跟 ORB-SLAM3 自己處理過的真值對過：ORB-SLAM3 的 repo 附了一份 <code>evaluation/Ground_truth/EuRoC_left_cam/MH01_GT.txt</code>，在兩邊都有的 2910 個時間戳上，位置差最大 0.001 µm（印出來的位數造成的差）。也就是說，我們從 <code>sensor.yaml</code> 自己算出來的，跟論文作者用的是同一份相機真值。</p>
+<div class="box warn"><b>雙目存的是「校正後」的左相機（自審抓到）</b>EuRoC.yaml 是針孔（PinHole）雙目，ORB-SLAM3 在 <code>Settings::precomputeRectificationMaps</code> 用 <code>cv::stereoRectify</code> 把左右影像轉到同一個平面再追蹤，所以雙目模式的位姿是校正後的左相機 r1：中心和 cam0 一樣，座標軸轉了一個 R_r1_u1（EuRoC 上 0.62°）。只有 stereo_inertial 把這個旋轉併進了相機到 IMU 的外參，所以慣性模式不受影響。第一版把雙目當 cam0 比：ATE 只看位置，一位都沒變；RPE 是在每個位姿自己的軸裡算 1 m 的位移，被多算了 0.25～0.45 cm（中位數）。修法是 <code>euroc_cam_gt.py --rectify-with cam1</code> 照 OpenCV 的做法算出 R_r1_u1（和 OpenCV 自己算的差 6e-15），再用 <code>--eval-only</code> 對保存的 40 份軌跡重算，不用重跑。</div>
 <div class="box"><b>如果拿相機軌跡比 IMU 真值會怎樣</b>測試裡做過：一條完美的相機軌跡，對相機真值 ATE &lt; 1e-6 m，對 IMU 真值大於 1 cm。差多少取決於這段路轉了多少，所以它不是一個可以事後扣掉的常數。</div>
 
 <h3>為什麼評估寫在編排腳本外面，每次都重算</h3>
 <div class="tw"><table>
 <tr><th>考量</th><th>這裡的情況</th></tr>
 <tr><td>能不能用 ORB-SLAM3 自己的評估腳本（<code>evaluation/evaluate_ate_scale.py</code>）</td><td>它是 Python 2 時代的腳本，對齊方式與我們 step-1 特性化過的 <code>eval_traj.py</code> 不同；全書要用同一支被量過的工具，數字才能跨 step 比</td></tr>
-<tr><td>為什麼每次都存原始軌跡</td><td>之後評估工具改了，可以只重算不重跑（一次批次約 100 分鐘）</td></tr>
+<tr><td>為什麼每次都存原始軌跡</td><td>評估改了，可以用 <code>--eval-only</code> 只重算不重跑（一次批次約 100 分鐘）。這一步就用過一次：自審發現雙目的真值座標軸不對，重算花了不到一分鐘</td></tr>
 <tr><td>為什麼編排寫成 bash、彙整寫成 Python</td><td>啟動、限時、收屍是程序管理，bash 的 <code>setsid</code>／<code>timeout</code>／<code>trap</code> 最直接；統計與表格是資料處理，用 Python。這是我的選擇，事後對照需求覺得合適；step-1 的腳本也是同樣的分工</td></tr>
 </table></div>
 
@@ -620,15 +623,15 @@ declare -A ALIGN=([mono]=sim3 [stereo]=se3 [mono_inertial]=se3 [stereo_inertial]
 <div class="tw"><table>
 <tr><th>序列</th><th>模式</th><th>對齊 / 真值</th><th>次數</th><th>失敗</th><th>ATE 中位數 [m]</th><th>ATE 最小–最大 [m]</th><th>RPE 1 m 中位數 [m]</th><th>覆蓋率中位數</th><th>狀態</th></tr>
 <tr><td>MH_01_easy</td><td>mono</td><td>sim3 / cam0</td><td>5</td><td>0</td><td>0.0239</td><td>0.0163–0.0298</td><td>0.0212</td><td>0.999</td><td>ok 5</td></tr>
-<tr><td>MH_01_easy</td><td>stereo</td><td>se3 / cam0</td><td>5</td><td>0</td><td>0.0299</td><td>0.0265–0.0440</td><td>0.0229</td><td>1.000</td><td>ok 5</td></tr>
+<tr><td>MH_01_easy</td><td>stereo</td><td>se3 / cam0_rect</td><td>5</td><td>0</td><td>0.0299</td><td>0.0265–0.0440</td><td>0.0204</td><td>1.000</td><td>ok 5</td></tr>
 <tr><td>MH_01_easy</td><td>mono_inertial</td><td>se3 / body</td><td>5</td><td>0</td><td>0.0458</td><td>0.0272–0.0698</td><td>0.0267</td><td>0.967</td><td>ok 5</td></tr>
 <tr><td>MH_01_easy</td><td>stereo_inertial</td><td>se3 / body</td><td>5</td><td>0</td><td>0.0427</td><td>0.0368–0.0453</td><td>0.0207</td><td>0.999</td><td>ok 5</td></tr>
 <tr><td>V1_02_medium</td><td>mono</td><td>sim3 / cam0</td><td>5</td><td>0</td><td>0.0263</td><td>0.0140–0.8409</td><td>0.0700</td><td>0.944</td><td>ok 5</td></tr>
-<tr><td>V1_02_medium</td><td>stereo</td><td>se3 / cam0</td><td>5</td><td>0</td><td>0.0453</td><td>0.0378–0.0838</td><td>0.0586</td><td>1.000</td><td>ok 5</td></tr>
+<tr><td>V1_02_medium</td><td>stereo</td><td>se3 / cam0_rect</td><td>5</td><td>0</td><td>0.0453</td><td>0.0378–0.0838</td><td>0.0541</td><td>1.000</td><td>ok 5</td></tr>
 <tr><td>V1_02_medium</td><td>mono_inertial</td><td>se3 / body</td><td>5</td><td>0</td><td>0.0267</td><td>0.0170–0.0452</td><td>0.0377</td><td>0.886</td><td>ok 5</td></tr>
 <tr><td>V1_02_medium</td><td>stereo_inertial</td><td>se3 / body</td><td>5</td><td>0</td><td>0.0173</td><td>0.0162–0.0186</td><td>0.0345</td><td>0.947</td><td>ok 5</td></tr>
 </table></div>
-<p>這張表和批次最後印出的 Markdown 是同一份 <code>out/orbslam3_euroc/summary.md</code>；<code>docs/baseline.md</code> step-2 段貼的是 Markdown 原文，外加每一次的 ATE。</p>
+<p>表裡的數字是自審修正之後，用 <code>--eval-only</code> 對同一批軌跡重算的 <code>summary.md</code>：和批次當時印出的相比，只有 stereo 的 RPE 變了（MH_01 0.0229 → 0.0204、V1_02 0.0586 → 0.0541），其他逐位相同。這張表和 <code>out/orbslam3_euroc/summary.md</code> 是同一份；<code>docs/baseline.md</code> step-2 段貼的是 Markdown 原文，外加每一次的 ATE。</p>
 <figure class="fig">
 <svg viewBox="0 0 900 422" role="img" aria-label="ORB-SLAM3 在 MH_01 與 V1_02 上四種模式的 ATE：每次執行一個點、中位數一條線，和論文表二的數字對照">
 <text class="s-sm" x="230" y="24">ATE RMSE [m]（對數刻度）。點＝每次執行，粗線＝中位數，空心菱形＝論文表二（10 次的中位數）</text>
@@ -752,7 +755,7 @@ declare -A ALIGN=([mono]=sim3 [stereo]=se3 [mono_inertial]=se3 [stereo_inertial]
 </ul>
 
 <h2 id="s7">7. 常見錯誤</h2>
-<p>前六條是寫這一步時真的踩到的；最後一條是讀 ORB-SLAM3 原始碼時發現、決定不修的。</p>
+<p>前六條是寫這一步時真的踩到的；第七條是開 PR 之後自審抓到的；最後一條是讀 ORB-SLAM3 原始碼時發現、決定不修的。</p>
 <div class="mistakes">
 <div><h4>以為 ORB-SLAM3 的 C++11 跟新版 Pangolin 相容</h4><p><b>症狀：</b>第一個 include Pangolin 的檔就停：<code>'decay_t' is not a member of 'std'</code>。</p><p><b>後果：</b>看起來像 OpenCV 或 Eigen 的問題，往錯的方向找。</p><p><b>正解：</b>Pangolin 0.9 的標頭要 C++17；ORB-SLAM3 改用 C++17（patch 0001），但保留 <code>COMPILEDWITHC11</code>。</p></div>
 <div><h4>改成 C++17 之後冒出 bool 的 ++</h4><p><b>症狀：</b><code>use of an operand of type 'bool' in 'operator++' is forbidden in C++17</code>。</p><p><b>後果：</b>想「順手」把它改成 int，結果改了全域 BA 的行為。</p><p><b>正解：</b>改成 <code>= true</code>，和 C++11 的效果相同（patch 0002）；原意的問題記下來，不在基線 step 修。</p></div>
@@ -760,6 +763,7 @@ declare -A ALIGN=([mono]=sim3 [stereo]=se3 [mono_inertial]=se3 [stereo_inertial]
 <div><h4>拿相機軌跡比 IMU 真值</h4><p><b>症狀：</b>單目、雙目的 ATE 比論文差一截，而且怎麼對齊都差。</p><p><b>後果：</b>把 7 cm 外參造成的、跟著轉向的差算成 SLAM 的誤差。</p><p><b>正解：</b>單目、雙目比 <code>tools/euroc_cam_gt.py</code> 產生的 cam0 真值；慣性模式比 IMU 真值。</p></div>
 <div><h4>用相對路徑給 --out</h4><p><b>症狀：</b>第一次執行就 <code>No such file or directory</code>，指的是 log 檔。</p><p><b>後果：</b>範例程式要在自己的資料夾裡跑（它把軌跡存在目前目錄），進去之後相對路徑就錯了。</p><p><b>正解：</b>腳本先把 <code>--out</code> 換成絕對路徑。</p></div>
 <div><h4>下載到 12 GB 時連線被重設</h4><p><b>症狀：</b><code>curl: (56) Recv failure: Connection reset by peer</code>，腳本停下。</p><p><b>後果：</b>以為要整個重抓。</p><p><b>正解：</b>重跑 <code>fetch_euroc.sh</code>，<code>curl -C -</code> 從斷點續傳；等前一個程序真的結束再重跑（step-1 踩過兩個 curl 寫同一個檔）。</p></div>
+<div><h4>以為雙目存的是 cam0</h4><p><b>症狀：</b>雙目的 ATE 正常，RPE 卻比雙目＋IMU 大一截。</p><p><b>後果：</b>ORB-SLAM3 追蹤在校正後的影像上，存的是轉了 0.62° 的 r1；把它當 cam0 比，RPE 每 1 m 多出約半公分。</p><p><b>正解：</b>雙目比 <code>euroc_cam_gt.py --rectify-with cam1</code> 的真值；評估改了就 <code>--eval-only</code> 重算。</p></div>
 <div><h4>以為 mnFullBAIdx 是計數器</h4><p><b>症狀：</b>讀 <code>LoopClosing.cc</code>：<code>if(idx != mnFullBAIdx) return;</code> 想用它丟掉過時的全域 BA。</p><p><b>後果：</b>變數是 bool，第一次之後就不會再變，判斷只有第一次有效（讀碼推論）。</p><p><b>正解：</b>這一步不修（不改行為）；記在基線踩坑段，之後要改行為時另開 step 對照這組基線。</p></div>
 </div>
 
@@ -775,7 +779,7 @@ declare -A ALIGN=([mono]=sim3 [stereo]=se3 [mono_inertial]=se3 [stereo_inertial]
 <details><summary>1. 為什麼 ORB-SLAM3 不能用 step-1 的 kind=cmake 判斷「已經建好」？</summary><p>kind=cmake 看 <code>cmake --install</code> 寫的安裝清單；ORB-SLAM3 沒有安裝步驟，成品直接輸出在原始碼目錄裡。所以 <code>kind=orbslam3</code> 改用一份固定的成品清單，每個檔都在、stamp 也相符才跳過。</p></details>
 <details><summary>2. Pangolin 換了一個 CMake 參數，ORB-SLAM3 為什麼也要重建？腳本怎麼知道？</summary><p>ORB-SLAM3 是對著 Pangolin 的標頭檔與函式庫編的。鎖定檔寫了 <code>deps=pangolin</code>，ORB-SLAM3 的 stamp 裡有 Pangolin stamp 的雜湊；Pangolin 的參數一改，它的 stamp 變，ORB-SLAM3 的 stamp 就不相符。</p></details>
 <details><summary>3. patch 0002 把 <code>mnFullBAIdx++</code> 改成 <code>mnFullBAIdx = true</code>，為什麼說行為沒變？</summary><p>變數是 bool。C++17 以前，對 bool 做 ++ 的定義就是設成 true；所以改寫前後，這三行執行完的結果完全一樣。</p></details>
-<details><summary>4. 雙目模式的軌跡，為什麼不直接拿 EuRoC 的 data.csv 當真值？</summary><p>雙目存的是左相機的位姿，data.csv 是 IMU 的位姿；兩者差一段固定在機體上、跟著轉向的外參（約 7 cm）。SE(3) 對齊消不掉，會被算進 ATE。要先用 <code>tools/euroc_cam_gt.py</code> 換成相機真值。</p></details>
+<details><summary>4. 雙目模式的軌跡，為什麼不直接拿 EuRoC 的 data.csv 當真值？</summary><p>雙目存的是（校正後的）左相機位姿，data.csv 是 IMU 的位姿；兩者差一段固定在機體上、跟著轉向的外參（約 7 cm）。SE(3) 對齊消不掉，會被算進 ATE。要先用 <code>tools/euroc_cam_gt.py --rectify-with cam1</code> 換成同一個座標的真值。</p></details>
 <details><summary>5. 一組設定 5 次裡有 1 次 timeout，彙整表怎麼呈現？為什麼不乾脆重跑那一次？</summary><p>failed 欄寫 1、statuses 寫 timeout 1，中位數與範圍只用另外 4 次。不重跑是因為失敗本身就是這個設定的特性：重跑到成功為止，表格就看不出它會失敗。</p></details>
 
 <nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step01.html">← Step 1</a><span class="off">Step 3（還沒寫）→</span></nav>

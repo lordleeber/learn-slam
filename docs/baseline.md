@@ -187,6 +187,8 @@ B 的 10 個種子：中位數 0.086440 m，最小 0.086218 m，最大 0.086797 
 
 - 新 clone（`git clone -b step-2` 到 `/tmp/fresh`）跑兩次：第一次 339 s 建好兩個（Pangolin、ORB-SLAM3 含 DBoW2、g2o、詞彙檔、四支 EuRoC 範例），
   第二次 1 s，兩個都 `[skip]`、三個 patch 都 `already applied`。apt 相依事先裝好（清單在 CLAUDE.md）。
+  自審改了詞彙檔的解壓位置之後，在 commit `15bf907` 再做一次新 clone（`/tmp/fresh2`）：第一次 341 s、第二次 1 s 全 `[skip]`，
+  `third_party/src/orbslam3` 裡除了三個 patch 改的檔案，沒有多出任何檔案。
 - 依賴重建：Pangolin 加了 `CMAKE_INSTALL_RPATH=$ORIGIN` 之後再跑一次，Pangolin 與 ORB-SLAM3 都 `[build]`（ORB-SLAM3 的鎖定行沒改，是 `deps=pangolin` 讓它重建）。
 - 拿掉 patch 時（在 `/tmp/fresh`，刪掉 `third_party/src/orbslam3` 再建）：沒有 0002 → `LoopClosing.cc:985/1236/1809: use of an operand of type 'bool' in 'operator++' is forbidden in C++17`；
   沒有 0001 → `third_party/install/include/sigslot/signal.hpp:109:79: 'decay_t' is not a member of 'std'`。
@@ -202,18 +204,18 @@ B 的 10 個種子：中位數 0.086440 m，最小 0.086218 m，最大 0.086797 
 
 - 每次執行：`LEARN_SLAM_ORBSLAM3_VIEWER=0`，`setsid timeout -k 10 900` 執行 `Examples/<模式>/<範例>`，參數是詞彙檔、
   `Examples/<模式>/EuRoC.yaml`、序列目錄、`Examples/<模式>/EuRoC_TimeStamps/<MH01|V102>.txt`、`traj`；範例照時間戳即時播放。
-- 評估：`tools/eval_traj.py --est f_traj.txt --est-format orbslam3`；mono、stereo 比 `tools/euroc_cam_gt.py` 產生的 cam0 真值，
-  慣性模式比 `state_groundtruth_estimate0/data.csv`；對齊 mono `sim3`，其他 `se3`（ORB-SLAM3 論文第 VII 節的做法）。RPE 每 1 m、切在真值路徑上（step-1）。
+- 評估：`tools/eval_traj.py --est f_traj.txt --est-format orbslam3`；mono 比 `tools/euroc_cam_gt.py` 產生的 cam0 真值，
+  stereo 比校正後的 cam0 真值（`--rectify-with cam1`，見下面「自審」），慣性模式比 `state_groundtruth_estimate0/data.csv`；對齊 mono `sim3`，其他 `se3`（ORB-SLAM3 論文第 VII 節的做法）。RPE 每 1 m、切在真值路徑上（step-1）。
 - 覆蓋率＝`f_traj.txt` 的位姿數 ÷ 時間戳檔的影格數（MH01 3682、V102 1710）。
 
 | sequence | mode | align / ref | runs | failed | ATE median [m] | ATE min–max [m] | RPE 1 m median [m] | coverage median | maps median | statuses |
 |---|---|---|---|---|---|---|---|---|---|---|
 | MH_01_easy | mono | sim3 / cam0 | 5 | 0 | 0.0239 | 0.0163–0.0298 | 0.0212 | 0.999 | 1 | ok 5 |
-| MH_01_easy | stereo | se3 / cam0 | 5 | 0 | 0.0299 | 0.0265–0.0440 | 0.0229 | 1.000 | 1 | ok 5 |
+| MH_01_easy | stereo | se3 / cam0_rect | 5 | 0 | 0.0299 | 0.0265–0.0440 | 0.0204 | 1.000 | 1 | ok 5 |
 | MH_01_easy | mono_inertial | se3 / body | 5 | 0 | 0.0458 | 0.0272–0.0698 | 0.0267 | 0.967 | 1 | ok 5 |
 | MH_01_easy | stereo_inertial | se3 / body | 5 | 0 | 0.0427 | 0.0368–0.0453 | 0.0207 | 0.999 | 1 | ok 5 |
 | V1_02_medium | mono | sim3 / cam0 | 5 | 0 | 0.0263 | 0.0140–0.8409 | 0.0700 | 0.944 | 1 | ok 5 |
-| V1_02_medium | stereo | se3 / cam0 | 5 | 0 | 0.0453 | 0.0378–0.0838 | 0.0586 | 1.000 | 1 | ok 5 |
+| V1_02_medium | stereo | se3 / cam0_rect | 5 | 0 | 0.0453 | 0.0378–0.0838 | 0.0541 | 1.000 | 1 | ok 5 |
 | V1_02_medium | mono_inertial | se3 / body | 5 | 0 | 0.0267 | 0.0170–0.0452 | 0.0377 | 0.886 | 1 | ok 5 |
 | V1_02_medium | stereo_inertial | se3 / body | 5 | 0 | 0.0173 | 0.0162–0.0186 | 0.0345 | 0.947 | 1 | ok 5 |
 
@@ -229,6 +231,9 @@ B 的 10 個種子：中位數 0.086440 m，最小 0.086218 m，最大 0.086797 
 | V1_02_medium | stereo | 0.0635 | 0.0378 | 0.0453 | 0.0435 | 0.0838 |
 | V1_02_medium | mono_inertial | 0.0267 | 0.0452 | 0.0295 | 0.0170 | 0.0220 |
 | V1_02_medium | stereo_inertial | 0.0186 | 0.0168 | 0.0162 | 0.0186 | 0.0173 |
+
+上表是自審修正後，用 `--eval-only` 對同一批 40 份軌跡重算的結果（工具在 commit `15bf907`）。和批次當時印出的表相比，**只有 stereo 的 RPE 變了**：
+MH_01 0.0229 → 0.0204 m、V1_02 0.0586 → 0.0541 m；批次當時的 stereo RPE 不算數（真值用錯了座標軸，見下面「自審」）。其他所有數字逐位相同。
 
 40 次全部 `ok`（結束碼 0、有軌跡、評估成功），沒有 timeout、crash；批次結束時 `pgrep` 確認每個程序群組都空了。
 每次花的時間：MH_01 197–209 s（3682 張影像、20 Hz，約 184 s），V1_02 94–100 s（1710 張，約 86 s）；多出來的時間包括載入詞彙檔（145,250,924 bytes 的文字檔）與結束時存軌跡，沒有分開量。
@@ -262,6 +267,13 @@ B 的 10 個種子：中位數 0.086440 m，最小 0.086218 m，最大 0.086797 
 
 ### 3. cam0 真值（tools/euroc_cam_gt.py）
 
+- **自審（`/code-review medium`）發現**：ORB-SLAM3 的 stereo 模式存的不是 cam0，而是**校正後的左相機 r1**。EuRoC.yaml 是 PinHole 雙目，
+  `Settings::precomputeRectificationMaps` 會呼叫 `cv::stereoRectify(..., CALIB_ZERO_DISPARITY)`，追蹤在校正後的影像上做；
+  只有 IMU_STEREO 把 R_r1_u1 併進 Tbc，純 STEREO 存的 T_w_r1 中心和 cam0 相同、軸轉了 R_r1_u1。EuRoC 上這個旋轉是 **0.62°**。
+  ATE 只看位置，不受影響；RPE 的平移是在每個位姿自己的座標軸裡算，1 m 一段會差到約 1 cm。
+  `euroc_cam_gt.py --rectify-with cam1` 照 OpenCV 的 Bouguet 做法算 R_r1_u1：和 OpenCV 4.6 的 `cv::stereoRectify` 本身（照 ORB-SLAM3 的呼叫方式寫的
+  12 行 C++）比，差 6e-15；由 EuRoC `sensor.yaml` 算或由 ORB-SLAM3 的 `Stereo.T_c1_c2` 算，結果差 6e-15。
+
 - 對照 ORB-SLAM3 repo 附的 `evaluation/Ground_truth/EuRoC_left_cam/MH01_GT.txt`（論文作者處理過的左相機真值）：兩邊時間戳相同的
   2910 筆，位置差最大 0.001 µm（印出來的位數）。所以我們由 `sensor.yaml` 算的相機真值，位置和論文用的一致。
   （那份檔的四元數和我們的、也和 IMU 真值的都對不上，ATE 只用位置，不影響；沒有追。）比對程式不在 repo 裡，是一次性的查證。
@@ -285,8 +297,14 @@ B 的 10 個種子：中位數 0.086440 m，最小 0.086218 m，最大 0.086797 
 - **原本以為** 範例程式的 RUNPATH 會讓它找到所有 Pangolin 的函式庫 → RUNPATH 只管直接依賴；`libpango_display.so.0` 要找 `libpango_windowing.so.0`
   時用它自己的 RUNPATH，而 Pangolin 安裝時清空了。症狀是建置成功、執行時 `cannot open shared object file`。Pangolin 加
   `CMAKE_INSTALL_RPATH=$ORIGIN`；`run_orbslam3_euroc.sh` 開跑前用 `ldd` 檢查（先補測試）。
-- **原本以為** ORB-SLAM3 的軌跡都可以直接比 EuRoC 的 `data.csv` → mono、stereo 存的是左相機 T_w_c0，慣性模式才是 IMU 的 T_w_b
-  （`src/System.cc` 的 `SaveTrajectoryEuRoC`）。相機和 IMU 差約 7 cm、跟著機體轉，SE(3) 消不掉。相機模式改比 cam0 真值。
+- **原本以為** ORB-SLAM3 的軌跡都可以直接比 EuRoC 的 `data.csv` → mono 存的是左相機 T_w_c0，慣性模式才是 IMU 的 T_w_b
+  （`src/System.cc` 的 `SaveTrajectoryEuRoC`）。相機和 IMU 差約 7 cm、跟著機體轉，SE(3) 消不掉。相機模式改比相機真值。
+- **原本以為** stereo 和 mono 存的是同一個相機座標 → stereo 存的是校正後的左相機（軸轉了 0.62°）。第一版把它當 cam0 比，ATE 沒差、
+  RPE 多算了約 0.25～0.45 cm（中位數），自審抓到。修正後用保存的軌跡重算，不必重跑。
+- **原本以為** 同一個 `--out` 再跑一批沒關係 → 只刪要重跑的那幾次，前一批其他的 `run<i>/` 留著，彙整表會混進去（自審抓到）。現在 `--out`
+  已有一批就停下；評估改了用 `--eval-only` 重算。cam0 真值每批都重新產生、寫完才改名，不會沿用半寫的檔。
+- **原本以為** 詞彙檔解壓到 `Vocabulary/ORBvoc.txt.partial` 再改名就安全 → 那個 `.partial` 有副檔名，上游 `.gitignore` 不忽略它；解壓被中斷時，
+  下一次跑會被「手改檢查」擋下，而它建議的 `git checkout` 刪不掉沒追蹤的檔（自審抓到）。改成解到 `third_party/build/orbslam3/` 再搬進去。
 - **原本以為** ORB-SLAM3 有 `make install` → 沒有；成品寫在原始碼目錄裡（被上游 `.gitignore` 忽略）。新增 `kind=orbslam3`，用成品清單判斷完成。
 - **原本以為** `--out out/orbslam3_euroc` 這種相對路徑沒問題 → 每次執行要 `cd` 進自己的資料夾（範例把軌跡存在目前目錄），進去之後相對路徑就錯了，
   第一次執行就因為找不到 log 檔而停。腳本先換成絕對路徑（先補測試）。

@@ -249,7 +249,7 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 - Pangolin 釘 0.9.6（當時最新正式版）。它的標頭要 C++17，所以 ORB-SLAM3 改用 C++17（patch 0001）；C++17 讓上游對 `bool` 做 `++` 的三行變成錯誤，改成 `= true`，行為不變（patch 0002）。上游 `-O3 -march=native` 不動。
 - ORB-SLAM3 沒有 install：`setup_third_party.sh` 新增 `kind=orbslam3`，照上游 `build.sh` 在原始碼目錄裡建，以固定的成品清單判斷是否完成；鎖定檔新增 `deps=`，依賴的 stamp 進入自己的 stamp。
 - 關 viewer 用環境變數 `LEARN_SLAM_ORBSLAM3_VIEWER`（patch 0003），不設時照上游各範例原本的選擇。
-- 評估：mono、stereo 的輸出是左相機位姿 T_w_c0，比 `tools/euroc_cam_gt.py` 由 `sensor.yaml` 算出的 cam0 真值；慣性模式的輸出是 IMU 位姿 T_w_b，比 EuRoC 的 `data.csv`。對齊照論文：mono Sim(3)，其他 SE(3)。
+- 評估：mono 的輸出是左相機位姿 T_w_c0，比 `tools/euroc_cam_gt.py` 由 `sensor.yaml` 算出的 cam0 真值；stereo 的輸出是校正（rectify）後的左相機 T_w_r1（中心同 cam0、軸轉了 `cv::stereoRectify` 的 R_r1_u1，EuRoC 上 0.62°），比 `--rectify-with cam1` 的真值（自審發現，ATE 不受影響、RPE 會）；慣性模式的輸出是 IMU 位姿 T_w_b，比 EuRoC 的 `data.csv`。對齊照論文：mono Sim(3)，其他 SE(3)。
 - 失敗的定義：沒有 ATE 的執行（timeout、crash、no_trajectory、eval_failed）。結束碼非 0 但軌跡已存好的記成 `crash_after_save`，ATE 照算。
 - 範圍外發現、排到 step-14：`LoopClosing::mnFullBAIdx` 是 `bool`，「丟掉過時的全域 BA」的判斷只有第一次有效（讀碼推論）。這是行為改變，不在基線 step 修。
 
