@@ -1,0 +1,111 @@
+learn-slam patch for ORB-SLAM3 v1.0 (UZ-SLAMLab/ORB_SLAM3 @ 4452a3c4ab75).
+License: this is a change to GPLv3 code and is itself GPLv3 (GPL-3.0-or-later,
+as ORB-SLAM3). Applied by scripts/setup_third_party.sh in file-name order.
+
+Why: mono_inertial_euroc and stereo_euroc hard-code the Pangolin viewer ON,
+mono_euroc and stereo_inertial_euroc hard-code it OFF. With the viewer on
+and no display the run cannot work headless (ROADMAP G3), and drawing in
+software rendering would also steal CPU from tracking. Add one switch,
+LEARN_SLAM_ORBSLAM3_VIEWER: 0 = off, 1 = on, unset = upstream's choice for
+that example. scripts/run_orbslam3_euroc.sh sets it to 0.
+
+diff --git a/Examples/Monocular-Inertial/mono_inertial_euroc.cc b/Examples/Monocular-Inertial/mono_inertial_euroc.cc
+index b9f320f..55fc40f 100644
+--- a/Examples/Monocular-Inertial/mono_inertial_euroc.cc
++++ b/Examples/Monocular-Inertial/mono_inertial_euroc.cc
+@@ -17,6 +17,7 @@
+ */
+ 
+ 
++#include<cstdlib>
+ #include<iostream>
+ #include<algorithm>
+ #include<fstream>
+@@ -117,7 +118,11 @@ int main(int argc, char *argv[])
+     cout.precision(17);
+ 
+     // Create SLAM system. It initializes all system threads and gets ready to process frames.
+-    ORB_SLAM3::System SLAM(argv[1],argv[2],ORB_SLAM3::System::IMU_MONOCULAR, true);
++    // learn-slam: LEARN_SLAM_ORBSLAM3_VIEWER=0 turns the Pangolin viewer off for
++    // headless runs, =1 turns it on; unset keeps upstream's choice (true).
++    const char* viewer_env = std::getenv("LEARN_SLAM_ORBSLAM3_VIEWER");
++    const bool use_viewer = viewer_env ? std::string(viewer_env) != "0" : true;
++    ORB_SLAM3::System SLAM(argv[1],argv[2],ORB_SLAM3::System::IMU_MONOCULAR, use_viewer);
+     float imageScale = SLAM.GetImageScale();
+ 
+     double t_resize = 0.f;
+diff --git a/Examples/Monocular/mono_euroc.cc b/Examples/Monocular/mono_euroc.cc
+index 3a23312..a3353af 100644
+--- a/Examples/Monocular/mono_euroc.cc
++++ b/Examples/Monocular/mono_euroc.cc
+@@ -16,6 +16,7 @@
+ * If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
++#include<cstdlib>
+ #include<iostream>
+ #include<algorithm>
+ #include<fstream>
+@@ -80,7 +81,11 @@ int main(int argc, char **argv)
+     int fps = 20;
+     float dT = 1.f/fps;
+     // Create SLAM system. It initializes all system threads and gets ready to process frames.
+-    ORB_SLAM3::System SLAM(argv[1],argv[2],ORB_SLAM3::System::MONOCULAR, false);
++    // learn-slam: LEARN_SLAM_ORBSLAM3_VIEWER=0 turns the Pangolin viewer off for
++    // headless runs, =1 turns it on; unset keeps upstream's choice (false).
++    const char* viewer_env = std::getenv("LEARN_SLAM_ORBSLAM3_VIEWER");
++    const bool use_viewer = viewer_env ? std::string(viewer_env) != "0" : false;
++    ORB_SLAM3::System SLAM(argv[1],argv[2],ORB_SLAM3::System::MONOCULAR, use_viewer);
+     float imageScale = SLAM.GetImageScale();
+ 
+     double t_resize = 0.f;
+diff --git a/Examples/Stereo-Inertial/stereo_inertial_euroc.cc b/Examples/Stereo-Inertial/stereo_inertial_euroc.cc
+index bb52223..61eb72b 100644
+--- a/Examples/Stereo-Inertial/stereo_inertial_euroc.cc
++++ b/Examples/Stereo-Inertial/stereo_inertial_euroc.cc
+@@ -16,6 +16,7 @@
+ * If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
++#include<cstdlib>
+ #include<iostream>
+ #include<algorithm>
+ #include<fstream>
+@@ -129,7 +130,11 @@ int main(int argc, char **argv)
+     cout.precision(17);
+ 
+     // Create SLAM system. It initializes all system threads and gets ready to process frames.
+-    ORB_SLAM3::System SLAM(argv[1],argv[2],ORB_SLAM3::System::IMU_STEREO, false);
++    // learn-slam: LEARN_SLAM_ORBSLAM3_VIEWER=0 turns the Pangolin viewer off for
++    // headless runs, =1 turns it on; unset keeps upstream's choice (false).
++    const char* viewer_env = std::getenv("LEARN_SLAM_ORBSLAM3_VIEWER");
++    const bool use_viewer = viewer_env ? std::string(viewer_env) != "0" : false;
++    ORB_SLAM3::System SLAM(argv[1],argv[2],ORB_SLAM3::System::IMU_STEREO, use_viewer);
+ 
+     cv::Mat imLeft, imRight;
+     for (seq = 0; seq<num_seq; seq++)
+diff --git a/Examples/Stereo/stereo_euroc.cc b/Examples/Stereo/stereo_euroc.cc
+index 1250f2e..b6eaea2 100644
+--- a/Examples/Stereo/stereo_euroc.cc
++++ b/Examples/Stereo/stereo_euroc.cc
+@@ -16,6 +16,7 @@
+ * If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
++#include<cstdlib>
+ #include<iostream>
+ #include<algorithm>
+ #include<fstream>
+@@ -88,7 +89,11 @@ int main(int argc, char **argv)
+     cout.precision(17);
+ 
+     // Create SLAM system. It initializes all system threads and gets ready to process frames.
+-    ORB_SLAM3::System SLAM(argv[1],argv[2],ORB_SLAM3::System::STEREO, true);
++    // learn-slam: LEARN_SLAM_ORBSLAM3_VIEWER=0 turns the Pangolin viewer off for
++    // headless runs, =1 turns it on; unset keeps upstream's choice (true).
++    const char* viewer_env = std::getenv("LEARN_SLAM_ORBSLAM3_VIEWER");
++    const bool use_viewer = viewer_env ? std::string(viewer_env) != "0" : true;
++    ORB_SLAM3::System SLAM(argv[1],argv[2],ORB_SLAM3::System::STEREO, use_viewer);
+ 
+     cv::Mat imLeft, imRight;
+     for (seq = 0; seq<num_seq; seq++)

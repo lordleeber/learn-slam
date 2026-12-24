@@ -1,0 +1,43 @@
+learn-slam patch for ORB-SLAM3 v1.0 (UZ-SLAMLab/ORB_SLAM3 @ 4452a3c4ab75).
+License: this is a change to GPLv3 code and is itself GPLv3 (GPL-3.0-or-later,
+as ORB-SLAM3). Applied by scripts/setup_third_party.sh in file-name order.
+
+Why: Pangolin 0.9 (scripts/third_party.lock) has C++17 headers (sigslot uses
+std::decay_t, std::enable_if_t ...); ORB-SLAM3's CMakeLists.txt hard-codes
+-std=c++11, so the first file that includes Pangolin fails to compile.
+Build with -std=c++17. COMPILEDWITHC11 stays defined: the sources only use
+it to choose std::chrono::steady_clock over the pre-C++11 monotonic_clock,
+which is the right choice for any standard >= C++11. -march=native and -O3
+are left as upstream has them (this step must not change ORB-SLAM3's
+behaviour).
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 016e743..e6ca2be 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -13,20 +13,11 @@ set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} -march=native")
+ set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -march=native")
+ 
+ # Check C++11 or C++0x support
+-include(CheckCXXCompilerFlag)
+-CHECK_CXX_COMPILER_FLAG("-std=c++11" COMPILER_SUPPORTS_CXX11)
+-CHECK_CXX_COMPILER_FLAG("-std=c++0x" COMPILER_SUPPORTS_CXX0X)
+-if(COMPILER_SUPPORTS_CXX11)
+-   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++11")
+-   add_definitions(-DCOMPILEDWITHC11)
+-   message(STATUS "Using flag -std=c++11.")
+-elseif(COMPILER_SUPPORTS_CXX0X)
+-   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++0x")
+-   add_definitions(-DCOMPILEDWITHC0X)
+-   message(STATUS "Using flag -std=c++0x.")
+-else()
+-   message(FATAL_ERROR "The compiler ${CMAKE_CXX_COMPILER} has no C++11 support. Please use a different C++ compiler.")
+-endif()
++# learn-slam: Pangolin 0.9 headers need C++17. COMPILEDWITHC11 is kept: the
++# sources use it only to pick std::chrono::steady_clock (any C++ >= 11).
++set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++17")
++add_definitions(-DCOMPILEDWITHC11)
++message(STATUS "Using flag -std=c++17.")
+ 
+ LIST(APPEND CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/cmake_modules)
+ 
