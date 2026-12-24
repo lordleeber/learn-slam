@@ -1,0 +1,13 @@
+# Large or rebuildable things never go into git (ROADMAP rule 9):
+# EuRoC etc., fetched by scripts/fetch_euroc.sh
+datasets/
+# sources, builds and installs from scripts/setup_third_party.sh
+third_party/
+build/
+install/
+log/
+# Python venv from scripts/setup_third_party.sh
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
