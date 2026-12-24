@@ -1,0 +1,67 @@
+# CLAUDE.md — learn-slam 的單一入口
+
+新的 session（人或 agent）先讀這份，再讀 `ROADMAP.md` 的「§5 工作流程規則」與目前要做的 step。
+build、測試、PR 流程與 repo 慣例只寫在這裡，不要散到 PR 描述裡。
+
+## 這個 repo 是什麼
+
+一套 SLAM 學習路線：每個 step 是一個 PR，交付程式碼、驗收證據與一章教學頁。
+最終鏈路是 Gazebo 雙目＋IMU → SLAM → PX4 v1.17.0 EKF2 外部視覺（見 `ROADMAP.md` §0）。
+文件與教材用繁體中文；程式碼、指令、commit message 用英文。
+
+## 環境
+
+- 機器：基線目前記錄在雲端 Ubuntu 24.04 容器（沒有 GPU，poyi 2026-12-24 決定）；要 GPU 的 step
+  （step-4 起的 Gazebo）在 Ubuntu 24.04 工作站跑。實際硬體與工具鏈版本以 `docs/baseline.md`
+  裡 `scripts/check_env.sh` 的輸出為準，不在這裡寫數字；換機器量的數字，基線段落要寫明是哪台。
+- Python：系統的 `python3`（24.04 是 3.12；evo 需要 ≥ 3.11）。要用別的版本時設
+  `LEARN_SLAM_PYTHON=python3.12`。
+- 第三方相依一律由腳本重建，不放進 repo：
+
+```bash
+scripts/check_env.sh                 # 盤點機器，輸出 Markdown（貼進 docs/baseline.md）
+scripts/setup_third_party.sh         # 依 scripts/third_party.lock 建 evo（.venv）、Ceres、GTSAM、Sophus
+scripts/fetch_euroc.sh               # 下載並檢查 MH_01_easy、V1_01_easy、V1_02_medium
+```
+
+- `setup_third_party.sh` 缺系統套件時會停下並印出 `sudo apt-get install ...`，不會自己裝。
+  目前需要：`python3-venv libeigen3-dev libgoogle-glog-dev libgflags-dev libsuitesparse-dev liblapack-dev libblas-dev`，
+  另外 `git cmake build-essential curl unzip`。
+- 裝好之後：CMake 專案用 `-DCMAKE_PREFIX_PATH=$PWD/third_party/install`；Python 工具用 `.venv/bin/python`。
+- `fetch_euroc.sh` 會下載整個房間的 zip（Machine Hall 約 12 GB、Vicon Room 1 約 5.8 GB），放在
+  `datasets/euroc/_archives/`，可續傳。第一次下載後把印出的 sha256 那行加進 `scripts/euroc.sha256`。
+
+## 測試
+
+```bash
+.venv/bin/python -m pytest            # 在 repo 根目錄；全部離線可跑，不需要資料集
+```
+
+- `tests/` 是 pytest。腳本的測試用假的上游（`file://` 的 git repo、假的 EuRoC zip），不連網。
+- 新功能先寫會紅的測試（ROADMAP 規則 3）。跨模組的測試從對方的規格或原始碼長。
+- 評估工具的特性化：`scripts/baseline_eval_traj.sh [真值 data.csv]`，輸出貼進 `docs/baseline.md`。
+
+## PR 流程
+
+1. 一個 step = 一個 branch（`step-N`）= 一個 PR，標題 `step-N: <一句話目標>`。
+2. 做法照 [step-execution](https://github.com/poyilee1030/mySkills/tree/main/step-execution)：
+   讀基準 → 開分支 → 先寫測試 → 實作 → 對照基線驗證 → 文件同步 → 寫教學頁 → 開 PR → 自審。
+3. Definition of Done：驗收證據貼 PR 描述；`docs/baseline.md` 最後追加本 step 一段；ROADMAP 該 step 打勾。
+4. PR 開出後跑 `/code-review medium` 自審，findings 分流（當場修／不採納寫理由／排到後續 step），結果寫進 PR 描述「自審結果」。
+5. **合併由 poyi 決定**：PR 開出後等他看過再合併。要人在工作站或硬體旁重驗的，先問。
+
+## repo 慣例
+
+- **教學頁**：每個 step 一份 `docs/stepNN.html`（兩位數，`step01.html`），用
+  [incremental-html-textbook](https://github.com/poyilee1030/mySkills/tree/main/incremental-html-textbook)
+  的做法寫：單檔、暗色、1080px、不發佈到 claude.ai。`docs/index.html` 是目錄，新章要加卡片；
+  寫完跑 `python3 scripts/check_book.py docs`。章停在它那個 step 合併時的樣子，之後不回頭改內容（只修連結）。
+- **基線紀錄** `docs/baseline.md` 是 append-only：每個 step 在最後追加，不改舊數字；
+  寫清楚量法、對照方法與容差；踩坑寫「原本以為」。
+- **第三方**：釘在 `scripts/third_party.lock`（完整 40 字元 commit）；對第三方原始碼的任何修改放
+  `patches/<name>/NNNN-why.patch`。ORB-SLAM3（GPLv3）的 patch 在檔頭標明適用 GPLv3。
+- **腳本**：`set -euo pipefail`；「已完成」要用明確條件判斷才跳過；不寫 `A && B || echo 跳過`；
+  背景程序要 timeout ＋ trap，訊號送 process group，退出前 `pgrep` 確認沒有殘留。
+- **座標系與時間戳**：跨模組傳遞的位姿，註解寫清楚座標系、相對誰、什麼時刻（規則 11）。
+- **授權**：本 repo MIT（`LICENSE`）。不 vendor 第三方；連結 ORB-SLAM3 的成品若要發布，那部分遵守 GPLv3。
+- 不要把工作站的私人資訊（主機名稱、帳號、內網位址）寫進 repo；`check_env.sh` 不輸出主機名稱。
