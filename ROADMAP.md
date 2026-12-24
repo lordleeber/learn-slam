@@ -1,0 +1,460 @@
+# learn-slam ROADMAP
+
+> 本文件依 project-bootstrap 流程撰寫：**一個 Step = 一個 branch = 一個 PR**。
+> 版本與相容性宣稱都附查證來源，標注「(2026-12 時點)」。
+> 後續每個 step 的執行者只讀這份 ROADMAP 與 `CLAUDE.md`，所以每個 step 都適用的規則寫在「工作流程規則」一節。
+
+## 0. 專案目標
+
+**最終鏈路（可驗收）**：
+
+```
+雙目相機 + IMU（Gazebo Harmonic 模擬）
+  → SLAM/VIO（ROS 2 Jazzy 節點）
+  → 座標系與時間戳轉換（ROS ENU/FLU → PX4 NED/FRD）
+  → uXRCE-DDS：/fmu/in/vehicle_visual_odometry（px4_msgs/VehicleOdometry）
+  → 飛控 EKF（PX4 v1.17.0 EKF2，external vision）
+  → 關掉 GPS 融合，Position 模式定點 60 秒，相對 Gazebo 真值水平漂移 < 0.5 m
+```
+
+驗收量在**下游輸出端**：PX4 EKF2 真的在融合視覺（看 `estimator_status_flags` 的 `cs_ev_pos` 等旗標與 ulog），位置對照的是 Gazebo 的真值位姿，不是 SLAM 節點自己發出的 topic。
+
+**學習目標**：讀者沿著 step 做完，能從剛體轉換、最佳化、相機與 IMU 模型、前端、後端、VIO 一路理解到上面這條鏈路，而且每一段都有自己寫過、量過、留了基線的程式碼。
+
+**預設讀者**：會 C++、Python、Linux 與 ROS 2，但沒有系統學過 SLAM 的工程師。
+
+## 1. 待決事項（執行 step-1 前要定）
+
+| # | 事項 | 預設 | 為什麼要先定 |
+|---|---|---|---|
+| D1 | 授權 | 未定 | step-1 的 LICENSE 要和之後所有 package 宣告一致 |
+| D2 | 教學頁 | 照 step-execution 每個 step 寫 `docs/stepNN.html` | step-execution 規定 repo 沒有教材慣例要先問 |
+| D3 | 環境實測 | 未做 | Phase 0 要實際下指令盤點硬體與工具鏈，由 step-1 的 `scripts/check_env.sh` 完成並寫進基線 |
+
+已定：飛控用 **PX4 v1.17.0**（2026-12-24 決定，見 §4 決策 1），SITL 機體以 PX4 的 Gazebo x500 為基底（見 §4 決策 5）。
+
+## 2. 硬體／軟體基準表
+
+### 2.1 硬體
+
+由 step-1 的 `scripts/check_env.sh` 實測後填入 `docs/baseline.md`（GPU 型號與 VRAM、driver、CUDA、RAM、CPU、kernel）。在那之前本節不寫任何數字。
+
+### 2.2 軟體（2026-12 時點）
+
+| 元件 | 版本 | 狀態 | 查證來源 |
+|---|---|---|---|
+| OS | Ubuntu 24.04 LTS | stable | — |
+| ROS 2 | Jazzy Jalisco | 2024-05-23 發布，EOL 2029-05-31 | [endoflife.date/ros-2](https://endoflife.date/ros-2) |
+| ROS 2（後備） | Humble Hawksbill | **EOL 2027-05-31** | [endoflife.date/ros-2](https://endoflife.date/ros-2) |
+| Gazebo | Harmonic | LTS，2023-09 發布，EOL 2029-05 | [Gazebo Releases](https://gazebosim.org/docs/all/releases) |
+| Gazebo × ROS 2 配對 | Jazzy ↔ Harmonic | 官方建議組合 | [Installing Gazebo with ROS](https://gazebosim.org/docs/all/ros_installation) |
+| OpenCV（apt） | 4.6.0 | Ubuntu 24.04 套件 | [packages.ubuntu.com noble opencv](https://packages.ubuntu.com/source/noble/opencv) |
+| PX4 | **v1.17.0**（commit `d6f12ad1c4f70ad3230afd7d86e971421e02fef4`），使用者指定 | `Tools/setup/ubuntu.sh` 支援 24.04 並安裝 Gazebo Harmonic（`gz-harmonic`） | [PX4-Autopilot v1.17.0](https://github.com/PX4/PX4-Autopilot/tree/v1.17.0) |
+| PX4 Gazebo 機體 | `gz_x500`、`gz_x500_depth`、`gz_x500_vision`、`gz_x500_mono_cam` 等 | v1.17.0 airframe 4001～4021；模型在子模組 PX4-gazebo-models；**沒有現成的原始雙目影像機體**（`x500_depth` 是 OAK-D Lite：一顆 RGB ＋ 模擬深度相機） | [airframes（v1.17.0）](https://github.com/PX4/PX4-Autopilot/tree/v1.17.0/ROMFS/px4fmu_common/init.d-posix/airframes)、[PX4-gazebo-models](https://github.com/PX4/PX4-gazebo-models)、[Gazebo Vehicles](https://docs.px4.io/v1.17/en/sim_gazebo_gz/vehicles) |
+| PX4 ↔ ROS 2 | uXRCE-DDS；外部視覺 topic `/fmu/in/vehicle_visual_odometry`（`px4_msgs::msg::VehicleOdometry`） | v1.17.0 `dds_topics.yaml`；`UXRCE_DDS_SYNCT` 預設 1（時間戳同步開） | [dds_topics.yaml（v1.17.0）](https://github.com/PX4/PX4-Autopilot/blob/v1.17.0/src/modules/uxrce_dds_client/dds_topics.yaml)、[ROS 2 User Guide](https://docs.px4.io/v1.17/en/ros2/user_guide)、[uXRCE-DDS](https://docs.px4.io/v1.17/en/middleware/uxrce_dds) |
+| px4_msgs | `release/1.17` 分支（package 版本 2.0.1） | 必須與韌體版本一致 | [PX4/px4_msgs](https://github.com/PX4/px4_msgs/tree/release/1.17) |
+| DDS Agent | Micro-XRCE-DDS-Agent | 2026-12 有更新 | [eProsima/Micro-XRCE-DDS-Agent](https://github.com/eProsima/Micro-XRCE-DDS-Agent) |
+| EKF2 外部視覺參數 | `EKF2_EV_CTRL`（bitmask：0 水平位置、1 垂直位置、2 3D 速度、3 yaw；預設 0＝關）、`EKF2_HGT_REF`（0 氣壓、1 GPS、2 測距、3 視覺；預設 1）、`EKF2_GPS_CTRL`（預設 7）、`EKF2_EV_DELAY`（預設 0 ms）、`EKF2_EV_NOISE_MD` | 讀自 v1.17.0 參數定義檔 | [params_external_vision.yaml](https://github.com/PX4/PX4-Autopilot/blob/v1.17.0/src/modules/ekf2/params_external_vision.yaml)、[External Position Estimation](https://docs.px4.io/v1.17/en/ros/external_position_estimation.html) |
+| ORB-SLAM3 | v1.0（上游最後更新 2024-07） | **未在 24.04 官方測過**：README 只寫 16.04/18.04；`CMakeLists.txt` 寫死 `-std=c++11`、`find_package(OpenCV 4.4)` | [UZ-SLAMLab/ORB_SLAM3](https://github.com/UZ-SLAMLab/ORB_SLAM3) |
+| ORB-SLAM3 ROS 2 wrapper | Mechazo11/ros2_orb_slam3 | README：主分支只支援 Humble，另有 `jazzy` 分支；唯一提到 Jazzy 的 | [Mechazo11/ros2_orb_slam3](https://github.com/Mechazo11/ros2_orb_slam3) |
+| wrapper（後備） | suchetanrs/ORB-SLAM3-ROS2-Docker | README：Ubuntu 22.04 + Humble，Docker | [suchetanrs/ORB-SLAM3-ROS2-Docker](https://github.com/suchetanrs/ORB-SLAM3-ROS2-Docker) |
+| wrapper（參考） | zang09/ORB_SLAM3_ROS2 | README：Ubuntu 22.04 + Humble | [zang09/ORB_SLAM3_ROS2](https://github.com/zang09/ORB_SLAM3_ROS2) |
+| VIO 對照 | OpenVINS、VINS-Fusion | 仍維護（OpenVINS 2025-11 有更新；VINS-Fusion 2024-05） | [rpng/open_vins](https://github.com/rpng/open_vins)、[VINS-Fusion](https://github.com/HKUST-Aerial-Robotics/VINS-Fusion) |
+| 最佳化 | Ceres、GTSAM、g2o | 皆在 2026-12 有更新 | [ceres-solver](https://github.com/ceres-solver/ceres-solver)、[gtsam](https://github.com/borglab/gtsam)、[g2o](https://github.com/RainerKuemmerle/g2o) |
+| 評估 | evo | 2026-12 有更新；支援 TUM、KITTI、EuRoC 格式 | [MichaelGrupp/evo](https://github.com/MichaelGrupp/evo) |
+| bag 轉換 | rosbags（`rosbags-convert`） | EuRoC 官方是 ROS 1 bag，要轉成 ROS 2 | [pypi rosbags](https://pypi.org/project/rosbags/) |
+| 資料集 | EuRoC MAV | — | [EuRoC MAV](https://projects.asl.ethz.ch/datasets/euroc-mav/) |
+
+精確 commit 與 apt 版本由 step-1 的 `scripts/setup_third_party.sh` 釘死，並在 `docs/baseline.md` 記錄當時實裝版本。
+
+## 3. 審查式評估（Phase 1）
+
+repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版階段式草稿（`ROADMAP` 初稿）、要用到的上游專案，以及最終鏈路的介面。
+
+### 3.1 同意
+
+- 先用 EuRoC 離線重播，再進 Gazebo：資料有真值，問題可以先和模擬器分開。
+- 評估統一用 evo，並寫明對齊方式（SE(3)／Sim(3)／4-DoF）。
+- ROS 2 Jazzy 配 Gazebo Harmonic：官方配對，兩者 EOL 都在 2029-05。
+
+### 3.2 不同意（上一版草稿）
+
+- **階段不是 PR**：一個階段塞了好幾件事，出問題沒辦法二分。這一版把每件事拆成單一 step。
+- **門檻是拍的**：例如「ATE < 1 m」「漂移 < 0.5 m」沒有先量基線。這一版規定先量現狀、存證容差，再訂門檻；§0 的 0.5 m 是暫定，step-18 前要以 step-5、16、17 的基線重新檢查。
+- **有些驗收量在自家輸出端**：例如「錄自己的 odometry topic 再比真值」只證明自己發出了，證明不了下游收到、用了。這一版每個整合 step 的驗收都量在下游（訂閱端收到的訊息、飛控 EKF 的狀態與 log）。
+- **沒有後備方案**：ORB-SLAM3 在 24.04 能不能編、wrapper 能不能在 Jazzy 跑都沒保證，上一版沒寫卡住怎麼辦。見 §4。
+
+### 3.3 缺口（都已排進 step）
+
+| # | 缺口 | 類型 | 排在 |
+|---|---|---|---|
+| G1 | ORB-SLAM3 在 24.04 的建置：C++11 寫死、OpenCV 版本、Pangolin 版本相依 | 相容性 | step-2 |
+| G2 | ORB-SLAM3 多執行緒，結果非決定性：基線要多跑幾次取中位數並寫容差 | 基線方法 | step-2 起每個 SLAM step |
+| G3 | 無頭執行：Pangolin viewer 在 CI／遠端會卡住或失敗，編排腳本要能關 viewer | lifecycle | step-2 |
+| G4 | EuRoC 是 ROS 1 bag，轉 ROS 2 後的 topic 名稱、message 型別、時間戳是否保留 | 資料格式 | step-3 |
+| G5 | QoS 不相容（感測器 topic 常用 best-effort，訂閱端用 reliable 會收不到，且不報錯；PX4 的 `/fmu/out/*` 也有自己的 QoS 設定） | 傳輸層 | step-3、16、17 |
+| G6 | SLAM 輸出的位姿方向：要從原始碼確認 wrapper 拿到的是 T_cw 還是 T_wc，以及相對相機還是機體 | 座標系 | step-3、17 |
+| G7 | 座標系換算：相機光學座標、ROS ENU/FLU、PX4 NED/FRD | 座標系 | step-17 |
+| G8 | 時間戳語意：影像曝光時刻 vs 收到時刻；`VehicleOdometry.timestamp_sample` 是否已含處理延遲；uXRCE-DDS 時間戳同步（`UXRCE_DDS_SYNCT`）怎麼換算；若 `timestamp_sample` 已扣過延遲，`EKF2_EV_DELAY` 就不能再扣一次。要讀 v1.17.0 原始碼確認 | 時間戳 | step-5、17、19 |
+| G9 | 下游啟用參數：`EKF2_EV_CTRL` 預設 0（不融合視覺）、`EKF2_HGT_REF` 預設 1（GPS 當高度參考）、`EKF2_GPS_CTRL` 預設 7；不改就是靜默不融合 | 下游設定 | step-5、17 |
+| G10 | 模擬相機與 IMU 太理想（沒有雜訊、滾動快門、動態模糊）會讓 VIO 結果偏樂觀：要明確設定 IMU 雜訊並記錄 | 模擬可信度 | step-4、16 |
+| G11 | 單目尺度不可觀：最終鏈路用雙目＋IMU，單目只在學習線 A 做特性化 | 單位／尺度 | step-12、16 |
+| G12 | EKF2 在 GPS 與外部視覺並存、或 GPS 中途消失時的行為（原點、yaw 對齊、重設）沒有特性化 | 整合 | step-5、17、18 |
+| G13 | `gz_x500_vision` 機體的 OdometryPublisher 會經 GZBridge 把 Gazebo **真值**直接發到 `vehicle_visual_odometry`（v1.17.0 `GZBridge.cpp`）。拿它當「完美視覺」對照很好，但若同時送自己的 SLAM，兩個來源會搶同一個 topic | 資料來源衝突 | step-5、17 |
+| G14 | PX4 沒有現成的原始雙目＋IMU 機體，要自建模型（以 x500 為基底） | 模擬模型 | step-4 |
+| G15 | `VehicleOdometry` 的 `pose_frame` 選 NED 或 FRD：FRD 表示 yaw 與真北有固定偏差，影響與 GPS 並存時的對齊 | 座標系 | step-17 |
+
+## 4. 選型決策
+
+### 決策 1：飛控用 PX4 v1.17.0
+
+- **決定**：使用者 2026-12-24 指定 PX4 v1.17.0（commit `d6f12ad1c4f70ad3230afd7d86e971421e02fef4`），全專案的路徑、參數名、預設值、topic 都對照這個 commit。
+- **為什麼可行**：v1.17.0 的環境腳本支援 Ubuntu 24.04 並裝 Gazebo Harmonic；ROS 2 走官方的 uXRCE-DDS，外部視覺有現成的 `/fmu/in/vehicle_visual_odometry`；`gz_x500_vision` 可以提供真值當「完美視覺」對照（G13）。
+- **升級到更新版本的成本**：px4_msgs 要換到對應分支並重編；參數與 topic 名稱要重新對照；step-4、5、17、18 重跑。只在有明確需求時升級，並當成獨立 step。
+
+### 決策 2：整合用 SLAM 引擎選 ORB-SLAM3 雙目＋IMU，OpenVINS 為後備
+
+- **為什麼**：ORB-SLAM3 有 EuRoC 全模式範例與論文數字可對照，雙目＋IMU 避開單目尺度問題（G11）。
+- **後備**：OpenVINS（原生 ROS 2 支援、濾波式較輕）。**觸發條件**：step-2 建置加修補超過 3 個工作天仍無法穩定跑完 EuRoC `MH_01`，或 step-16 在 Gazebo 場景追蹤反覆失敗且原因不在場景紋理。
+- **切換成本**：SLAM 節點介面換掉；座標系轉換節點與飛控側不動；step-16 起重跑。
+
+### 決策 3：wrapper 用 Mechazo11 `jazzy` 分支，原生 24.04 建置；Docker Humble 為後備
+
+- **後備**：suchetanrs 的 Docker（22.04 + Humble）。**注意 Humble 在 2027-05-31 EOL**，後備只是過渡，不能當長期方案。
+- **觸發條件**：step-3 超過 3 個工作天仍無法讓下游訂閱端穩定收到 odometry。
+- **第三選項**：自己寫薄 wrapper（只做影像＋IMU 進、odometry＋tf 出），工作量較大但介面最清楚。
+
+### 決策 4：進飛控走 uXRCE-DDS 的 `/fmu/in/vehicle_visual_odometry`，MAVLink `ODOMETRY` 為後備
+
+- **為什麼**：這是 PX4 v1.17.0 ROS 2 的原生路徑，訊息直接是 PX4 內部的 `VehicleOdometry`（有 `timestamp_sample`、`pose_frame`、`velocity_frame` 與變異數欄位），少一層 MAVROS 轉換，時間戳語意也只要對一次（G8）。
+- **後備**：經 [MAVROS](https://github.com/mavlink/mavros) 送 MAVLink `ODOMETRY`（PX4 文件建議 30～50 Hz）。**觸發條件**：step-5 或 step-17 中，DDS 路徑的時間戳或 QoS 問題超過 3 個工作天無法讓 EKF2 穩定融合。
+- **切換成本**：只換轉換節點的輸出端與 agent／MAVROS 的啟動腳本；SLAM 節點與 EKF2 參數不動。
+
+### 決策 5：SITL 機體自建「x500 ＋ 雙目相機 ＋ IMU 雜訊」模型
+
+- **為什麼**：v1.17.0 沒有原始雙目影像的機體（G14），而最終鏈路要雙目＋IMU（G11）。以 `x500` 為基底，在本 repo 的 `sim/models/` 加兩顆相機 sensor，**不加** OdometryPublisher（避免 G13 的衝突）。
+- **後備**：`gz_x500_depth`（一顆 RGB ＋ 深度），SLAM 改用 RGB-D 模式。**觸發條件**：step-4 自建模型超過 3 個工作天無法穩定出圖。
+- **切換成本**：SLAM 的感測器模式與設定檔要換；step-16 起重跑。
+
+## 5. 工作流程規則（每個 Step 都適用）
+
+1. **一個 Step = 一個 branch = 一個 PR**。branch 名 `step-N`，PR 標題 `step-N: <一句話目標>`。
+2. **Definition of Done**：驗收證據（指令、輸出、數據表、圖）貼 PR 描述 ＋ `docs/baseline.md` 追加本 step 一段 ＋ 本 ROADMAP 該 step 打勾。
+3. **測試先於實作**：規格已存在的（資料格式、介面、本 ROADMAP 的驗收標準）先寫會紅的測試；門檻要實測才知道的，先把性質寫死、常數留 placeholder。每條測試提交前都要真的紅過一次。跨模組的測試從對方的規格或原始碼長，不從自己的實作長。
+4. **驗收量下游輸出端**：
+   - SLAM 精度：用 `tools/` 的評估腳本對**真值**算，不看 SLAM 自己的 log。
+   - ROS 2 整合：在**訂閱端**量（獨立的訂閱節點記錄收到的筆數、頻率、時間戳），不是 `ros2 topic echo` 自己發的 topic。
+   - 飛控整合：看**飛控**回報（`estimator_status_flags` 的 `cs_ev_pos`／`cs_ev_vel`／`cs_ev_hgt`／`cs_ev_yaw`、ulog 裡的 EKF2 innovation），位置對照 **Gazebo 真值**。
+   - 下游還不存在時才退而量自家輸出，且本 ROADMAP 必須有後續 step 在真下游收口。
+5. **基線先於修改，且與修改分開**：特性化現狀的 step（基線 PR）和改變行為的 step（行為 PR）不合併。範圍外發現的缺陷記成清單、排進後續 step，不順手修。
+6. **基線紀錄 `docs/baseline.md` 是 append-only 純文字**：每個 step 在最後追加自己那段，不回頭改舊數字。每段要寫：
+   - 量了什麼、怎麼量（指令、資料序列、對齊方式）；
+   - **對照方法與容差**：非決定性系統（ORB-SLAM3、VIO、模擬）至少跑 5 次，記中位數與最小／最大值；初始容差暫定「中位數 ATE ±10% 或 ±1 cm 取大者」，由 step-2 實測後修正並寫回；
+   - 踩坑：寫「**原本以為**什麼」，再寫正解。
+7. **測試編排腳本入庫**（`scripts/`），不寫拋棄式。後續 step 重跑同一套編排對照基線；坑若屬腳本缺陷，修進腳本本體。
+8. **腳本自我終結**：背景程序有 timeout 與 `trap` 清理；用 `setsid` 起跑，訊號送整個 process group（`kill -- -$PGID`），或 `pkill` 直接找 binary（不打 launcher 的 PID）；退出前 `pgrep` 確認沒有殘留（gz、px4、MicroXRCEAgent、ros2 節點、SLAM）才准 `exit 0`。
+9. **可重建性**：第三方專案不 vendor 進 repo，用 `scripts/setup_third_party.sh` 釘死 commit、套用 `patches/` 下的所有本地修改（哪怕一行），寫明系統相依。腳本冪等且 fail loud：`set -euo pipefail`；「已完成」要用明確條件判斷（patch 用 reverse-check）才跳過；禁止 `A && B || echo 跳過`。標準：新機器照 repo 能完整重建。
+10. **合併前自審**：PR 開出後，同一個 session 跑 `/code-review medium`；每條發現回頭讀 code 判斷，分流成「本 step 內當場修並重驗／不採納寫理由／排到後續 Step N」，結果追加到 PR 描述「自審結果」。需要人在硬體旁才能重驗的修正，先問再合併。
+11. **時間戳與座標系一律寫明**：任何跨模組傳遞的位姿，在程式碼註解與 `docs/` 寫清楚「哪個座標系、相對誰、什麼時刻」。
+12. **文件照實寫**：README 的進度只寫驗證過的；沒實際跑過的結論標明是推論。
+
+## 6. Step 總覽
+
+兩條線可以並行：**線 B（系統整合）** 風險最高，排在前面；**線 A（理論與自製元件）** 不依賴線 B，任意 Linux 機器都能做。step-5 先用 Gazebo 真值當「完美視覺」把飛控那一半鏈路打通，之後 SLAM 接進來出問題時，可以直接二分是 SLAM 還是飛控端。兩線在 step-16 匯流（只需要線 B），線 A 的成果在 step-20 接回最終鏈路。
+
+| Step | 內容 | 線 | 機器 | 預估 | 前置 |
+|---|---|---|---|---|---|
+| 1 | repo 骨架、環境盤點、評估工具基線 | — | 工作站 | 2 天 | — |
+| 2 | ORB-SLAM3 重建腳本與 EuRoC 離線基線 | B | 工作站 | 6 天（3 天 ×2，24.04 未經官方測試） | 1 |
+| 3 | EuRoC ROS 2 bag 與 Jazzy wrapper 基線（量訂閱端） | B | 工作站 | 6 天（4 天 ×1.5，wrapper 的 Jazzy 分支成熟度未知） | 2 |
+| 4 | PX4 v1.17.0 SITL ＋ Gazebo Harmonic，自建雙目＋IMU 機體，GPS 飛行基線 | B | 工作站（需 GPU） | 6 天（4 天 ×1.5，自建感測器模型未知） | 1 |
+| 5 | 完美視覺：`gz_x500_vision` 真值走 EKF2 外部視覺，關 GPS 定點 | B | 工作站 | 4 天（時間戳語意待讀碼） | 4 |
+| 6 | SO(3)/SE(3) 手刻與測試 | A | 任意 Linux | 4 天 | 1 |
+| 7 | 高斯牛頓／LM 手刻，Ceres 解 BAL | A | 任意 Linux | 5 天 | 6 |
+| 8 | GTSAM 位姿圖與邊緣化 | A | 任意 Linux | 4 天 | 7 |
+| 9 | 相機模型、標定、兩視圖幾何 | A | 任意 Linux | 5 天 | 6 |
+| 10 | IMU 積分與預積分 | A | 任意 Linux | 4 天 | 6、8 |
+| 11 | 雙目 VO | A | 任意 Linux | 5 天 | 9 |
+| 12 | 單目 VO 與尺度漂移特性化 | A | 任意 Linux | 3 天 | 11 |
+| 13 | 滑動視窗局部 BA | A | 任意 Linux | 5 天 | 8、11 |
+| 14 | 詞袋迴環與重定位 | A | 任意 Linux | 5 天 | 13 |
+| 15 | VIO 對照基線：OpenVINS 與 VINS-Fusion | A | 工作站 | 5 天 | 1、10 |
+| 16 | Gazebo 影像餵 ORB-SLAM3，對 Gazebo 真值評估（不進飛控） | 匯流 | 工作站 | 4 天 | 3、4 |
+| 17 | SLAM 位姿轉 NED/FRD 送進 EKF2，GPS 與外部視覺並存 | B | 工作站 | 6 天（4 天 ×1.5，兩來源並存的行為未特性化） | 5、16 |
+| 18 | 關 GPS，只靠 SLAM 定點 60 秒（最終鏈路） | B | 工作站 | 3 天 | 17 |
+| 19 | 故障注入特性化：時間戳偏移、外參誤差、影像中斷 | B | 工作站 | 4 天 | 18 |
+| 20 | （選修）把線 A 的自製 VO/VIO 或 OpenVINS 接進同一鏈路，對照 step-18 基線 | 匯流 | 工作站 | 5 天 | 14 或 15、18 |
+
+## 7. 各 Step 詳述
+
+### step-1：repo 骨架、環境盤點、評估工具基線
+
+**目標**：repo 能從零重建環境；之後每個 step 用同一支評估工具，且這支工具本身的行為已經特性化。
+
+**內容**
+- [ ] `README.md`（進度照實寫）、`ROADMAP.md`、`LICENSE`（依 D3）、`.gitignore`（`datasets/`、`third_party/`、`build/`、`install/`、`log/`）
+- [ ] `CLAUDE.md`：build／test 指令、必要環境變數、測試怎麼跑、PR 流程、repo 慣例（含 D4 的教學頁慣例）
+- [ ] `scripts/check_env.sh`：實際查 OS、kernel、GPU／VRAM、driver、CUDA、RAM、ROS 2、Gazebo、編譯器、CMake、Python 版本，輸出可貼進基線
+- [ ] `scripts/setup_third_party.sh`：釘 commit、冪等、fail loud（規則 9）；本 step 先放 evo、Ceres、GTSAM、Sophus
+- [ ] `scripts/fetch_euroc.sh`：下載 `MH_01_easy`、`V1_01_easy`、`V1_02_medium`，校驗檔案
+- [ ] `tools/eval_traj.py`：包 evo，輸入估測與真值，輸出 ATE RMSE、RPE、軌跡圖，對齊方式必須明確指定
+- [ ] `docs/baseline.md` 建立，追加第一段
+
+**驗收標準**
+- 在乾淨的 24.04 容器或新 clone 上執行 `setup_third_party.sh` 兩次：第二次全部正確跳過，且刻意弄壞一個 patch 時腳本非零退出。
+- `eval_traj.py` 特性化：EuRoC `MH_01` 真值每軸加 σ=5 cm 高斯雜訊，固定 10 個亂數種子，ATE（SE(3) 對齊）中位數落在 5√3 ≈ 8.7 cm 附近，記錄 10 次的範圍當容差。
+- 同一條真值整體旋轉 30°、縮放 2 倍：`-a` 對齊 ATE 明顯大，`-as`（Sim(3)）對齊 ATE < 1 mm。
+- `check_env.sh` 輸出已寫進 `docs/baseline.md`，§2.1 改為引用該段。
+
+### step-2：ORB-SLAM3 重建腳本與 EuRoC 離線基線
+
+**目標**：在 24.04 原生把 ORB-SLAM3 編起來，**不改演算法行為**，量出 EuRoC 基線。
+
+**內容**
+- [ ] `setup_third_party.sh` 加入 ORB-SLAM3 與 Pangolin，釘 commit
+- [ ] 讓它在 24.04 編得過的修改（C++ 標準、OpenCV、Pangolin 相關）全部放 `patches/`，每個 patch 一句原因（G1）
+- [ ] `scripts/run_orbslam3_euroc.sh`：可關 viewer（G3）、有 timeout、自我終結（規則 8）、跑 N 次
+- [ ] 跑 `MH_01_easy`、`V1_02_medium` 的單目、雙目、單目＋IMU、雙目＋IMU
+
+**驗收標準**
+- 每個組合至少 5 次，`docs/baseline.md` 記錄 ATE 中位數／最小／最大、對齊方式、失敗次數（G2）。
+- 雙目＋IMU 在 `V1_02_medium` 的 ATE 與 [ORB-SLAM3 論文](https://arxiv.org/abs/2007.11898) 表格同一數量級；差一個數量級以上要在基線段落寫出原因或標為未解。
+- 腳本結束後 `pgrep` 無殘留。
+- 依實測修正規則 6 的初始容差並寫回本 ROADMAP。
+
+### step-3：EuRoC ROS 2 bag 與 Jazzy wrapper 基線
+
+**目標**：ROS 2 Jazzy 上重播 EuRoC，SLAM 節點輸出的 odometry 在**獨立訂閱端**被收到且精度與 step-2 一致。
+
+**內容**
+- [ ] `scripts/convert_euroc_bag.sh`：用 `rosbags-convert` 轉 ROS 2 bag，記錄轉換後 topic、型別、時間戳是否保留（G4）
+- [ ] 建置 Mechazo11 wrapper 的 `jazzy` 分支（決策 3），修改放 `patches/`
+- [ ] 讀 wrapper 與 ORB-SLAM3 原始碼，寫明輸出位姿是 T_cw 還是 T_wc、相對相機還是機體（G6）
+- [ ] `tools/odom_recorder`：獨立訂閱節點，記錄收到的每筆 odometry 與到達時間，QoS 設定寫明（G5）
+- [ ] `scripts/run_ros2_euroc.sh`：bag play ＋ SLAM ＋ recorder，自我終結
+
+**驗收標準**
+- 訂閱端收到的筆數 ≥ 影像幀數的 95%，頻率與時間戳單調性有統計。
+- 訂閱端記錄的軌跡 ATE 與 step-2 同組合的中位數差異在規則 6 容差內。
+- 刻意把 recorder 改成不相容 QoS，確認收到 0 筆，把這個現象記成坑（證明驗收真的量到下游）。
+- 觸發條件（決策 3）沒達成就照後備走，並在基線段落記錄。
+
+### step-4：PX4 v1.17.0 SITL ＋ Gazebo Harmonic，自建雙目＋IMU 機體，GPS 飛行基線
+
+**目標**：有一台帶雙目相機與 IMU 的模擬四軸，用 GPS 正常飛，並把 Gazebo 真值、相機、IMU、PX4 狀態同步錄下來，當後續 step 的對照組。
+
+**內容**
+- [ ] `setup_third_party.sh` 加入 PX4-Autopilot，釘在 v1.17.0（commit `d6f12ad1c4f70ad3230afd7d86e971421e02fef4`），含子模組；px4_msgs 釘 `release/1.17`；Micro-XRCE-DDS-Agent 釘 commit
+- [ ] 先跑原生 `gz_x500` 確認環境（`make px4_sitl gz_x500`）
+- [ ] 在 `sim/models/` 自建機體：以 `x500` 為基底加左右兩顆相機（基線長度、解析度、頻率寫進模型與文件），**不加** OdometryPublisher（G13、G14）；建立對應 airframe 並以 `PX4_SIM_MODEL` 啟動
+- [ ] IMU 雜訊參數明確設定並記錄（G10）
+- [ ] [ros_gz](https://github.com/gazebosim/ros_gz) 把雙目影像、IMU、Gazebo 真值位姿帶進 ROS 2；uXRCE-DDS agent 帶出 `/fmu/out/vehicle_local_position`、`/fmu/out/vehicle_odometry`
+- [ ] `scripts/run_sitl_gps_square.sh`：起 Gazebo、PX4、agent、bridge，經 offboard 或任務自動起飛、飛 20 m 方形、降落、收集資料、自我終結
+- [ ] 錄成 ROS 2 bag，供 step-16 離線重播
+
+**驗收標準**
+- 腳本連續跑 3 次都自動完成並退出，`pgrep` 無殘留。
+- PX4 在 GPS 模式下 `vehicle_local_position` 對 Gazebo 真值的水平誤差統計（中位數、最大）記錄成基線。
+- 雙目影像、IMU 的實際頻率、時間戳與 Gazebo 模擬時間的關係記錄下來。
+
+### step-5：完美視覺：`gz_x500_vision` 真值走 EKF2 外部視覺，關 GPS 定點
+
+**目標**：在 SLAM 還沒接進來之前，先用 Gazebo 真值（`gz_x500_vision` 經 GZBridge 發到 `vehicle_visual_odometry`）把「外部視覺 → EKF2 → 關 GPS 定點」這一半鏈路打通並量出基線。之後 SLAM 版本的表現差，可以直接和這個上限比。
+
+**內容**
+- [ ] 讀 v1.17.0 的 `GZBridge.cpp` odometry 回呼與 EKF2 外部視覺融合程式碼，寫明真值訊息的 `pose_frame`、`velocity_frame`、時間戳怎麼填（G8、G13）
+- [ ] `scripts/px4_params_ev.sh`：設定 `EKF2_EV_CTRL`、`EKF2_HGT_REF`、`EKF2_GPS_CTRL`、`EKF2_EV_DELAY`、`EKF2_EV_NOISE_MD`，每個值附原因（G9）；參數檔入庫
+- [ ] 兩種關 GPS 方式各做一次並寫明差異：開機就 `EKF2_GPS_CTRL=0`；飛行中用 `failure gps off`（v1.17.0 有這個指令，啟用條件從原始碼確認後寫進腳本）（G12）
+- [ ] `scripts/run_sitl_perfect_ev_hold.sh`：起飛、進 Position 模式、定點 60 秒、降落、自我終結
+
+**驗收標準**
+- 從 PX4 端讀出 `estimator_status_flags.cs_ev_pos`（與所設定的 `cs_ev_vel`／`cs_ev_hgt`／`cs_ev_yaw`）為真，GPS 融合旗標為假；不從 ROS 端推論。
+- 定點 60 秒、連續 5 次，水平漂移相對 Gazebo 真值的中位數與最大值記入基線（這是 SLAM 版本的上限）。
+- 刻意把 `EKF2_EV_CTRL` 設回 0，確認旗標變假、Position 模式無法維持，把現象記成坑（證明驗收真的量到下游）。
+
+### step-6：SO(3)/SE(3) 手刻與測試
+
+**目標**：不用函式庫寫出 `exp`、`log`、`hat`、`vee`、伴隨矩陣、左右 Jacobian。
+
+**內容**
+- [ ] 先以 [Sophus](https://github.com/strasdat/Sophus) 為對方規格寫測試，再實作
+- [ ] 參考：[A micro Lie theory for state estimation in robotics](https://arxiv.org/abs/1812.01537)、《視覺 SLAM 十四講》第 3～4 講（[slambook2](https://github.com/gaoxiang12/slambook2)／[slambook-en](https://github.com/gaoxiang12/slambook-en)）
+
+**驗收標準**
+- 10,000 組隨機旋轉向量（含接近 0 與接近 π）`log(exp(φ))` 誤差 < 1e-9，且與 Sophus 一致。
+- 右 Jacobian 對數值微分相對誤差 < 1e-6。
+
+### step-7：高斯牛頓／LM 手刻，Ceres 解 BAL
+
+**目標**：會把估測問題寫成非線性最小平方，理解 GN 與 LM 的差別與 Schur 補。
+
+**內容**
+- [ ] 手刻 GN、LM 擬合 y = exp(ax² + bx + c)
+- [ ] 用 [Ceres](https://ceres-solver.readthedocs.io/latest/nnls_tutorial.html) 解 [BAL](https://grail.cs.washington.edu/projects/bal) 小資料集
+
+**驗收標準**
+- 手刻 GN 每個參數收斂誤差 < 0.05，並輸出 cost 曲線。
+- BAL 最佳化後平均重投影誤差下降一個數量級以上；`DENSE_SCHUR` 與 `SPARSE_SCHUR` 耗時對照記入基線。
+
+### step-8：GTSAM 位姿圖與邊緣化
+
+**目標**：用因子圖表達 SLAM，理解迴環邊與邊緣協方差。
+
+**內容**
+- [ ] 參考 [Factor Graphs for Robot Perception](https://www.cs.cmu.edu/~kaess/pub/Dellaert17fnt.html)、[iSAM2](https://www.cs.cmu.edu/~kaess/pub/Kaess12ijrr.html)、[GTSAM 教學](https://doc-gtsam.readthedocs.io/en/latest/Tutorials.html)
+- [ ] 2D 位姿圖：一圈里程計 ＋ 一條迴環邊
+
+**驗收標準**
+- 加迴環前後終點誤差與 `Marginals` 協方差的變化記入基線。
+- 手算一個 3 變數的 Schur 補，與程式結果一致到 1e-9。
+
+### step-9：相機模型、標定、兩視圖幾何
+
+**目標**：會標定、做對極幾何、三角化與 PnP，知道退化情況。
+
+**內容**
+- [ ] 用 EuRoC 標定序列或自己的相機標定；參考 [Kalibr](https://github.com/ethz-asl/kalibr)、[Multiple View Geometry](https://www.cambridge.org/core_title/gb/237911)
+- [ ] EuRoC 兩影格：匹配 → RANSAC 本質矩陣 → R, t → 三角化 → PnP
+
+**驗收標準**
+- 標定平均重投影誤差 < 0.5 px。
+- 兩視圖 R 對真值誤差 < 1°，t 方向誤差 < 5°。
+- 純旋轉與共平面兩種退化各做一組，記錄哪個模型失敗。
+
+### step-10：IMU 積分與預積分
+
+**目標**：理解 IMU 誤差模型、純積分的發散、預積分與零偏一階修正。
+
+**內容**
+- [ ] 參考 [On-Manifold Preintegration](https://arxiv.org/abs/1512.02363)、[Kalibr IMU 雜訊模型](https://github.com/ethz-asl/kalibr/wiki/camera-imu-calibration)
+- [ ] EuRoC IMU 從真值起點純積分；實作預積分，以 GTSAM `PreintegratedImuMeasurements` 為對方規格寫測試
+
+**驗收標準**
+- 純積分位置誤差隨時間曲線記入基線。
+- 預積分 ΔR、Δv、Δp 與 GTSAM 差異 < 1e-6。
+- 零偏改 0.01 rad/s 時，一階修正與重新積分的差距記入基線。
+
+### step-11：雙目 VO
+
+**目標**：一個能跑完 EuRoC 的雙目前端。
+
+**內容**
+- [ ] ORB 匹配與 KLT 光流比較；參考 [Visual Odometry 教學](https://rpg.ifi.uzh.ch/visual_odometry_tutorial.html)、[ORB-SLAM](https://arxiv.org/abs/1502.00956)
+- [ ] `scripts/run_vo_euroc.sh` 跑 N 次
+
+**驗收標準**
+- `MH_01_easy` 全程不丟追蹤；ATE（SE(3) 對齊）中位數記入基線，作為 step-13 的對照組。
+
+### step-12：單目 VO 與尺度漂移特性化
+
+**目標**：親眼看到單目尺度漂移（G11），理解最終鏈路為什麼用雙目＋IMU。
+
+**驗收標準**
+- Sim(3) 對齊 ATE 與「每 10 m 估測距離／真值距離」曲線記入基線。
+- 參考 [Direct Sparse Odometry](https://arxiv.org/abs/1607.02565) 寫一段特徵法與直接法的取捨。
+
+### step-13：滑動視窗局部 BA
+
+**目標**：在 step-11 的 VO 上加局部 BA（行為 PR，對照 step-11 基線）。
+
+**驗收標準**
+- ATE 改善量可歸因到 BA（同序列、同前端參數），其餘指標（追蹤率、每幀耗時）的變化記錄並解釋。
+
+### step-14：詞袋迴環與重定位
+
+**目標**：用 [DBoW2](https://github.com/dorian3d/DBoW2) 做迴環偵測、位姿圖修正與跨序列重定位。
+
+**內容**
+- [ ] 參考 [ORB-SLAM2](https://arxiv.org/abs/1610.06475)
+
+**驗收標準**
+- 迴環 precision 100%，recall 記入基線。
+- 迴環修正前後 ATE 對照。
+- 用 `MH_01` 建的地圖在 `MH_02` 重定位成功，時間記入基線。
+
+### step-15：VIO 對照基線：OpenVINS 與 VINS-Fusion
+
+**目標**：量出兩個成熟 VIO 在 EuRoC 的基線，也是決策 2 的後備實測。
+
+**內容**
+- [ ] 加進 `setup_third_party.sh`；參考 [MSCKF](https://intra.ece.ucr.edu/~mourikis/papers/MourikisRoumeliotis-ICRA07.pdf)、[VINS-Mono](https://arxiv.org/abs/1708.03852)
+- [ ] `V1_01_easy`、`V2_03_difficult` 各跑 5 次
+
+**驗收標準**
+- ATE（寫明 4-DoF 或 SE(3) 對齊）與每幀耗時表格入基線。
+- 時間偏移 +20 ms、外參旋轉 +2° 各一組，記錄誰能撐住。
+
+### step-16：Gazebo 影像餵 ORB-SLAM3（匯流，不進飛控）
+
+**目標**：同一套 SLAM 在模擬場景下的精度基線，下游是 Gazebo 真值。
+
+**內容**
+- [ ] 重播 step-4 的 bag（離線）與即時兩種
+- [ ] 依自建雙目機體寫 ORB-SLAM3 設定檔（內參、基線、IMU 雜訊、相機與 IMU 外參）
+- [ ] 用 step-3 的 recorder 在訂閱端記錄
+- [ ] 檢查 ros_gz 與 SLAM 節點的 QoS（G5）
+
+**驗收標準**
+- 方形航線 ATE 對 Gazebo 真值，5 次中位數記入基線，作為 §0 門檻的依據。
+- 即時模式下訂閱端收到率與延遲分布記入基線。
+
+### step-17：SLAM 位姿轉 NED/FRD 送進 EKF2，GPS 與外部視覺並存
+
+**目標**：EKF2 真的在融合 SLAM 的位姿，而且量得到。
+
+**內容**
+- [ ] 轉換節點：相機光學座標 → FLU/ENU → NED/FRD（G7），決定 `pose_frame` 用 NED 還是 FRD 並寫明理由（G15）；時間戳依 step-5 讀碼的結論填 `timestamp_sample`（G8）
+- [ ] 發布到 `/fmu/in/vehicle_visual_odometry`（決策 4），機體改用 step-4 的自建模型（不是 `x500_vision`，避免兩個來源，G13）
+- [ ] 先寫測試：已知位姿通過轉換節點後的 NED 值與四元數，從 px4_msgs 的欄位定義與 v1.17.0 GZBridge 的換算長，不從自己的實作長
+- [ ] 參數沿用 step-5 的 `px4_params_ev.sh`，GPS 先保持開啟
+
+**驗收標準**
+- `estimator_status_flags.cs_ev_pos` 為真，ulog 的外部視覺 innovation 統計記入基線。
+- GPS 與外部視覺並存時，GPS、SLAM、Gazebo 真值三方對照記入基線（G12）。
+
+### step-18：關 GPS，只靠 SLAM 定點 60 秒（最終鏈路）
+
+**目標**：§0 的最終鏈路。
+
+**驗收標準**
+- `scripts/run_sitl_slam_ev_hold.sh` 自動完成起飛、關 GPS（用 step-5 驗證過的方式）、Position 模式定點 60 秒、降落，連續 5 次。
+- 水平漂移相對 Gazebo 真值的中位數與最大值記入基線，並與 step-5 的完美視覺上限並列；與 §0 暫定門檻（0.5 m）比較，若基線顯示門檻不合理，在決策記錄寫明並改門檻。
+
+### step-19：故障注入特性化
+
+**目標**：特性化三種最常見的整合失敗（基線 PR，不修）。
+
+**內容**
+- [ ] 時間戳偏移 +100 ms、相機外參旋轉 +2°、影像中斷 3 秒
+
+**驗收標準**
+- 每種故障下 EKF2 的反應（innovation、拒收、旗標變化、重設）與真值漂移記入基線。
+- 發現要修的項目排成後續 step（行為 PR）。
+
+### step-20（選修）：換引擎接進同一鏈路
+
+**目標**：把線 A 的自製 VIO 或 step-15 的 OpenVINS 接進 step-18 的鏈路，對照基線。
+
+**驗收標準**
+- 只改 SLAM 節點，step-18 腳本原樣重跑 5 次；差異可歸因到引擎。
+
+## 8. 里程碑
+
+| 里程碑 | 完成條件 | 意義 |
+|---|---|---|
+| M1 | step-1～5 | 基線都在：ORB-SLAM3 離線、ROS 2 下游、PX4 SITL GPS 飛行、完美視覺定點；最高風險已前置 |
+| M2 | step-6～15 | 線 A 完成：每個核心元件都自己寫過、量過 |
+| M3 | step-18 | 最終鏈路：不靠 GPS、靠 SLAM 定點 |
+| M4 | step-19、20 | 故障特性化與換引擎對照 |
+
+## 9. 延伸參考（不在 step 內）
+
+- 綜述：[Past, Present, and Future of SLAM](https://arxiv.org/abs/1606.05830)
+- 書：Barfoot, [*State Estimation for Robotics*（第二版）](https://www.cambridge.org/core/books/state-estimation-for-robotics/00E53274A2F1E6CC1A55CA5C3D1C9718)；Thrun, Burgard, Fox, [*Probabilistic Robotics*](https://robots.stanford.edu/probabilistic-robotics/)
+- 課程：Cyrill Stachniss（Bonn），[Online Training – Mobile Robotics](https://www.ipb.uni-bonn.de/online-training-robotics/)
+- 評估：[A Tutorial on Quantitative Trajectory Evaluation for Visual(-Inertial) Odometry](https://www.zora.uzh.ch/entities/publication/6828e100-1d1b-4059-a25c-dd869831b8b4)
+- 其他 VIO：[Kimera-VIO](https://github.com/MIT-SPARK/Kimera-VIO)、[OKVIS](https://github.com/ethz-asl/okvis)、[DSO](https://github.com/JakobEngel/dso)、[SVO Pro](https://github.com/uzh-rpg/rpg_svo_pro_open)、[isaac_ros_visual_slam](https://github.com/NVIDIA-ISAAC-ROS/isaac_ros_visual_slam)
+- LiDAR：[LIO-SAM](https://github.com/TixiaoShan/LIO-SAM)、[FAST_LIO](https://github.com/hku-mars/FAST_LIO)、[KISS-ICP](https://github.com/PRBonn/kiss-icp)、[FAST-LIVO2](https://github.com/hku-mars/FAST-LIVO2)
+- 深度學習：[DROID-SLAM](https://arxiv.org/abs/2108.10869)、[MASt3R-SLAM](https://github.com/rmurai0610/MASt3R-SLAM)、[SuperPoint](https://arxiv.org/abs/1712.07629)、[LightGlue](https://github.com/cvg/LightGlue)
+- 其他資料集：[TUM VI](https://cvg.cit.tum.de/data/datasets/vi-dataset)、[KITTI Odometry](https://cvlibs.net/datasets/kitti/eval_odometry.php)
+- 另一份學習路線可對照：[changh95/visual-slam-roadmap](https://github.com/changh95/visual-slam-roadmap)
