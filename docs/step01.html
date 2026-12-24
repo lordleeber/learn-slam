@@ -154,6 +154,8 @@ summary{cursor:pointer;font-weight:600}
 <div><b>這一步不做</b>不編 ORB-SLAM3、不跑任何 SLAM（step-2）、不碰 ROS 2 與 PX4（step-3、4）。</div>
 </div>
 
+<div class="box"><b>這一章停在哪個版本</b>step-1 的合併 commit <code>7c150e2</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout 7c150e2</code>。</div>
+
 <div class="box warn"><b>這一章的數字是在哪台機器量的</b>全部在一台雲端 Ubuntu 24.04 容器上實跑：4 個邏輯核心、15.7 GiB RAM、<b>沒有 GPU</b>（poyi 決定 step-1 的基線就記這台）。你的機器核心數不同，建置時間會不同；GPU 那幾列會有值。</div>
 
 <h2 id="s1">1. 為什麼需要這一步</h2>
@@ -244,7 +246,7 @@ summary{cursor:pointer;font-weight:600}
 
 <h3>check_env.sh 怎麼讓卡住的探測不拖住整支腳本</h3>
 <p><code>nvidia-smi</code> 在 driver 壞掉時會卡住好幾分鐘。每一個探測都經過同一個函式：</p>
-<figure class="code" data-src="scripts/check_env.sh" data-rev="WORKTREE"><figcaption><code>scripts/check_env.sh:22–39</code>（工作目錄）— 每個探測都有逾時，逾時就寫「逾時」而不是讓腳本卡死</figcaption><pre data-start="22" data-hl="31,32"><code># run_probe CMD... : prints the command's stdout; on timeout prints a marker.
+<figure class="code" data-src="scripts/check_env.sh" data-rev="7c150e2e6b7505f1d34c8868bf6d4e58374f5f7e"><figcaption><code>scripts/check_env.sh:22–39</code>（7c150e2）— 每個探測都有逾時，逾時就寫「逾時」而不是讓腳本卡死</figcaption><pre data-start="22" data-hl="31,32"><code># run_probe CMD... : prints the command's stdout; on timeout prints a marker.
 # `timeout` puts the command in its own process group and signals the whole
 # group, so a probe that forks (nvidia-smi talking to the driver) cannot
 # leave a child behind holding our pipe open.
@@ -363,7 +365,7 @@ done: evo ceres gtsam sophus
 </figure>
 
 <h3 id="s4-1">① 鎖定檔：每個元件釘在哪個 commit</h3>
-<figure class="code" data-src="scripts/third_party.lock" data-rev="WORKTREE"><figcaption><code>scripts/third_party.lock:20–23</code>（工作目錄）— 四個元件，一行一個；commit 都是完整的 40 碼</figcaption><pre data-start="20" data-hl="22"><code>evo     kind=pip   requirements=requirements-lock.txt apt=python3-venv
+<figure class="code" data-src="scripts/third_party.lock" data-rev="7c150e2e6b7505f1d34c8868bf6d4e58374f5f7e"><figcaption><code>scripts/third_party.lock:20–23</code>（7c150e2）— 四個元件，一行一個；commit 都是完整的 40 碼</figcaption><pre data-start="20" data-hl="22"><code>evo     kind=pip   requirements=requirements-lock.txt apt=python3-venv
 ceres   kind=cmake url=https://github.com/ceres-solver/ceres-solver commit=85331393dc0dff09f6fb9903ab0c4bfa3e134b01 apt=libeigen3-dev,libgoogle-glog-dev,libgflags-dev,libsuitesparse-dev,liblapack-dev,libblas-dev cmake=-DBUILD_TESTING=OFF,-DBUILD_EXAMPLES=OFF,-DBUILD_BENCHMARKS=OFF,-DUSE_CUDA=OFF
 gtsam   kind=cmake url=https://github.com/borglab/gtsam commit=71a25ca36c084cbad1f872e812d6d97fbadfdb05 apt=libeigen3-dev cmake=-DGTSAM_BUILD_TESTS=OFF,-DGTSAM_BUILD_EXAMPLES_ALWAYS=OFF,-DGTSAM_BUILD_UNSTABLE=OFF,-DGTSAM_BUILD_WITH_MARCH_NATIVE=OFF,-DGTSAM_USE_SYSTEM_EIGEN=ON,-DGTSAM_WITH_TBB=OFF,-DGTSAM_ENABLE_BOOST_SERIALIZATION=OFF,-DGTSAM_USE_BOOST_FEATURES=OFF
 sophus  kind=cmake url=https://github.com/strasdat/Sophus commit=d0b7315a0d90fc6143defa54596a3a95d9fa10ec apt=libeigen3-dev cmake=-DBUILD_SOPHUS_TESTS=OFF
@@ -371,7 +373,7 @@ sophus  kind=cmake url=https://github.com/strasdat/Sophus commit=d0b7315a0d90fc6
 <p>commit 用完整的 40 碼，不用 tag：tag 可以被移動，commit 不會。版本是 2026-12-24 用 <code>git ls-remote</code> 查的（Ceres 2.2.0 仍是最新版；GTSAM 4.3.0 是 2026-09 發布）。編譯選項寫死成在每台機器結果都一樣：例如 Ceres 預設會在有 CUDA 的機器自動啟用 CUDA，這裡明確關掉，否則工作站和這台容器建出來的 Ceres 不一樣。</p>
 
 <h3 id="s4-2">② 抓原始碼：只抓那一個 commit</h3>
-<figure class="code" data-src="scripts/setup_third_party.sh" data-rev="WORKTREE"><figcaption><code>scripts/setup_third_party.sh:113–130</code>（工作目錄）— 先抓到 .partial，完整了才改名；已存在就驗它是不是鎖定的 commit</figcaption><pre data-start="113" data-hl="121,126"><code>fetch_source() {  # name url commit src
+<figure class="code" data-src="scripts/setup_third_party.sh" data-rev="7c150e2e6b7505f1d34c8868bf6d4e58374f5f7e"><figcaption><code>scripts/setup_third_party.sh:113–130</code>（7c150e2）— 先抓到 .partial，完整了才改名；已存在就驗它是不是鎖定的 commit</figcaption><pre data-start="113" data-hl="121,126"><code>fetch_source() {  # name url commit src
     local name=$1 url=$2 commit=$3 src=$4
     if [[ ! -d $src/.git ]]; then
         echo "  fetching $url @ ${commit:0:12}"
@@ -393,7 +395,7 @@ sophus  kind=cmake url=https://github.com/strasdat/Sophus commit=d0b7315a0d90fc6
 <p>先抓到 <code>.partial</code> 目錄、成功才改名，所以網路斷在一半時，下一次不會把半套原始碼當成已完成。原始碼已經在、但不在鎖定的 commit 時，腳本<strong class="bad">不會自己切換</strong>：那個目錄裡可能有你手改的東西。它停下來，告訴你先把改動存成 patch。</p>
 
 <h3 id="s4-3">③ patch：怎麼知道一個 patch 已經套過了</h3>
-<figure class="code" data-src="scripts/setup_third_party.sh" data-rev="WORKTREE"><figcaption><code>scripts/setup_third_party.sh:132–154</code>（工作目錄）— 先試反向套用：反向套得上，代表它已經在原始碼裡</figcaption><pre data-start="132" data-hl="142,148"><code>apply_patches() {  # name src  -&gt; sets USED_PATCHES to the patch files handled
+<figure class="code" data-src="scripts/setup_third_party.sh" data-rev="7c150e2e6b7505f1d34c8868bf6d4e58374f5f7e"><figcaption><code>scripts/setup_third_party.sh:132–154</code>（7c150e2）— 先試反向套用：反向套得上，代表它已經在原始碼裡</figcaption><pre data-start="132" data-hl="142,148"><code>apply_patches() {  # name src  -&gt; sets USED_PATCHES to the patch files handled
     # Runs in the main shell (not in $(...) or &lt;(...)) so that die() really
     # stops the script: an exit inside a process substitution would only end
     # that subshell and the build would go on without the patch.
@@ -432,7 +434,7 @@ exit=1  <span class="n">2</span></pre></div>
 <p>這個函式刻意不放在 <code>$(...)</code> 或 <code>&lt;(...)</code> 裡呼叫：那兩種寫法會開子 shell，裡面的 <code>exit 1</code> 只結束子 shell，主程式照樣往下編。這一版第一次寫的時候就踩到了（見 §8）。</p>
 
 <h3 id="s4-4">④ stamp：憑什麼跳過、什麼時候重建</h3>
-<figure class="code" data-src="scripts/setup_third_party.sh" data-rev="WORKTREE"><figcaption><code>scripts/setup_third_party.sh:198–229</code>（工作目錄）— stamp 記下這次建置的全部輸入；相符而且安裝完整才跳過</figcaption><pre data-start="198" data-hl="209,216,225"><code>do_cmake() {
+<figure class="code" data-src="scripts/setup_third_party.sh" data-rev="7c150e2e6b7505f1d34c8868bf6d4e58374f5f7e"><figcaption><code>scripts/setup_third_party.sh:198–229</code>（7c150e2）— stamp 記下這次建置的全部輸入；相符而且安裝完整才跳過</figcaption><pre data-start="198" data-hl="209,216,225"><code>do_cmake() {
     local name=$1 url=${F[$1.url]} commit=${F[$1.commit]}
     local src=$TP/src/$name build=$TP/build/$name stamp=$TP/stamps/$name
     local -a args=()
@@ -520,7 +522,7 @@ done: MH_01_easy V1_01_easy V1_02_medium in /home/claude/learn-slam/datasets/eur
 </figure>
 
 <h3>fetch_euroc.sh 檢查了哪些東西</h3>
-<figure class="code" data-src="scripts/fetch_euroc.sh" data-rev="WORKTREE"><figcaption><code>scripts/fetch_euroc.sh:70–82</code>（工作目錄）— 四個子目錄都要有資料列；每台相機的影像數要等於 data.csv 的列數</figcaption><pre data-start="70" data-hl="80"><code>validate_mav0() {  # mav0-dir seq ; dies with the first problem found
+<figure class="code" data-src="scripts/fetch_euroc.sh" data-rev="7c150e2e6b7505f1d34c8868bf6d4e58374f5f7e"><figcaption><code>scripts/fetch_euroc.sh:70–82</code>（7c150e2）— 四個子目錄都要有資料列；每台相機的影像數要等於 data.csv 的列數</figcaption><pre data-start="70" data-hl="80"><code>validate_mav0() {  # mav0-dir seq ; dies with the first problem found
     local m=$1 seq=$2 s n_rows n_png
     for s in cam0 cam1 imu0 state_groundtruth_estimate0; do
         [[ -s $m/$s/data.csv ]] || die "$seq: $s/data.csv missing or empty in $m"
@@ -606,7 +608,7 @@ GT=/tmp/evo-src/test/data/V102_groundtruth.csv
 
 <div class="box"><b>什麼是對齊，為什麼一定要指定</b>
 SLAM 自己決定起點與方向：它的座標系和真值的座標系差一個旋轉與平移（單目還差一個尺度）。直接相減，誤差全是座標系的差，不是 SLAM 的錯。所以先找一個轉換把估測疊到真值上，再算誤差；選哪一種轉換，決定了哪些錯「被原諒」。
-<figure class="code" data-src="tools/eval_traj.py" data-rev="WORKTREE"><figcaption><code>tools/eval_traj.py:43–43</code>（工作目錄）— 三種對齊對應 evo 的三種旗標；沒有預設值</figcaption><pre data-start="43" data-hl="43"><code>ALIGN = {"none": None, "se3": False, "sim3": True}  # value = correct_scale
+<figure class="code" data-src="tools/eval_traj.py" data-rev="7c150e2e6b7505f1d34c8868bf6d4e58374f5f7e"><figcaption><code>tools/eval_traj.py:43–43</code>（7c150e2）— 三種對齊對應 evo 的三種旗標；沒有預設值</figcaption><pre data-start="43" data-hl="43"><code>ALIGN = {"none": None, "se3": False, "sim3": True}  # value = correct_scale
 </code></pre></figure>
 <div class="tw"><table>
 <tr><th><code>--align</code></th><th>找的轉換</th><th>evo 命令列對應</th><th>原諒了什麼</th></tr>
@@ -633,7 +635,7 @@ SLAM 自己決定起點與方向：它的座標系和真值的座標系差一個
 </figure>
 所以<strong class="key">一個沒寫對齊方式的 ATE 沒辦法拿來比</strong>。<code>--align</code> 在 argparse 裡設成必填、沒有預設值，不寫就以結束碼 2 拒絕執行。這一章之後，雙目與 VIO 用 <code>se3</code>，只有單目用 <code>sim3</code>（step-12）。</div>
 
-<figure class="code" data-src="tools/eval_traj.py" data-rev="WORKTREE"><figcaption><code>tools/eval_traj.py:108–115</code>（工作目錄）— 對齊直接改寫估測軌跡，之後的 ATE 就在對齊後的座標上算</figcaption><pre data-start="108" data-hl="112"><code>    scale = 1.0
+<figure class="code" data-src="tools/eval_traj.py" data-rev="7c150e2e6b7505f1d34c8868bf6d4e58374f5f7e"><figcaption><code>tools/eval_traj.py:108–115</code>（7c150e2）— 對齊直接改寫估測軌跡，之後的 ATE 就在對齊後的座標上算</figcaption><pre data-start="108" data-hl="112"><code>    scale = 1.0
     correct_scale = ALIGN[a.align]
     if correct_scale is not None:
         # align() returns (R, t, s): est is transformed in place onto ref.
@@ -645,7 +647,7 @@ SLAM 自己決定起點與方向：它的座標系和真值的座標系差一個
 <p>evo 的 <code>align()</code> 會<b>直接改寫</b>估測軌跡，並回傳它找到的旋轉、平移與尺度；尺度寫進輸出的 <code>align_scale</code>，Sim(3) 時你才看得到估測差了幾倍。</p>
 
 <h3>RPE 的「每 1 m」要量在誰的路徑上</h3>
-<figure class="code" data-src="tools/eval_traj.py" data-rev="WORKTREE"><figcaption><code>tools/eval_traj.py:116–118</code>（工作目錄）— 每 1 m 的分段切在真值路徑上，不是估測自己的路徑</figcaption><pre data-start="116" data-hl="118"><code>    rpe = metrics.RPE(metrics.PoseRelation.translation_part, delta=a.rpe_delta,
+<figure class="code" data-src="tools/eval_traj.py" data-rev="7c150e2e6b7505f1d34c8868bf6d4e58374f5f7e"><figcaption><code>tools/eval_traj.py:116–118</code>（7c150e2）— 每 1 m 的分段切在真值路徑上，不是估測自己的路徑</figcaption><pre data-start="116" data-hl="118"><code>    rpe = metrics.RPE(metrics.PoseRelation.translation_part, delta=a.rpe_delta,
                       delta_unit=Unit.meters, all_pairs=False,
                       pairs_from_reference=True)  # see step 5 in the docstring
 </code></pre></figure>
