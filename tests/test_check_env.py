@@ -44,7 +44,9 @@ def test_missing_gpu_tools_are_reported_not_invented(tmp_path):
     bindir.mkdir()
     for tool in ["nvidia-smi", "nvcc", "ros2", "gz"]:
         assert not (bindir / tool).exists()
-    env = {"PATH": f"{bindir}:/usr/bin:/bin", "ROS_DISTRO": ""}
+    env = {"PATH": f"{bindir}:/usr/bin:/bin", "ROS_DISTRO": "",
+           "CHECK_ENV_ROS_ROOT": str(tmp_path / "no-ros"),
+           "CHECK_ENV_CUDA_ROOT": str(tmp_path / "no-cuda")}
     if any(os.path.exists(f"/usr/bin/{t}") for t in ["nvidia-smi", "nvcc", "gz", "ros2"]):
         return  # this machine really has them in /usr/bin; nothing to test here
     r = run(["bash", SCRIPT], env=env, timeout=120)
