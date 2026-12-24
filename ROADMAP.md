@@ -23,13 +23,15 @@
 
 **預設讀者**：會 C++、Python、Linux 與 ROS 2，但沒有系統學過 SLAM 的工程師。
 
-## 1. 待決事項（執行 step-1 前要定）
+## 1. 待決與已定事項（執行 step-1 前要定）
 
-| # | 事項 | 預設 | 為什麼要先定 |
-|---|---|---|---|
-| D1 | 授權 | 未定 | step-1 的 LICENSE 要和之後所有 package 宣告一致 |
-| D2 | 教學頁 | 照 step-execution 每個 step 寫 `docs/stepNN.html` | step-execution 規定 repo 沒有教材慣例要先問 |
-| D3 | 環境實測 | 未做 | Phase 0 要實際下指令盤點硬體與工具鏈，由 step-1 的 `scripts/check_env.sh` 完成並寫進基線 |
+| # | 事項 | 狀態 | 內容 | 為什麼要先定 |
+|---|---|---|---|---|
+| D1 | 授權 | **已定（2026-12-24）** | **MIT**，涵蓋 repo 內的程式碼與教學頁 | step-1 的 LICENSE 要和之後所有 package 宣告一致 |
+| D2 | 教學頁 | **已定（2026-12-24）** | 照 step-execution，每個 step 一份 `docs/stepNN.html` | step-execution 規定 repo 沒有教材慣例要先問 |
+| D3 | 環境實測 | 待做 | Phase 0 要實際下指令盤點硬體與工具鏈，由 step-1 的 `scripts/check_env.sh` 完成並寫進基線 | 版本與硬體宣稱要有實測依據 |
+
+**D1 的注意事項**：[ORB-SLAM3](https://github.com/UZ-SLAMLab/ORB_SLAM3) 是 GPLv3。本 repo 只用 `scripts/setup_third_party.sh` 把它抓進 `third_party/`（step-1 會把它列入 `.gitignore`），不放進 repo，所以 repo 內自己寫的程式碼可以用 MIT。之後若**發布**連結了 ORB-SLAM3 的二進位（例如 ROS 2 wrapper 的編譯成品或容器映像），那部分要遵守 GPLv3。`patches/` 裡對 ORB-SLAM3 的修改屬於對 GPLv3 程式碼的修改，建議在每個 patch 檔頭標明適用 GPLv3。
 
 已定：飛控用 **PX4 v1.17.0**（2026-12-24 決定，見 §4 決策 1），SITL 機體以 PX4 的 Gazebo x500 為基底（見 §4 決策 5）。
 
@@ -192,8 +194,8 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 **目標**：repo 能從零重建環境；之後每個 step 用同一支評估工具，且這支工具本身的行為已經特性化。
 
 **內容**
-- [ ] `README.md`（進度照實寫）、`ROADMAP.md`、`LICENSE`（依 D3）、`.gitignore`（`datasets/`、`third_party/`、`build/`、`install/`、`log/`）
-- [ ] `CLAUDE.md`：build／test 指令、必要環境變數、測試怎麼跑、PR 流程、repo 慣例（含 D4 的教學頁慣例）
+- [ ] `README.md`（進度照實寫）、`ROADMAP.md`、`LICENSE`（MIT，依 D1；ORB-SLAM3 的 GPLv3 注意事項寫進 README）、`.gitignore`（`datasets/`、`third_party/`、`build/`、`install/`、`log/`）
+- [ ] `CLAUDE.md`：build／test 指令、必要環境變數、測試怎麼跑、PR 流程、repo 慣例（含 D2 的教學頁慣例：每個 step 一份 `docs/stepNN.html`）
 - [ ] `scripts/check_env.sh`：實際查 OS、kernel、GPU／VRAM、driver、CUDA、RAM、ROS 2、Gazebo、編譯器、CMake、Python 版本，輸出可貼進基線
 - [ ] `scripts/setup_third_party.sh`：釘 commit、冪等、fail loud（規則 9）；本 step 先放 evo、Ceres、GTSAM、Sophus
 - [ ] `scripts/fetch_euroc.sh`：下載 `MH_01_easy`、`V1_01_easy`、`V1_02_medium`，校驗檔案
