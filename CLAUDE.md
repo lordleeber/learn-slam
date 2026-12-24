@@ -28,8 +28,9 @@ scripts/fetch_euroc.sh               # 下載並檢查 MH_01_easy、V1_01_easy�
   目前需要：`python3-venv libeigen3-dev libgoogle-glog-dev libgflags-dev libsuitesparse-dev liblapack-dev libblas-dev`，
   另外 `git cmake build-essential curl unzip`。
 - 裝好之後：CMake 專案用 `-DCMAKE_PREFIX_PATH=$PWD/third_party/install`；Python 工具用 `.venv/bin/python`。
-- `fetch_euroc.sh` 會下載整個房間的 zip（Machine Hall 約 12 GB、Vicon Room 1 約 5.8 GB），放在
-  `datasets/euroc/_archives/`，可續傳。第一次下載後把印出的 sha256 那行加進 `scripts/euroc.sha256`。
+- `fetch_euroc.sh` 會下載整個房間的 zip（Machine Hall 12.7 GB、Vicon Room 1 6.0 GB），放在
+  `datasets/euroc/_archives/`，可續傳；sha256 必須等於 `scripts/euroc.sha256`。新加別的房間（Vicon Room 2）時，
+  第一次下載印出的 sha256 那行加進去，放在同一個 PR。
 
 ## 測試
 

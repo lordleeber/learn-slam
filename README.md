@@ -9,7 +9,7 @@
 
 | Step | 內容 | 狀態 |
 |---|---|---|
-| 1 | repo 骨架、環境盤點、評估工具基線 | PR 中。基線記錄在雲端容器（Ubuntu 24.04、4 核、15.7 GiB RAM、**無 GPU**）實測的數據；EuRoC 真實下載還沒驗過（見下） |
+| 1 | repo 骨架、環境盤點、評估工具基線 | 完成。基線記錄在雲端容器（Ubuntu 24.04、4 核、15.7 GiB RAM、**無 GPU**）實測的數據 |
 | 2–20 | 見 ROADMAP §6 | 未開始 |
 
 step-1 已驗證與未驗證的部分：
@@ -19,8 +19,8 @@ step-1 已驗證與未驗證的部分：
 | `tests/`（pytest，離線） | 雲端容器全過 |
 | `scripts/setup_third_party.sh` 在新 clone 跑兩次、第二次全部跳過、弄壞 patch 時非零退出 | 雲端容器驗過 |
 | `scripts/check_env.sh` | 雲端容器跑過，輸出在 `docs/baseline.md`（GPU／CUDA／driver 記為未偵測到） |
-| `tools/eval_traj.py` 特性化 | 雲端容器用 EuRoC V1_02 真值（evo 原始碼附的那份）驗過；ROADMAP 指定的 MH_01 還沒跑，因為容器連不到 ETH 下載站 |
-| `scripts/fetch_euroc.sh` | 只用假壓縮檔驗過；真實下載還沒跑過 |
+| `tools/eval_traj.py` 特性化 | 雲端容器在 EuRoC MH_01_easy 與 V1_02_medium 真值上驗過 |
+| `scripts/fetch_euroc.sh` | 雲端容器實際下載 MH_01_easy、V1_01_easy、V1_02_medium 並驗過；兩個房間壓縮檔的 sha256 已釘在 `scripts/euroc.sha256` |
 
 ## 快速開始
 
@@ -30,7 +30,7 @@ step-1 已驗證與未驗證的部分：
 scripts/check_env.sh                      # 盤點這台機器
 scripts/setup_third_party.sh              # 建 evo、Ceres、GTSAM、Sophus（缺 apt 套件會告訴你要裝什麼）
 .venv/bin/python -m pytest                # 測試
-scripts/fetch_euroc.sh                    # 下載 EuRoC（約 18 GB 壓縮檔）
+scripts/fetch_euroc.sh                    # 下載 EuRoC（約 19 GB 壓縮檔，解開約 6 GB）
 scripts/baseline_eval_traj.sh             # 評估工具特性化，預設用 MH_01_easy 真值
 ```
 
@@ -57,7 +57,8 @@ scripts/baseline_eval_traj.sh             # 評估工具特性化，預設用 MH
 ## 已知坑
 
 見 `docs/baseline.md` 各 step 的「踩坑」段。step-1 最重要的一條：EuRoC 已搬到 ETH Research Collection，
-一個房間一個大 zip、沒有官方 checksum，舊的 `robotics.ethz.ch` 逐序列下載網址不能用了。
+一個房間一個大 zip、沒有官方 checksum（我們第一次下載的值釘在 `scripts/euroc.sha256`），舊的 `robotics.ethz.ch`
+逐序列下載網址不能用了；壓縮檔是在 Mac 上做的，裡面的 `__MACOSX/` 與 `.DS_Store` 要排除。
 
 ## 授權
 

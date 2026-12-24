@@ -65,9 +65,40 @@ poyi 2026-12-24 決定 step-1 的基線就記這台的實測數據；之後在�
 
 ### 3. 評估工具特性化（scripts/baseline_eval_traj.sh）
 
-真值：EuRoC **V1_02_medium** 的 `state_groundtruth_estimate0/data.csv`，取自 evo 原始碼
-`test/data/V102_groundtruth.csv`（tag v1.38.3）。ROADMAP 指定的 MH_01_easy 沒有量：這台容器連不到
-ETH Research Collection（下載站被網路設定擋下），見下方「待做」。
+兩份真值，都是 EuRoC 的真實資料：
+
+- **MH_01_easy**（ROADMAP 指定）：`scripts/fetch_euroc.sh` 下載解開的 `state_groundtruth_estimate0/data.csv`。
+- **V1_02_medium**：先用 evo 原始碼附的 `test/data/V102_groundtruth.csv`（tag v1.38.3）量，當時還連不到 ETH；
+  之後下載的 `V1_02_medium` 真值與它逐 byte 相同（sha256 都是 `fed415eee4431358…`）。
+
+#### eval_traj.py 特性化（scripts/baseline_eval_traj.sh，2026-12-24 11:24 UTC）
+
+- 真值：`datasets/euroc/MH_01_easy/mav0/state_groundtruth_estimate0/data.csv`（sha256 `aae2d7c5684724c8…`，36382 筆）
+- evo v1.38.3，tools 在 commit `c581d51`
+
+| 情境 | 對齊 | ATE RMSE [m] | 備註 |
+|---|---|---|---|
+| A. 真值對自己 | se3 | 0.000000 | 期望 0 |
+| B. σ=5 cm 每軸，seed 0 | se3 | 0.086613 | |
+| B. σ=5 cm 每軸，seed 1 | se3 | 0.086463 | |
+| B. σ=5 cm 每軸，seed 2 | se3 | 0.086531 | |
+| B. σ=5 cm 每軸，seed 3 | se3 | 0.086434 | |
+| B. σ=5 cm 每軸，seed 4 | se3 | 0.086536 | |
+| B. σ=5 cm 每軸，seed 5 | se3 | 0.086539 | |
+| B. σ=5 cm 每軸，seed 6 | se3 | 0.086505 | |
+| B. σ=5 cm 每軸，seed 7 | se3 | 0.086437 | |
+| B. σ=5 cm 每軸，seed 8 | se3 | 0.086646 | |
+| B. σ=5 cm 每軸，seed 9 | se3 | 0.086880 | |
+| B. seed 0 再跑一次 | se3 | 0.086613 | 檔案逐 byte 相同：yes |
+| C. 旋轉 30°（z 軸）＋縮放 2 倍 | se3 | 4.307574 | 對齊比例 1.000000 |
+| C. 旋轉 30°（z 軸）＋縮放 2 倍 | sim3 | 0.000000 | 對齊比例 0.500000（期望 0.5） |
+
+B 的 10 個種子：中位數 0.086533 m，最小 0.086434 m，最大 0.086880 m；理論值 0.05·√3 = 0.086603 m。
+
+- RPE（MH_01，σ=5 cm，seed 0–9，`--align se3`）：每個 seed 都是 80 段、每段 1 m；RMSE 介於 0.1149～0.1382 m，
+  10 個 seed 合起來的 RMS 0.1249 m。理論值：每段兩端各一份獨立雜訊，√6·0.05 = 0.1225 m。單一 seed 只有 80 段，抽樣差可到 ±10%。
+
+V1_02_medium：
 
 #### eval_traj.py 特性化（scripts/baseline_eval_traj.sh，2026-12-24 10:42 UTC）
 
@@ -100,15 +131,27 @@ B 的 10 個種子：中位數 0.086440 m，最小 0.086218 m，最大 0.086797 
 - σ=5 cm 每軸雜訊、這份真值：ATE 落在 0.08622～0.08680 m（10 個種子的最小～最大）。工具或 evo 升級後重跑，落在這個範圍外就要查。
 - Sim(3) 對 30° 旋轉＋2 倍縮放：ATE < 1 mm、尺度 0.5（±1e-6）。
 
+**對照方法與容差（補 MH_01）**：σ=5 cm、MH_01 真值：ATE 落在 0.086434～0.086880 m。抽樣理論：N 筆的 RMS，單一 seed 的相對標準差約 1/√(6N)，MH_01 約 0.2%、V1_02 約 0.3%；兩份的 10 個 seed 範圍都和這個相符。
+
 ### 4. 資料下載（scripts/fetch_euroc.sh）
 
-**沒有量**：容器連不到 ETH 的下載站。只在假的小壓縮檔上驗過流程（下載、sha256、CRC、兩種目錄結構、
-影像數比對、第二次跳過）。官方沒有公布 checksum，`scripts/euroc.sha256` 目前是空的。
+2026-12-24 poyi 開放容器連 ETH Research Collection 之後，在 repo 根目錄跑 `scripts/fetch_euroc.sh`：
 
-### 待做（不在這台容器上能完成）
+| 項目 | 結果 |
+|---|---|
+| machine_hall.zip | 12,683,729,426 bytes，約 10 分鐘；sha256 `5ed7d07903f8d19b6c8808e2ae8a0872b281f6e34ef5497023b8ac58c3de0f6f` |
+| vicon_room1.zip | 6,042,263,426 bytes；sha256 `fe73c27be6dc8ac00493b78b750d36b144daf49eea7fdf3163e934527c1b5297` |
+| 兩個 sha256 | 已寫進 `scripts/euroc.sha256`；之後的下載都比對這兩個值 |
+| 壓縮檔內的放法 | `<room>/<SEQ>/<SEQ>.zip`（ASL）＋同目錄的 `<SEQ>.bag`（ROS 1），外加 macOS 的 `.DS_Store` |
+| MH_01_easy | 3,682 組雙目影像、36,820 筆 IMU、36,382 筆真值；解開 2.6 GB |
+| V1_01_easy | 2,912 組、29,120 筆 IMU、28,712 筆真值；解開 2.1 GB |
+| V1_02_medium | 1,710 組、17,100 筆 IMU、16,702 筆真值；解開 1.3 GB |
+| 第二次執行 | 三段都 `[skip]`（重新驗過目錄結構） |
 
-- 在連得到 ETH 的機器上跑 `scripts/fetch_euroc.sh`，把印出的 sha256 兩行（machine_hall.zip、vicon_room1.zip）加進 `scripts/euroc.sha256`。
-- 用 MH_01_easy 真值跑 `scripts/baseline_eval_traj.sh`（不給參數），追加一段。
+- 下載 vicon_room1 的中途，伺服器回了幾次 HTTP 500；curl 的 `--retry` 續傳成功，之後 sha256 與 CRC 都通過。
+- 第一次解 V1_01_easy 時腳本停下：內層 zip 裡有 `__MACOSX/mav0`，被當成第二個 mav0。修正後排除 `__MACOSX/`、`._*`、`.DS_Store`（測試先紅），重跑通過。
+
+**對照方法與容差**：資料是固定的檔案，沒有容差：sha256 必須等於 `scripts/euroc.sha256`，三段的筆數必須等於上表。
 
 ### 踩坑（原本以為 → 實際）
 
@@ -121,6 +164,8 @@ B 的 10 個種子：中位數 0.086440 m，最小 0.086218 m，最大 0.086797 
 - **原本以為** `while read -r name rest` 會讀到鎖定檔最後一行 → 和 install_manifest 同一個坑：檔案結尾沒有換行時最後一個元件被靜默略過（自審抓到，加 `|| [[ -n $name ]]`）。
 - **原本以為** `nvidia-smi` 失敗時不會有輸出 → driver 沒載入時它把錯誤訊息印在 stdout、結束碼非 0，舊版把那句話當成 GPU 型號寫進表格（自審抓到）。
 - **原本以為** 換了 `LEARN_SLAM_PYTHON` 會重建 venv → 舊版只在 `.venv` 不存在時才建，結果裝進舊直譯器的 venv、stamp 卻寫新版本（自審抓到；現在版本不符就重建）。
+- **原本以為** EuRoC 房間壓縮檔裡只有資料 → 它是在 Mac 上壓的：每層都有 `.DS_Store`，V1_01_easy 的內層 zip 還有一整份 `__MACOSX/mav0/`（資源分支檔）。腳本的「只能有一個 mav0」檢查擋下了它；正解是解壓縮時排除這些檔。
+- **原本以為** 終端機上出現 curl 的 `HTTP error. Will retry` 就是下載失敗 → 那只是 `--retry` 在重試，下一次就續傳成功了；這時另開一個下載同一個檔案，兩個 curl 會寫同一個 `.part`（我這次犯了，刪掉 `.part` 重抓）。等前一個程序真的結束再重跑。
 - **原本以為** EuRoC 還在 `robotics.ethz.ch`、一段序列一個 zip → 已搬到 ETH Research Collection（DOI 10.3929/ethz-b-000690084），一個房間一個 zip（Machine Hall 約 12.1 GB），沒有公布 checksum。
 - **原本以為** 截斷的 zip 測試就能守住 CRC 檢查 → 截斷的 zip 連目錄都讀不到，不跑 CRC 也會失敗；真正要 CRC 才抓得到的是「目錄完好、別段序列的位元組壞了」。測試改成那種情況。
 - **原本以為** 在 bash 單引號裡的 Python 可以寫 `\"` → 單引號裡沒有跳脫，Python 收到反斜線而語法錯誤；而且錯誤藏在 `< <(...)` 裡，腳本沒有立刻停。改用 `$(...)` 接結果。

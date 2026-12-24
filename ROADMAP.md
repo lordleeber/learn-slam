@@ -210,10 +210,10 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 
 **驗收狀態（2026-12-24，雲端容器）**
 - [x] 新 clone 上 `setup_third_party.sh` 兩次：第一次 670 s 建好 evo、Ceres、GTSAM、Sophus；第二次全部 `[skip]`；壞 patch exit 1。（「乾淨的 24.04 容器」：容器本身是乾淨的 24.04，apt 相依事先裝好。）
-- [ ] `eval_traj.py` 特性化**在 MH_01 上**：還沒做，容器連不到 ETH 下載站。改在 EuRoC **V1_02** 真值（evo 原始碼附的那份）上做：10 個種子 ATE 0.08622～0.08680 m、中位數 0.08644 m（理論 0.08660）；決定性。
-- [x] 旋轉 30° ＋縮放 2 倍：SE(3) ATE 1.78 m，Sim(3) ATE < 1 mm、尺度 0.5（V1_02 真值）。
+- [x] `eval_traj.py` 特性化在 MH_01 上：10 個種子 ATE 0.086434～0.086880 m、中位數 0.086533 m（理論 0.086603）；決定性。另在 V1_02 上：0.08622～0.08680 m。
+- [x] 旋轉 30° ＋縮放 2 倍：MH_01 上 SE(3) ATE 4.31 m，Sim(3) ATE < 1 mm、尺度 0.5。
 - [x] `check_env.sh` 輸出已寫進 `docs/baseline.md`，§2.1 改為引用該段。
-- [ ] `fetch_euroc.sh` 真實下載：沒有跑過（同上）；第一次下載後把 sha256 寫進 `scripts/euroc.sha256`。
+- [x] `fetch_euroc.sh` 實際下載三段序列並驗過；machine_hall.zip 與 vicon_room1.zip 的 sha256 釘在 `scripts/euroc.sha256`。
 
 **實作中定的事（2026-12-24）**
 - evo 用 pip 裝在 repo 的 `.venv`，整套依賴釘在 `scripts/requirements-lock.txt`（Python 3.12 的 `pip freeze`），不用系統的 `python3-*` 套件。

@@ -478,25 +478,27 @@ exit=1  <span class="n">2</span></pre></div>
 
 <h2 id="s5">5. fetch_euroc.sh 怎麼下載並檢查 EuRoC</h2>
 <h3>先跑一次</h3>
-<div class="cmd"><div class="lab">在 repo 根目錄（預設抓 MH_01_easy、V1_01_easy、V1_02_medium；要約 18 GB 的壓縮檔空間）</div><pre>scripts/fetch_euroc.sh MH_01_easy
-scripts/fetch_euroc.sh MH_01_easy</pre></div>
-<div class="box sim"><b>下面是模擬</b>這台雲端容器連不到 ETH 的下載站，真的 12 GB 壓縮檔沒有下載過。下面的輸出是同一支腳本跑在一個<b>假的小壓縮檔</b>上（結構照舊版 EuRoC，內容是假的，所以只有 20 張影像），用來讓你看它印出什麼；sha256 那一行在真的檔案上會不一樣。</div>
-<div class="out"><div class="lab">模擬：假壓縮檔，用 EUROC_URL_MACHINE_HALL 指到本機檔案</div><pre>  downloading machine_hall (file:///tmp/fakeeu/mh.zip)
-  sha256 1694f78b828cdd0d8e427a8b13497f2aff65ed887177989ca1af28db39b19dbb  machine_hall.zip  <span class="n">1</span>
-  note: machine_hall.zip is not pinned yet; to pin it, add this line to /tmp/fresh/scripts/euroc.sha256:
-    1694f78b828cdd0d8e427a8b13497f2aff65ed887177989ca1af28db39b19dbb  machine_hall.zip
-[ok] MH_01_easy: 20 stereo frames, 200 IMU rows, 200 ground-truth rows  <span class="n">2</span>
-done: MH_01_easy in /tmp/fakeeu/euroc
-[skip] MH_01_easy: already extracted and valid (/tmp/fakeeu/euroc/MH_01_easy)  <span class="n">3</span>
-done: MH_01_easy in /tmp/fakeeu/euroc</pre></div>
+<div class="cmd"><div class="lab">在 repo 根目錄（不給參數就抓 MH_01_easy、V1_01_easy、V1_02_medium；壓縮檔要約 19 GB 空間，解開的三段再約 6 GB）</div><pre>scripts/fetch_euroc.sh MH_01_easy
+scripts/fetch_euroc.sh</pre></div>
+<div class="out"><div class="lab">第一次（MH_01_easy，雲端容器 2026-12-24）：Machine Hall 的 12.7 GB 壓縮檔下載約 10 分鐘，進度條省略</div><pre>  downloading machine_hall (https://www.research-collection.ethz.ch/bitstreams/7b2419c1-62b5-4714-b7f8-485e5fe3e5fe/download)
+(... 下載進度條省略 ...)
+  sha256 5ed7d07903f8d19b6c8808e2ae8a0872b281f6e34ef5497023b8ac58c3de0f6f  machine_hall.zip  <span class="n">1</span>
+  note: machine_hall.zip is not pinned yet; to pin it, add this line to /home/claude/learn-slam/scripts/euroc.sha256:
+    5ed7d07903f8d19b6c8808e2ae8a0872b281f6e34ef5497023b8ac58c3de0f6f  machine_hall.zip
+[ok] MH_01_easy: 3682 stereo frames, 36820 IMU rows, 36382 ground-truth rows  <span class="n">2</span></pre></div>
+<div class="out"><div class="lab">之後再跑（不給參數，三段序列都已經在）</div><pre>[skip] MH_01_easy: already extracted and valid (/home/claude/learn-slam/datasets/euroc/MH_01_easy)  <span class="n">3</span>
+[skip] V1_01_easy: already extracted and valid (/home/claude/learn-slam/datasets/euroc/V1_01_easy)
+[skip] V1_02_medium: already extracted and valid (/home/claude/learn-slam/datasets/euroc/V1_02_medium)
+done: MH_01_easy V1_01_easy V1_02_medium in /home/claude/learn-slam/datasets/euroc</pre></div>
 <ol>
-<li>sha256 一定會印出來。鎖定檔 <code>scripts/euroc.sha256</code> 還沒有這個檔案的值時，它告訴你把哪一行加進去；有值時就比對，不符就在解壓縮之前停下。</li>
-<li><code>[ok]</code> 那一行是驗過的數字：雙目影像數、IMU 筆數、真值筆數。</li>
-<li>第二次直接 <code>[skip]</code>，但跳過之前還是重新驗一次目錄結構，不只看標記檔。</li>
+<li>sha256 一定會印出來。這是第一次下載，<code>scripts/euroc.sha256</code> 還沒有值，它告訴你把哪一行加進去；這兩行（Machine Hall、Vicon Room 1）已經寫進 repo，之後再下載就會比對，不符就在解壓縮之前停下。</li>
+<li><code>[ok]</code> 那一行是驗過的數字：3,682 組雙目影像、36,820 筆 IMU、36,382 筆真值。</li>
+<li>再跑一次直接 <code>[skip]</code>，但跳過之前還是重新驗一次目錄結構，不只看標記檔。</li>
 </ol>
+<div class="box warn"><b>第一次下載 Vicon Room 1 時，腳本照設計停下了</b>V1_01_easy 的內層 zip 是在 Mac 上做的，裡面除了 <code>mav0/</code> 還有一份 <code>__MACOSX/mav0/</code>（Mac 的資源分支檔，不是資料）。腳本找到兩個 <code>mav0</code>，就停下來說「預期只有一個」，沒有猜要用哪個。修法是解壓縮時排除 <code>__MACOSX/</code>、<code>._*</code> 與 <code>.DS_Store</code>。</div>
 
 <h3>EuRoC 現在放在哪、長什麼樣子</h3>
-<p>EuRoC 原本放在 <code>robotics.ethz.ch</code>，一段序列一個 zip。現在全部搬到 ETH Research Collection（DOI <code>10.3929/ethz-b-000690084</code>），<strong class="key">一個房間一個大 zip</strong>：Machine Hall 約 12.1 GB、Vicon Room 1 約 5.8 GB，而且<b>沒有公布 checksum</b>。大 zip 裡面怎麼放還沒實際打開過，所以腳本兩種放法都接受：</p>
+<p>EuRoC 原本放在 <code>robotics.ethz.ch</code>，一段序列一個 zip。現在全部搬到 ETH Research Collection（DOI <code>10.3929/ethz-b-000690084</code>），<strong class="key">一個房間一個大 zip</strong>：Machine Hall 12.7 GB、Vicon Room 1 6.0 GB（實際下載的大小），而且<b>沒有公布 checksum</b>。打開來看是放法 A：每段序列一個內層 zip（ASL 格式），旁邊還有同一段的 ROS 1 bag（step-3 會用到），以及 Mac 留下的 <code>.DS_Store</code>。腳本兩種放法都接受：</p>
 <figure class="fig">
 <svg viewBox="0 0 900 230" role="img" aria-label="房間壓縮檔裡兩種可能的放法：每段序列一個內層 zip，或直接是目錄；解出來都是 datasets/euroc/序列名/mav0">
 <rect x="20" y="14" width="400" height="150" rx="10" class="s-box s-ext" stroke-width="2"/>
@@ -504,7 +506,7 @@ done: MH_01_easy in /tmp/fakeeu/euroc</pre></div>
 <text class="s-mono" x="36" y="64">machine_hall.zip</text>
 <text class="s-mono" x="52" y="84">machine_hall/MH_01_easy/MH_01_easy.zip</text>
 <text class="s-mono" x="68" y="104">mav0/cam0 cam1 imu0 ...</text>
-<text class="s-sm" x="36" y="136">舊站的 ASL 格式就是這種，先猜它</text>
+<text class="s-sm" x="36" y="136">實際的 Machine Hall、Vicon Room 1 都是這種</text>
 <rect x="480" y="14" width="400" height="150" rx="10" class="s-box s-ext" stroke-width="2"/>
 <text class="s-lbl" x="496" y="38" font-weight="700">放法 B：直接是目錄</text>
 <text class="s-mono" x="496" y="64">machine_hall.zip</text>
@@ -542,7 +544,7 @@ done: MH_01_easy in /tmp/fakeeu/euroc</pre></div>
 
 <h2 id="s6">6. eval_traj.py 怎麼算 ATE 與 RPE</h2>
 <h3>先跑一次：在真的 EuRoC 真值上</h3>
-<p>不用下載 18 GB 也能跑：evo 的原始碼裡附了一份 EuRoC V1_02 的真值，16,702 筆。先給它加 5 cm 的雜訊，再評估：</p>
+<p>不用先下載 19 GB 也能跑：evo 的原始碼裡附了一份 EuRoC V1_02 的真值，16,702 筆，和 §5 下載的 <code>V1_02_medium/mav0/state_groundtruth_estimate0/data.csv</code> 逐 byte 相同（sha256 都是 <code>fed415eee4431358…</code>）。先給它加 5 cm 的雜訊，再評估：</p>
 <div class="cmd"><div class="lab">在 repo 根目錄（.venv 由 §4 建好）</div><pre>git clone --depth 1 --branch v1.38.3 https://github.com/MichaelGrupp/evo /tmp/evo-src
 GT=/tmp/evo-src/test/data/V102_groundtruth.csv
 .venv/bin/python tools/perturb_traj.py --ref $GT --ref-format euroc \
@@ -686,7 +688,7 @@ SLAM 自己決定起點與方向：它的座標系和真值的座標系差一個
 B 的 10 個種子：中位數 0.086440 m，最小 0.086218 m，最大 0.086797 m；理論值 0.05·√3 = 0.086603 m。</pre></div>
 <ol>
 <li>真值對自己是 0：配對與對齊本身不引入誤差。</li>
-<li>10 個種子全部落在 8.62～8.68 cm，中位數比理論值 8.660 cm 小一點：SE(3) 對齊有 6 個自由度可以「吃掉」一點點雜訊，而 16,702 筆裡這點影響很小。</li>
+<li>10 個種子全部落在 8.62～8.68 cm，中位數 8.644 cm，理論值 8.660 cm。差的這一點主要是抽樣：16,702 筆的 RMS，單一種子本來就會上下差約 0.3%（約 0.03 cm）；SE(3) 對齊的 6 個自由度對上 5 萬個雜訊分量，吃掉的不到萬分之一。</li>
 <li>同一個種子重跑一次，結果逐位元相同、檔案逐 byte 相同：這支工具是<strong class="ok">決定性的</strong>。之後 SLAM 結果的抖動都來自 SLAM 本身（多執行緒），不是評估工具。</li>
 <li>SE(3) 對不回 2 倍尺度：ATE 1.78 m。</li>
 <li>Sim(3) 找回尺度 0.5，ATE 小於 1 mm：<strong class="ok">合格</strong>。</li>
@@ -729,7 +731,38 @@ B 的 10 個種子：中位數 0.086440 m，最小 0.086218 m，最大 0.086797 
 <tr><td>A 不是 0</td><td>不正常：真值檔被改過，或配對時有時間戳被丟掉，先看 <code>n_matched</code></td></tr>
 </table></div></div>
 
-<div class="box"><b>還沒做的</b>ROADMAP 指定在 <code>MH_01_easy</code> 真值上做這套特性化。這台容器連不到 ETH 的下載站，所以這裡用的是 evo 附的 V1_02 真值（同樣是 EuRoC 的真實資料）。拿到 MH_01 之後，跑 <code>scripts/fetch_euroc.sh</code> 再跑 <code>scripts/baseline_eval_traj.sh</code>（不給參數），把輸出追加到 <code>docs/baseline.md</code>。</div>
+<h3>再跑一次：在 ROADMAP 指定的 MH_01_easy 上</h3>
+<p>V1_02 那份方便重現；ROADMAP 的驗收指定的是 <code>MH_01_easy</code>。§5 下載好之後，不給參數就是用它：</p>
+<div class="cmd"><div class="lab">在 repo 根目錄（需要 §5 下載好的 MH_01_easy）</div><pre>scripts/baseline_eval_traj.sh</pre></div>
+<div class="out"><div class="lab">雲端容器上實跑，原樣貼上（Markdown 原文）</div><pre>#### eval_traj.py 特性化（scripts/baseline_eval_traj.sh，2026-12-24 11:24 UTC）
+
+- 真值：`datasets/euroc/MH_01_easy/mav0/state_groundtruth_estimate0/data.csv`（sha256 `aae2d7c5684724c8…`，36382 筆）
+- evo v1.38.3，tools 在 commit `c581d51`
+
+| 情境 | 對齊 | ATE RMSE [m] | 備註 |
+|---|---|---|---|
+| A. 真值對自己 | se3 | 0.000000 | 期望 0 |  <span class="n">1</span>
+| B. σ=5 cm 每軸，seed 0 | se3 | 0.086613 | |
+| B. σ=5 cm 每軸，seed 1 | se3 | 0.086463 | |
+| B. σ=5 cm 每軸，seed 2 | se3 | 0.086531 | |
+| B. σ=5 cm 每軸，seed 3 | se3 | 0.086434 | |
+| B. σ=5 cm 每軸，seed 4 | se3 | 0.086536 | |
+| B. σ=5 cm 每軸，seed 5 | se3 | 0.086539 | |
+| B. σ=5 cm 每軸，seed 6 | se3 | 0.086505 | |
+| B. σ=5 cm 每軸，seed 7 | se3 | 0.086437 | |
+| B. σ=5 cm 每軸，seed 8 | se3 | 0.086646 | |
+| B. σ=5 cm 每軸，seed 9 | se3 | 0.086880 | |  <span class="n">2</span>
+| B. seed 0 再跑一次 | se3 | 0.086613 | 檔案逐 byte 相同：yes |
+| C. 旋轉 30°（z 軸）＋縮放 2 倍 | se3 | 4.307574 | 對齊比例 1.000000 |  <span class="n">3</span>
+| C. 旋轉 30°（z 軸）＋縮放 2 倍 | sim3 | 0.000000 | 對齊比例 0.500000（期望 0.5） |  <span class="n">4</span>
+
+B 的 10 個種子：中位數 0.086533 m，最小 0.086434 m，最大 0.086880 m；理論值 0.05·√3 = 0.086603 m。</pre></div>
+<ol>
+<li>真值 36,382 筆，對自己仍是 0。</li>
+<li>10 個種子落在 8.643～8.688 cm，中位數 8.653 cm，理論值 8.660 cm。筆數是 V1_02 的兩倍多，單一種子的抽樣差約 0.2%（約 0.02 cm），範圍也跟著變窄。</li>
+<li>SE(3) 對不回 2 倍尺度：ATE 4.31 m，比 V1_02 大，因為 MH_01 的軌跡範圍大得多。</li>
+<li>Sim(3) 找回 0.5，ATE 小於 1 mm：<strong class="ok">ROADMAP 的三條驗收都過</strong>。</li>
+</ol>
 
 <h2 id="s8">8. 常見錯誤</h2>
 <p>前四條是寫這一步時真的踩到、被測試抓出來的；第六條是核對這一章的數字時發現的；第七條是在新 clone 上建好第三方、第一次跑測試時發現的。</p>
@@ -747,15 +780,15 @@ B 的 10 個種子：中位數 0.086440 m，最小 0.086218 m，最大 0.086797 
 <h2 id="s9">9. 小結與下一步</h2>
 <ul>
 <li>新 clone 上 <code>setup_third_party.sh</code> 跑兩次：第一次建好四個元件，第二次全部跳過；壞掉的 patch 讓它停下。</li>
-<li><code>eval_traj.py</code> 在真實 EuRoC 真值上：雜訊 5 cm 得到 8.62～8.68 cm、結果決定性、Sim(3) 找回尺度。這組數字寫進了 <code>docs/baseline.md</code>。</li>
-<li><b>目前限制</b>：EuRoC 的真實下載與 MH_01 的特性化還沒跑過；GPU 相關的盤點在這台容器上都是「未偵測到」。</li>
+<li><code>eval_traj.py</code> 在真實 EuRoC 真值上（V1_02 與 MH_01）：雜訊 5 cm 得到的 ATE 都在理論值 8.66 cm 附近、結果決定性、Sim(3) 找回尺度。這組數字寫進了 <code>docs/baseline.md</code>。</li>
+<li><b>目前限制</b>：這一章的數字都在沒有 GPU 的雲端容器上量；GPU 相關的盤點都是「未偵測到」，要 GPU 的 step（step-4 起）在工作站跑之前要再盤點一次。</li>
 </ul>
 <p>下一章 step-2 把 ORB-SLAM3 加進 <code>third_party.lock</code>，在 Ubuntu 24.04 上把它編起來（它的 CMakeLists 寫死了 C++11 與 OpenCV 4.4），然後用這一章的 <code>eval_traj.py</code> 量出 EuRoC 的第一組 SLAM 基線。</p>
 
 <h3>自我測驗</h3>
 <details><summary>1. 為什麼 setup_third_party.sh 發現原始碼不在鎖定的 commit 時，不自動切過去？</summary><p>那個目錄裡可能有手改、還沒存成 patch 的東西，自動切換會把它弄丟。腳本停下來，要你先把改動存進 <code>patches/</code>，再刪掉目錄重抓。</p></details>
 <details><summary>2. 一個 patch 怎麼被判斷成「已經套用」？</summary><p><code>git apply --reverse --check</code> 成功：反向套得上，代表它的改動已經在檔案裡。</p></details>
-<details><summary>3. 每軸 σ = 5 cm 的雜訊，ATE RMSE 大約多少？為什麼？</summary><p>約 5√3 ≈ 8.66 cm。三軸獨立，距離平方的期望值是 3σ²，開根號就是 √3·σ。SE(3) 對齊會吃掉一點，所以實測略小。</p></details>
+<details><summary>3. 每軸 σ = 5 cm 的雜訊，ATE RMSE 大約多少？為什麼？</summary><p>約 5√3 ≈ 8.66 cm。三軸獨立，距離平方的期望值是 3σ²，開根號就是 √3·σ。SE(3) 對齊只有 6 個自由度，對上幾萬筆資料幾乎吃不掉雜訊；實測和理論的差主要來自抽樣。</p></details>
 <details><summary>4. 單目 SLAM 的 ATE 用 SE(3) 對齊會怎樣？</summary><p>單目算不出真實尺度，估測軌跡和真值差一個倍數；SE(3) 不改尺度，ATE 會被這個倍數撐大，像圖 1.4 左邊一樣。單目要用 Sim(3)。</p></details>
 
 <nav class="book bottom"><a href="index.html">↑ 目錄</a><span class="off">← 沒有上一章</span><span class="off">Step 2（還沒寫）→</span></nav>
