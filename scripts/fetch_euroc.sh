@@ -88,7 +88,7 @@ prepare_archive() {  # room -> path of a verified archive
     [[ -n ${READY[$room]:-} ]] && return 0
     if [[ ! -f $arch ]]; then
         echo "  downloading $room (${URL[$room]})" >&2
-        curl -fL --retry 3 -C - -o "$arch.part" "${URL[$room]}" \
+        curl -fL -# --retry 3 -C - -o "$arch.part" "${URL[$room]}" \
             || die "$room: download failed (partial file kept at $arch.part; rerun resumes)"
         mv "$arch.part" "$arch"
     fi
