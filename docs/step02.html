@@ -159,7 +159,7 @@ summary{cursor:pointer;font-weight:600}
 <div><b>這一步不做</b>不改 ORB-SLAM3 的演算法與參數；不碰 ROS 2（step-3）、不碰 Gazebo 與 PX4（step-4）。</div>
 </div>
 
-<div class="box"><b>這一章停在哪個版本</b>PR 進行中：章裡的節錄讀的是 <code>step-2</code> 分支的工作目錄。合併之後，會用一個只改 docs 的 commit 把它釘在合併 commit。</div>
+<div class="box"><b>這一章停在哪個版本</b>step-2 的合併 commit <code>e643b78</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout e643b78</code>。</div>
 
 <div class="box warn"><b>這一章的數字是在哪台機器量的</b>全部在一台雲端 Ubuntu 24.04 容器上實跑：4 個邏輯核心、15.7 GiB RAM、<b>沒有 GPU</b>（poyi 決定基線先記這台）。ORB-SLAM3 不用 GPU，但它照影像時間戳<b>即時</b>播放，核心數不同時結果可能不同；你的數字和章裡不一樣時，先看 §6 的「抖動範圍」。</div>
 
@@ -295,7 +295,7 @@ done: pangolin orbslam3
 </figure>
 
 <h3 id="s3-1">① 成品清單：憑什麼說「建好了」</h3>
-<figure class="code" data-src="scripts/setup_third_party.sh" data-rev="WORKTREE"><figcaption><code>scripts/setup_third_party.sh:259–280</code>（工作目錄）— 上游沒有安裝清單，就自己列一份成品清單</figcaption><pre data-start="259" data-hl="271,279"><code># ---- kind=orbslam3 ---------------------------------------------------------
+<figure class="code" data-src="scripts/setup_third_party.sh" data-rev="e643b784cc33e529f856946e794bf6a91be359c7"><figcaption><code>scripts/setup_third_party.sh:259–280</code>（e643b78）— 上游沒有安裝清單，就自己列一份成品清單</figcaption><pre data-start="259" data-hl="271,279"><code># ---- kind=orbslam3 ---------------------------------------------------------
 # ORB-SLAM3 v1.0 has no install step. This replays its build.sh: build
 # Thirdparty/DBoW2 and Thirdparty/g2o (each writes its .so to &lt;dir&gt;/lib),
 # unpack Vocabulary/ORBvoc.txt.tar.gz, then build the main project, which
@@ -322,7 +322,7 @@ ORB_OUTPUTS=(
 <p>詞彙檔先解到建置目錄 <code>third_party/build/orbslam3/ORBvoc.txt.partial</code>，再搬進原始碼目錄：<code>tar</code> 被中斷時留下的是建置目錄裡的 <code>.partial</code>，不是一個看起來存在、內容卻只有一半的 <code>ORBvoc.txt</code>。第一版是解在 <code>Vocabulary/</code> 裡，自審指出那個 <code>.partial</code> 有副檔名、上游 <code>.gitignore</code> 不忽略它，中斷一次之後每次跑都會被手改檢查擋下；先補了一條「假的 tar 解到一半就失敗」的測試再改。</p>
 
 <h3 id="s3-2">② deps=：Pangolin 重建，ORB-SLAM3 為什麼要跟著重建</h3>
-<figure class="code" data-src="scripts/setup_third_party.sh" data-rev="WORKTREE"><figcaption><code>scripts/setup_third_party.sh:214–223</code>（工作目錄）— 依賴的 stamp 雜湊寫進自己的 stamp</figcaption><pre data-start="214" data-hl="219,221"><code>deps_stamp() {  # name -&gt; one line per dependency: its name and stamp hash
+<figure class="code" data-src="scripts/setup_third_party.sh" data-rev="e643b784cc33e529f856946e794bf6a91be359c7"><figcaption><code>scripts/setup_third_party.sh:214–223</code>（e643b78）— 依賴的 stamp 雜湊寫進自己的 stamp</figcaption><pre data-start="214" data-hl="219,221"><code>deps_stamp() {  # name -&gt; one line per dependency: its name and stamp hash
     local name=$1 d ds
     IFS=, read -r -a ds &lt;&lt;&lt; "${F[$name.deps]:-}"
     for d in "${ds[@]}"; do
@@ -368,7 +368,7 @@ $ ldd /root/work/learn-slam/third_party/src/orbslam3/Examples/Stereo/stereo_euro
 </svg>
 <figcaption>圖 2.3 — 範例程式找得到直接依賴的 libpango_display，但 libpango_display 要找它自己的依賴時，用的是它自己的 RUNPATH，而 Pangolin 安裝時把它清空了。</figcaption>
 </figure>
-<figure class="code" data-src="scripts/third_party.lock" data-rev="WORKTREE"><figcaption><code>scripts/third_party.lock:18–23</code>（工作目錄）— 鎖定檔裡記下這個參數的原因</figcaption><pre data-start="18" data-hl="20"><code>#   Pangolin 0.9.6 (tag v0.9.6, 2026-08-18, the latest release); its headers
+<figure class="code" data-src="scripts/third_party.lock" data-rev="e643b784cc33e529f856946e794bf6a91be359c7"><figcaption><code>scripts/third_party.lock:18–23</code>（e643b78）— 鎖定檔裡記下這個參數的原因</figcaption><pre data-start="18" data-hl="20"><code>#   Pangolin 0.9.6 (tag v0.9.6, 2026-08-18, the latest release); its headers
 #   need C++17. Python console, tools, examples and tests OFF: ORB-SLAM3
 #   only needs the display/OpenGL parts. CMAKE_INSTALL_RPATH=$ORIGIN: the
 #   installed libpango_*.so find each other in their own directory. Without
@@ -407,7 +407,7 @@ rm -rf third_party/src/orbslam3 &amp;&amp; scripts/setup_third_party.sh orbslam3
 <p>原始碼目錄要先刪掉：裡面已經套過那個 patch，拿掉 patch 檔之後，腳本的手改檢查會把那個改動當成「沒有 patch 的手改」而停下（step-1 §4 的③）。</p>
 
 <h3>0001：C++11 → C++17</h3>
-<figure class="code" data-src="patches/orbslam3/0001-build-with-cxx17-for-pangolin.patch" data-rev="WORKTREE"><figcaption><code>patches/orbslam3/0001-build-with-cxx17-for-pangolin.patch:36–40</code>（工作目錄）— 替換掉上游的 C++11 檢查</figcaption><pre data-start="36" data-hl="36,38,39,40"><code>+# learn-slam: Pangolin 0.9 headers need C++17. COMPILEDWITHC11 is kept: the
+<figure class="code" data-src="patches/orbslam3/0001-build-with-cxx17-for-pangolin.patch" data-rev="e643b784cc33e529f856946e794bf6a91be359c7"><figcaption><code>patches/orbslam3/0001-build-with-cxx17-for-pangolin.patch:36–40</code>（e643b78）— 替換掉上游的 C++11 檢查</figcaption><pre data-start="36" data-hl="36,38,39,40"><code>+# learn-slam: Pangolin 0.9 headers need C++17. COMPILEDWITHC11 is kept: the
 +# sources use it only to pick std::chrono::steady_clock (any C++ &gt;= 11).
 +set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++17")
 +add_definitions(-DCOMPILEDWITHC11)
@@ -416,7 +416,7 @@ rm -rf third_party/src/orbslam3 &amp;&amp; scripts/setup_third_party.sh orbslam3
 <p>上游用 <code>CHECK_CXX_COMPILER_FLAG</code> 測 <code>-std=c++11</code>，然後定義 <code>COMPILEDWITHC11</code>。這個巨集在原始碼裡只用來選時鐘：有它就用 C++11 的 <code>std::chrono::steady_clock</code>，沒有就用很舊的 <code>monotonic_clock</code>（現在的編譯器沒有）。改成 C++17 之後這個巨集還是要定義，否則程式改走那條不存在的路。</p>
 
 <h3>0002：對 bool 做 ++</h3>
-<figure class="code" data-src="patches/orbslam3/0002-bool-increment-is-ill-formed-in-cxx17.patch" data-rev="WORKTREE"><figcaption><code>patches/orbslam3/0002-bool-increment-is-ill-formed-in-cxx17.patch:18–25</code>（工作目錄）— 三處之一</figcaption><pre data-start="18" data-hl="23"><code>@@ -982,7 +982,7 @@ void LoopClosing::CorrectLoop()
+<figure class="code" data-src="patches/orbslam3/0002-bool-increment-is-ill-formed-in-cxx17.patch" data-rev="e643b784cc33e529f856946e794bf6a91be359c7"><figcaption><code>patches/orbslam3/0002-bool-increment-is-ill-formed-in-cxx17.patch:18–25</code>（e643b78）— 三處之一</figcaption><pre data-start="18" data-hl="23"><code>@@ -982,7 +982,7 @@ void LoopClosing::CorrectLoop()
          unique_lock&lt;mutex&gt; lock(mMutexGBA);
          mbStopGBA = true;
  
@@ -429,7 +429,7 @@ rm -rf third_party/src/orbslam3 &amp;&amp; scripts/setup_third_party.sh orbslam3
 <div class="box warn"><b>為什麼不順手改成 int</b>讀 <code>LoopClosing.cc</code> 的用法：全域 BA 開始時記下 <code>int idx = mnFullBAIdx</code>，結束時 <code>if(idx != mnFullBAIdx) return;</code>，意思是「跑的期間有人開了新的一輪 BA，這輪的結果就丟掉」。變數是 bool 時，它第一次被設成 true 之後就不會再變，這個判斷只有第一次有效。上游原意多半是 int 計數器（這是讀碼的推論，沒跑實驗證明）。改成 int 會改變 ORB-SLAM3 的行為，而這一步的規則是不改行為，所以照原樣保留，記在 <code>docs/baseline.md</code> 的踩坑段。</div>
 
 <h3>0003：關掉畫面的開關</h3>
-<figure class="code" data-src="patches/orbslam3/0003-euroc-examples-viewer-switch.patch" data-rev="WORKTREE"><figcaption><code>patches/orbslam3/0003-euroc-examples-viewer-switch.patch:87–108</code>（工作目錄）— 四支範例之一（stereo_euroc）</figcaption><pre data-start="87" data-hl="87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108"><code>diff --git a/Examples/Stereo/stereo_euroc.cc b/Examples/Stereo/stereo_euroc.cc
+<figure class="code" data-src="patches/orbslam3/0003-euroc-examples-viewer-switch.patch" data-rev="e643b784cc33e529f856946e794bf6a91be359c7"><figcaption><code>patches/orbslam3/0003-euroc-examples-viewer-switch.patch:87–108</code>（e643b78）— 四支範例之一（stereo_euroc）</figcaption><pre data-start="87" data-hl="87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108"><code>diff --git a/Examples/Stereo/stereo_euroc.cc b/Examples/Stereo/stereo_euroc.cc
 index 1250f2e..b6eaea2 100644
 --- a/Examples/Stereo/stereo_euroc.cc
 +++ b/Examples/Stereo/stereo_euroc.cc
@@ -535,7 +535,7 @@ done: /tmp/orb_try/summary.md</pre></div>
 </figure>
 
 <h3 id="s5-1">① ② 範例程式為什麼要放進自己的程序群組</h3>
-<figure class="code" data-src="scripts/run_orbslam3_euroc.sh" data-rev="WORKTREE"><figcaption><code>scripts/run_orbslam3_euroc.sh:183–193</code>（工作目錄）— 執行一次與事後收屍</figcaption><pre data-start="183" data-hl="185,192"><code>    # setsid: own process group, so everything the example starts can be
+<figure class="code" data-src="scripts/run_orbslam3_euroc.sh" data-rev="e643b784cc33e529f856946e794bf6a91be359c7"><figcaption><code>scripts/run_orbslam3_euroc.sh:183–193</code>（e643b78）— 執行一次與事後收屍</figcaption><pre data-start="183" data-hl="185,192"><code>    # setsid: own process group, so everything the example starts can be
     # killed with one signal; timeout signals that whole group by itself.
     ( cd "$d" &amp;&amp; exec env LEARN_SLAM_ORBSLAM3_VIEWER=0 setsid timeout -k 10 "$TIMEOUT" \
         "$ORB/Examples/${DIR[$mode]}/${EXE[$mode]}" "$ORB/Vocabulary/ORBvoc.txt" \
@@ -571,7 +571,7 @@ done: /tmp/orb_try/summary.md</pre></div>
 <p>失敗的那幾次不進中位數，但次數一定記（ROADMAP G2）。只報「成功的那幾次的中位數」而不報失敗次數，會讓一個十次掛三次的設定看起來跟穩定的一樣好。</p>
 
 <h3 id="s5-3">④ 評估：每種模式比它自己存的那個座標</h3>
-<figure class="code" data-src="scripts/run_orbslam3_euroc.sh" data-rev="WORKTREE"><figcaption><code>scripts/run_orbslam3_euroc.sh:80–86</code>（工作目錄）— 每種模式：範例在哪、比哪個真值、用哪種對齊</figcaption><pre data-start="80" data-hl="85,86"><code># mode -&gt; Examples/&lt;dir&gt;, binary, reference (cam0|body), alignment
+<figure class="code" data-src="scripts/run_orbslam3_euroc.sh" data-rev="e643b784cc33e529f856946e794bf6a91be359c7"><figcaption><code>scripts/run_orbslam3_euroc.sh:80–86</code>（e643b78）— 每種模式：範例在哪、比哪個真值、用哪種對齊</figcaption><pre data-start="80" data-hl="85,86"><code># mode -&gt; Examples/&lt;dir&gt;, binary, reference (cam0|body), alignment
 declare -A DIR=([mono]=Monocular [stereo]=Stereo
                 [mono_inertial]=Monocular-Inertial [stereo_inertial]=Stereo-Inertial)
 declare -A EXE=([mono]=mono_euroc [stereo]=stereo_euroc
@@ -596,7 +596,7 @@ declare -A ALIGN=([mono]=sim3 [stereo]=se3 [mono_inertial]=se3 [stereo_inertial]
 </svg>
 <figcaption>圖 2.5 — 相機和 IMU 的路形狀差不多，但差的那一段會跟著轉向。SE(3) 對齊只能把整條路平移、旋轉一次，消不掉跟著轉的差。</figcaption>
 </figure>
-<figure class="code" data-src="tools/euroc_cam_gt.py" data-rev="WORKTREE"><figcaption><code>tools/euroc_cam_gt.py:108–114</code>（工作目錄）— 位置＝機體位置＋轉到世界座標的外參平移</figcaption><pre data-start="108" data-hl="113"><code>    T_Sgt_C = np.linalg.inv(T_B_Sgt) @ T_B_C
+<figure class="code" data-src="tools/euroc_cam_gt.py" data-rev="e643b784cc33e529f856946e794bf6a91be359c7"><figcaption><code>tools/euroc_cam_gt.py:108–114</code>（e643b78）— 位置＝機體位置＋轉到世界座標的外參平移</figcaption><pre data-start="108" data-hl="113"><code>    T_Sgt_C = np.linalg.inv(T_B_Sgt) @ T_B_C
     if T_B_C1 is not None:
         R_r1_u1 = rectification_rotation(np.linalg.inv(T_B_C) @ T_B_C1)
         T_Sgt_C[:3, :3] = T_Sgt_C[:3, :3] @ R_r1_u1.T  # same centre, rectified axes
