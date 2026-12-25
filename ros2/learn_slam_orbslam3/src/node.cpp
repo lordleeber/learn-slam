@@ -24,6 +24,12 @@
 //                        the camera modes); twist and both covariances are
 //                        all zero: NOT ESTIMATED (a consumer must set its
 //                        own noise, ROADMAP step-17).
+//   ORB-SLAM3 re-defines its world frame at IMU initialisation (and its two
+//   refinements), loop correction, map merge, after a global BA and when it
+//   starts a new map, so the stream JUMPS there (measured on EuRoC: metres).
+//   The node publishes the poses as ORB-SLAM3 gives them and lists those
+//   frames in stats_file "map_changes" (engine.hpp, map_changed); a consumer
+//   has to handle the jumps (ROADMAP G16, step-17).
 // Frame handling copies ORB-SLAM3's EuRoC examples: frames in stamp order,
 // none dropped; stereo pairs matched by equal header.stamp; IMU windows as
 // imu_window.hpp. Callbacks only queue; one worker thread runs the engine,

@@ -11,7 +11,7 @@
 // directions ORB-SLAM3 returns (see engine.hpp).
 // States: frames 0 and 1 NOT_INITIALIZED, then OK; frame indices listed in
 // $LEARN_SLAM_FAKE_LOST (comma separated) are LOST.
-// $LEARN_SLAM_FAKE_MAP_CHANGE=k: MapChanged() is true at frame k, and the
+// $LEARN_SLAM_FAKE_MAP_CHANGE=k: map_changed is true at frame k, and the
 // frames BEFORE k are reported in an old world frame shifted by +1 m in x
 // (as ORB-SLAM3 before its IMU initialisation); f_traj.txt is all in the
 // final frame, as SaveTrajectoryEuRoC writes it after the change.

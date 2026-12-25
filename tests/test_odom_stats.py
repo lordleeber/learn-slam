@@ -96,7 +96,7 @@ def test_missing_csv_is_input_error(tmp_path):
 def test_jumps_and_segments_split_at_map_changes(tmp_path):
     # ORB-SLAM3 re-defines its world frame (IMU initialisation, loop closure):
     # the stream then jumps. The subscriber side sees the jumps on its own;
-    # the node reports when the map changed (System::MapChanged) so the
+    # the node reports when the map changed (the map id and change counter, patches/orbslam3/0005) so the
     # stream can be cut into segments that each live in one world frame.
     rows = []
     for i in range(30):

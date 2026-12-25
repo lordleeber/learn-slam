@@ -185,7 +185,7 @@ def test_lost_frames_are_not_published(nodes, euroc, tmp_path):
 
 def test_map_change_is_recorded_and_last_segment_evaluated(nodes, euroc, tmp_path):
     # fake engine: frames before index 10 are in an "old" world frame shifted
-    # by 1 m in x (ORB-SLAM3 before IMU initialisation), MapChanged() is true
+    # by 1 m in x (ORB-SLAM3 before IMU initialisation), map_changed is true
     # at frame 10; the saved trajectory is all in the final frame
     r, out, _ = run_batch(nodes, euroc, tmp_path, "--modes", "stereo_inertial",
                           extra_env={"LEARN_SLAM_FAKE_MAP_CHANGE": "10"})

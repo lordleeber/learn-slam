@@ -1,0 +1,56 @@
+learn-slam patch for ORB-SLAM3 v1.0 (UZ-SLAMLab/ORB_SLAM3 @ 4452a3c4ab75).
+License: this is a change to GPLv3 code and is itself GPLv3 (GPL-3.0-or-later,
+as ORB-SLAM3). Applied by scripts/setup_third_party.sh in file-name order
+(after 0004, whose hunks it sits next to).
+
+Why: the step-3 ROS 2 wrapper must say when the world frame of the poses it
+publishes changes. ORB-SLAM3 moves the whole map at IMU initialisation (and
+its two refinements), loop correction, map merge and after a global BA, and
+starts a new map (new frame) when tracking is lost; measured on EuRoC the
+published poses jump by up to several metres there. System::MapChanged()
+only reads Map::mnBigChangeIdx, which IMU initialisation never increments
+(measured: no change reported at the IMU initialisation jumps). The map's
+own change counter Map::mnMapChange (IncreaseChangeIndex) and the map id
+cover all of them, but Atlas is private in System: add one read-only getter.
+No behaviour change: nothing in ORB-SLAM3 calls it.
+
+diff --git a/include/System.h b/include/System.h
+index a8c8508..e14781d 100644
+--- a/include/System.h
++++ b/include/System.h
+@@ -180,6 +180,16 @@ public:
+     // camera's). Only meaningful in the IMU modes. Call it right after
+     // TrackStereo/TrackMonocular, from the same thread.
+     Sophus::SE3f GetCurrentFrameImuPose();
++    // learn-slam patch 0005: identify the world frame poses are in. map_id is
++    // the current map's id (a new map, e.g. after tracking was lost, has its
++    // own world frame); change_idx is that map's Map::GetMapChangeIndex(),
++    // which ORB-SLAM3 increments whenever it moves the map as a whole: IMU
++    // initialisation and its refinements (LocalMapping::InitializeIMU), loop
++    // correction, map merge, the end of a global BA (LoopClosing.cc). Either
++    // number changing means poses before and after are in different frames.
++    // (System::MapChanged() is not enough: it reads mnBigChangeIdx, which IMU
++    // initialisation does not touch.) Read-only.
++    void GetCurrentMapChange(unsigned long& map_id, int& change_idx);
+     std::vector<MapPoint*> GetTrackedMapPoints();
+     std::vector<cv::KeyPoint> GetTrackedKeyPointsUn();
+ 
+diff --git a/src/System.cc b/src/System.cc
+index ebef6d9..3d5bb66 100644
+--- a/src/System.cc
++++ b/src/System.cc
+@@ -1325,6 +1325,14 @@ Sophus::SE3f System::GetCurrentFrameImuPose()
+     return mpTracker->mCurrentFrame.GetImuPose();
+ }
+ 
++void System::GetCurrentMapChange(unsigned long& map_id, int& change_idx)
++{
++    // learn-slam patch 0005 (see System.h)
++    Map* pMap = mpAtlas->GetCurrentMap();
++    map_id = pMap->GetId();
++    change_idx = pMap->GetMapChangeIndex();
++}
++
+ int System::GetTrackingState()
+ {
+     unique_lock<mutex> lock(mMutexState);

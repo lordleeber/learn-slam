@@ -15,9 +15,9 @@ build、測試、PR 流程與 repo 慣例只寫在這裡，不要散到 PR 描�
   （step-4 起的 Gazebo）在 Ubuntu 24.04 工作站跑。實際硬體與工具鏈版本以 `docs/baseline.md`
   裡 `scripts/check_env.sh` 的輸出為準，不在這裡寫數字；換機器量的數字，基線段落要寫明是哪台。
 - Python：系統的 `python3`（24.04 是 3.12；evo 需要 ≥ 3.11）。要用別的版本時設
-  `LEARN_SLAM_PYTHON=python3.12`。**先看 `python3 -V`**：step-3 的雲端容器把 `python3` 指到 3.13
-  （update-alternatives），`setup_third_party.sh` 預設就會用 3.13 建 `.venv`，而鎖定檔是 3.12 凍結的、
-  ROS 2 Jazzy 也只支援 3.12。這種機器一律 `LEARN_SLAM_PYTHON=python3.12 scripts/setup_third_party.sh`。
+  `LEARN_SLAM_PYTHON=python3.12`。**先看 `python3 -V`**：step-2、step-3 的雲端容器把 `python3` 指到 3.13
+  （update-alternatives），`setup_third_party.sh` 預設就用 3.13 建 `.venv`（step-2 就是這樣跑的，evo 可以用）；
+  但鎖定檔是在 3.12 上凍結的，ROS 2 Jazzy 也只支援 3.12。step-3 起建議 `LEARN_SLAM_PYTHON=python3.12 scripts/setup_third_party.sh`。
 - ROS 2 Jazzy：`setup_third_party.sh` 的 `ros2` 元件（`kind=archive`）從 github.com/ros2/ros2 的官方發行包解到
   `third_party/opt/ros2/`（packages.ros.org 在雲端容器連不到）；它需要的 apt 套件列在 `scripts/ros2-jazzy.apt`。
   用的時候 `source scripts/ros2_env.sh`，不要直接 source `third_party/opt/ros2/setup.bash`：後者在 `set -u`

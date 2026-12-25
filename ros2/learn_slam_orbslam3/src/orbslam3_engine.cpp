@@ -37,7 +37,13 @@ class OrbSlam3Engine : public Engine {
     out.state = slam_.GetTrackingState();
     out.T_c_w = to_iso(Tcw);
     if (is_inertial(mode_)) out.T_w_b = to_iso(slam_.GetCurrentFrameImuPose());
-    out.map_changed = slam_.MapChanged();
+    unsigned long map_id = 0;
+    int change_idx = 0;
+    slam_.GetCurrentMapChange(map_id, change_idx);   // patch 0005
+    out.map_changed = have_map_ && (map_id != map_id_ || change_idx != change_idx_);
+    have_map_ = true;
+    map_id_ = map_id;
+    change_idx_ = change_idx;
     return out;
   }
 
@@ -61,6 +67,9 @@ class OrbSlam3Engine : public Engine {
   }
   Mode mode_;
   ORB_SLAM3::System slam_;
+  bool have_map_ = false;   // map id and change counter after the previous frame
+  unsigned long map_id_ = 0;
+  int change_idx_ = 0;
 };
 
 }  // namespace
