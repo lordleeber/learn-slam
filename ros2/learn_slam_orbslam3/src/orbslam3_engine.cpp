@@ -37,13 +37,16 @@ class OrbSlam3Engine : public Engine {
     out.state = slam_.GetTrackingState();
     out.T_c_w = to_iso(Tcw);
     if (is_inertial(mode_)) out.T_w_b = to_iso(slam_.GetCurrentFrameImuPose());
-    unsigned long map_id = 0;
-    int change_idx = 0;
-    slam_.GetCurrentMapChange(map_id, change_idx);   // patch 0005
-    out.map_changed = have_map_ && (map_id != map_id_ || change_idx != change_idx_);
+    unsigned long map_id = 0, init_kf = 0;
+    int big = 0, rot = 0;
+    slam_.GetCurrentMapChange(map_id, init_kf, big, rot);   // patch 0005
+    out.map_changed = have_map_ &&
+        (map_id != map_id_ || init_kf != init_kf_ || big != big_ || rot != rot_);
     have_map_ = true;
     map_id_ = map_id;
-    change_idx_ = change_idx;
+    init_kf_ = init_kf;
+    big_ = big;
+    rot_ = rot;
     return out;
   }
 
@@ -67,9 +70,14 @@ class OrbSlam3Engine : public Engine {
   }
   Mode mode_;
   ORB_SLAM3::System slam_;
-  bool have_map_ = false;   // map id and change counter after the previous frame
+  // after the previous frame: map id, its first keyframe (changes when the
+  // active map is reset), Map::InformNewBigChange count,
+  // Map::ApplyScaledRotation count (patch 0005)
+  bool have_map_ = false;
   unsigned long map_id_ = 0;
-  int change_idx_ = 0;
+  unsigned long init_kf_ = 0;
+  int big_ = 0;
+  int rot_ = 0;
 };
 
 }  // namespace

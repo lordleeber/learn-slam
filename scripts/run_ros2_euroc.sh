@@ -25,10 +25,11 @@
 #        online = the poses the RECORDER received (tools/odom_stats.py: count,
 #                 coverage = received / cam0 frames in the bag, rate,
 #                 monotonic stamps, latency = odom arrival - image arrival);
-#        online_last_segment = the received poses from the last map change
-#                 on (node stats "map_changes": IMU initialisation, loop
-#                 closure, merge re-define ORB-SLAM3's world frame, and the
-#                 stream jumps there), i.e. one world frame;
+#        online_last_segment = the received poses from the last world-frame
+#                 change on: node stats "map_changes" (new or reset map, IMU
+#                 initialisation, loop correction, global BA; patch 0005) and
+#                 every jump > 0.5 m (the stream can switch frames some
+#                 frames after the mark), i.e. one world frame;
 #        final  = the node's f_traj.txt (what step-2 measured);
 #      mono vs cam0, stereo vs rectified cam0, inertial vs body (data.csv);
 #      Sim(3) for mono, SE(3) otherwise;
@@ -263,7 +264,7 @@ for c in json.load(open(sys.argv[1])).get("map_changes", []): print(c["stamp_ns"
     if [[ -f $d/odom.csv ]]; then
         "$PY" "$REPO/tools/odom_stats.py" --odom-csv "$d/odom.csv" --images-csv "$d/images.csv" \
             --frames "$frames" --json "$d/subscriber.json" --tum "$d/online.tum" \
-            --split-at-ns "${splits[@]}" --tum-last-segment "$d/online_last_segment.tum"
+            --split-at-ns "${splits[@]}" --split-at-jumps --tum-last-segment "$d/online_last_segment.tum"
     fi
     local received=0
     [[ -s $d/subscriber.json ]] && received=$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1]))["received"])' "$d/subscriber.json")
@@ -323,11 +324,14 @@ done
 "$PY" "$REPO/tools/summarize_ros2_euroc.py" --out-dir "$OUT" --baseline "$BASELINE"
 
 # ---- nothing may be left behind -------------------------------------------------
-# every group was killed and checked empty after its run; also look for any
-# process that still names this batch's output directory (node, recorder),
-# for ros2 bag play, and for a ROS 2 CLI daemon this batch may have started
+# every group was killed and checked empty after its run; also look for this
+# batch's own programs still running: the node or the recorder with this
+# batch's output directory in their arguments (not just any process naming
+# the directory: a shell that tails a log there is not ours), ros2 bag play,
+# and a ROS 2 CLI daemon this batch may have started
 left=${LEFT[*]:-}
-if pgrep -f -- "$OUT/" >/dev/null 2>&1; then left+=" $(pgrep -af -- "$OUT/" | cut -c1-200)"; fi
+own="($(basename "$NODE")|odom_recorder\.py) .*$OUT/"
+if pgrep -f -- "$own" >/dev/null 2>&1; then left+=" $(pgrep -af -- "$own" | cut -c1-200)"; fi
 if pgrep -f -- "bag play .*$EUROC/" >/dev/null 2>&1; then left+=" $(pgrep -af -- "bag play .*$EUROC/" | cut -c1-200)"; fi
 if [[ -z $DAEMON_BEFORE ]] && pgrep -f '_ros2_daemon' >/dev/null 2>&1; then left+=" $(pgrep -af '_ros2_daemon' | cut -c1-200)"; fi
 [[ -z $left ]] || die "processes left behind:$left"

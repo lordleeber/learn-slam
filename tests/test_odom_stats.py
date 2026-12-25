@@ -96,7 +96,7 @@ def test_missing_csv_is_input_error(tmp_path):
 def test_jumps_and_segments_split_at_map_changes(tmp_path):
     # ORB-SLAM3 re-defines its world frame (IMU initialisation, loop closure):
     # the stream then jumps. The subscriber side sees the jumps on its own;
-    # the node reports when the map changed (the map id and change counter, patches/orbslam3/0005) so the
+    # the node reports when the map changed (map id, big-change and scaled-rotation counters, patches/orbslam3/0005) so the
     # stream can be cut into segments that each live in one world frame.
     rows = []
     for i in range(30):
@@ -116,3 +116,52 @@ def test_jumps_and_segments_split_at_map_changes(tmp_path):
     assert d["last_segment"]["fraction"] == pytest.approx(1 / 3)
     assert len(last.read_text().splitlines()) == 10
     assert last.read_text().splitlines()[0].split()[0] == "1403636580.763555500"
+
+
+def test_each_jump_says_how_long_after_the_last_map_change(tmp_path):
+    # Measured on MH_01 mono_inertial (step-3): the stream can jump some frames
+    # AFTER the node marked the world-frame change (a 7.2 m jump 20 frames
+    # after the mark), and some jumps have no mark at all. So each jump says
+    # how long after the latest mark at or before it it came (null: no mark
+    # yet), and the jumps with no mark in the --marked-within-s before them
+    # (default 2 s) are counted: the marks' coverage, measured.
+    rows = []
+    for i in range(60):
+        x = 0.05 * i + (1.0 if i >= 3 else 0.0) + (1.0 if i >= 10 else 0.0) + (1.0 if i >= 55 else 0.0)
+        rows.append((T0 + i * 50_000_000, 10**18 + i * 50_000_000, x))
+    write_odom(tmp_path / "odom.csv", rows)
+    r, d = stats(tmp_path, "--frames", "60", "--split-at-ns", str(T0 + 8 * 50_000_000))
+    assert r.returncode == 0, r.stderr
+    j = d["jumps"]
+    assert [x["stamp_ns"] for x in j["list"]] == [T0 + 3 * 50_000_000, T0 + 10 * 50_000_000, T0 + 55 * 50_000_000]
+    assert j["list"][0]["since_change_s"] is None
+    assert j["list"][1]["since_change_s"] == pytest.approx(0.1)
+    assert j["list"][2]["since_change_s"] == pytest.approx(2.35)
+    assert j["marked_within_s"] == 2.0
+    assert j["unmarked"] == 2
+    r, d = stats(tmp_path, "--frames", "60", "--split-at-ns", str(T0 + 8 * 50_000_000), "--marked-within-s", "3")
+    assert d["jumps"]["unmarked"] == 1
+
+
+def test_split_at_jumps_keeps_late_switching_frames_out_of_the_last_segment(tmp_path):
+    # Measured on MH_01 (step-3): after ORB-SLAM3 moved its world frame the
+    # stream kept the old frame for 1-14 more frames, then jumped (8 m). The
+    # last segment cut at the mark alone then holds those old-frame poses and
+    # its ATE is 0.60 m against 0.05 m saved. A step > --jump-m cannot be
+    # motion (EuRoC: < 0.1 m per frame), so --split-at-jumps cuts there too.
+    rows = []
+    for i in range(60):
+        x = 0.05 * i + (8.0 if i >= 12 else 0.0)
+        rows.append((T0 + i * 50_000_000, 10**18 + i * 50_000_000, x))
+    write_odom(tmp_path / "odom.csv", rows)
+    mark = str(T0 + 10 * 50_000_000)
+    r, d = stats(tmp_path, "--frames", "60", "--split-at-ns", mark)
+    assert [s["n"] for s in d["segments"]] == [10, 50]
+    last = tmp_path / "last.tum"
+    r, d = stats(tmp_path, "--frames", "60", "--split-at-ns", mark, "--split-at-jumps",
+                 "--tum-last-segment", last)
+    assert r.returncode == 0, r.stderr
+    assert [s["n"] for s in d["segments"]] == [10, 2, 48]
+    assert d["last_segment"] == {"from_ns": T0 + 12 * 50_000_000, "n": 48, "fraction": pytest.approx(0.8)}
+    assert len(last.read_text().splitlines()) == 48
+    assert d["jumps"]["list"][0]["since_change_s"] == pytest.approx(0.1)   # marks only

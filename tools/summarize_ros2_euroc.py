@@ -8,7 +8,8 @@ Reads <out>/<seq>/<mode>/run<i>/run.json, writes <out>/summary.json and
                 consumer gets, one pose per tracked frame, as estimated then);
   online last-segment ATE = the received poses after the last map change
                 (one world frame), with the fraction of poses it covers;
-  jumps       = steps > 0.5 m in the received stream;
+  jumps       = steps > 0.5 m in the received stream; jumps_unmarked =
+                those with no map change in the 2 s before them;
   final ATE   = what the node's ORB-SLAM3 saved at shutdown (f_traj.txt,
                 after loop closure / BA: the step-2 kind of number);
   subscriber coverage (received / frames in the bag), latency;
@@ -76,6 +77,7 @@ def main(argv=None):
                 "ate_rmse_m": stat([r.get("online_last_segment", {}).get("ate_rmse_m") for r in rs]),
                 "fraction": stat([(s.get("last_segment") or {}).get("fraction") for s in sub])},
             "jumps": stat([(s.get("jumps") or {}).get("count") for s in sub]),
+            "jumps_unmarked": stat([(s.get("jumps") or {}).get("unmarked") for s in sub]),
             "map_changes": stat([len((r.get("node") or {}).get("map_changes", [])) for r in rs if r.get("node")]),
             "final": {"ate_rmse_m": stat([r.get("final", {}).get("ate_rmse_m") for r in rs]),
                       "ate_rmse_m_all": [r.get("final", {}).get("ate_rmse_m") for r in rs]},

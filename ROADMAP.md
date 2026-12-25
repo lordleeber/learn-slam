@@ -106,7 +106,7 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 | G13 | `gz_x500_vision` 機體的 OdometryPublisher 會經 GZBridge 把 Gazebo **真值**直接發到 `vehicle_visual_odometry`（v1.17.0 `GZBridge.cpp`）。拿它當「完美視覺」對照很好，但若同時送自己的 SLAM，兩個來源會搶同一個 topic | 資料來源衝突 | step-5、17 |
 | G14 | PX4 沒有現成的原始雙目＋IMU 機體，要自建模型（以 x500 為基底） | 模擬模型 | step-4 |
 | G15 | `VehicleOdometry` 的 `pose_frame` 選 NED 或 FRD：FRD 表示 yaw 與真北有固定偏差，影響與 GPS 並存時的對齊 | 座標系 | step-17 |
-| G16 | （step-3 實測發現）ORB-SLAM3 即時發出的位姿在 IMU 初始化（含兩次細化）與迴環、地圖合併時重新定義世界座標，串流會跳；存檔的軌跡沒有這個問題。wrapper 在統計檔記下 `System::MapChanged()` 為真的幀 | 座標系／整合 | step-17（推論：可對應 `VehicleOdometry.reset_counter`，要讀 v1.17.0 EKF2 確認） |
+| G16 | （step-3 實測發現）ORB-SLAM3 即時發出的位姿在 IMU 初始化（含兩次細化）與迴環、地圖合併時重新定義世界座標，串流會跳；存檔的軌跡沒有這個問題。wrapper 在統計檔記下座標系變動的幀（地圖 id、`InformNewBigChange` 與 `ApplyScaledRotation` 的次數，patch 0005；`System::MapChanged()` 漏掉 IMU 初始化，`Map::GetMapChangeIndex()` 每次 local BA 都會加） | 座標系／整合 | step-17（推論：可對應 `VehicleOdometry.reset_counter`，要讀 v1.17.0 EKF2 確認） |
 
 ## 4. 選型決策
 
@@ -261,7 +261,7 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 
 **內容**
 - [x] `scripts/convert_euroc_bag.sh`：用 `rosbags-convert` 轉 ROS 2 bag，記錄轉換後 topic、型別、時間戳是否保留（G4）
-- [x] ~~建置 Mechazo11 wrapper 的 `jazzy` 分支（決策 3），修改放 `patches/`~~ → 讀碼後改走決策 3 第三選項：自寫薄 wrapper `ros2/learn_slam_orbslam3`，連 step-2 的 ORB-SLAM3；對 ORB-SLAM3 的修改放 `patches/orbslam3/0004`
+- [x] ~~建置 Mechazo11 wrapper 的 `jazzy` 分支（決策 3），修改放 `patches/`~~ → 讀碼後改走決策 3 第三選項：自寫薄 wrapper `ros2/learn_slam_orbslam3`，連 step-2 的 ORB-SLAM3；對 ORB-SLAM3 的修改放 `patches/orbslam3/0004`、`0005`（拿 IMU 位姿、數座標系變動；不改行為）
 - [x] 讀 wrapper 與 ORB-SLAM3 原始碼，寫明輸出位姿是 T_cw 還是 T_wc、相對相機還是機體（G6）
 - [x] `tools/odom_recorder`：獨立訂閱節點，記錄收到的每筆 odometry 與到達時間，QoS 設定寫明（G5）
 - [x] `scripts/run_ros2_euroc.sh`：bag play ＋ SLAM ＋ recorder，自我終結

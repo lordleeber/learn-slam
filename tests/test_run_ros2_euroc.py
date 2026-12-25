@@ -193,6 +193,7 @@ def test_map_change_is_recorded_and_last_segment_evaluated(nodes, euroc, tmp_pat
     rec = run_json(out, "stereo_inertial")
     assert rec["node"]["map_changes"] == [{"frame": 10, "stamp_ns": euroc["cam_t"][10]}]
     assert rec["subscriber"]["jumps"]["count"] == 1
+    assert rec["subscriber"]["jumps"]["unmarked"] == 0    # the jump is at the mark
     assert rec["subscriber"]["last_segment"]["n"] == N_IMG - 10
     assert rec["online"]["ate_rmse_m"] > 0.1            # the whole stream: jump included
     assert rec["online_last_segment"]["ate_rmse_m"] < 1e-6
@@ -221,6 +222,20 @@ def test_hanging_node_is_killed_and_reported(nodes, euroc, tmp_path):
     assert "pgrep: no process left behind" in r.stdout
 
 
+def test_unrelated_process_naming_the_out_dir_is_not_a_leftover(nodes, euroc, tmp_path):
+    # Seen in step-3: the leftover check matched ANY process whose command
+    # line names the output directory, e.g. a shell that tails a log in it,
+    # and failed a clean batch. Only this batch's own programs count.
+    watcher = subprocess.Popen(["bash", "-c", f"sleep 120; true watching {tmp_path / 'out'}/MH_01_easy"])
+    try:
+        r, out, _ = run_batch(nodes, euroc, tmp_path, "--modes", "mono")
+    finally:
+        watcher.kill()
+        watcher.wait()
+    assert r.returncode == 0, r.stdout[-4000:] + r.stderr[-4000:]
+    assert "pgrep: no process left behind" in r.stdout
+
+
 def test_summary_compares_with_step2_baseline(nodes, euroc, tmp_path):
     r, out, _ = run_batch(nodes, euroc, tmp_path, "--modes", "stereo_inertial")
     assert r.returncode == 0
@@ -230,6 +245,7 @@ def test_summary_compares_with_step2_baseline(nodes, euroc, tmp_path):
     assert c["step2"]["ate_rmse_m"]["median"] == pytest.approx(0.0427, abs=5e-5)
     assert set(c["online"]["ate_rmse_m"]) == {"median", "min", "max"}
     assert c["verdict"] in ("consistent", "not_consistent")
+    assert set(c["jumps_unmarked"]) == {"median", "min", "max"}
     assert "| MH_01_easy | stereo_inertial |" in (out / "summary.md").read_text()
 
 

@@ -45,13 +45,16 @@ struct TrackOutput {
   int state = kSystemNotReady;
   Eigen::Isometry3d T_c_w = Eigen::Isometry3d::Identity();  // camera <- world
   Eigen::Isometry3d T_w_b = Eigen::Isometry3d::Identity();  // world <- IMU body (inertial)
-  // True when the world frame changed since the previous frame: the current
-  // map's id or its change counter (patches/orbslam3/0005) differs. ORB-SLAM3
-  // moves the whole map at IMU initialisation and its refinements, loop
-  // correction, map merge and after a global BA, and starts a new map when
-  // tracking is lost. Poses before and after are in different world frames;
-  // the node records the frame (stats), it does not change what it publishes.
-  // (Not System::MapChanged(): it misses the IMU initialisation, see 0005.)
+  // True when the world frame changed since the previous frame (first frame:
+  // false). ORB-SLAM3 moves it when it starts a new map (map id) or resets
+  // the active map and initialises it again (its first keyframe), at a loop
+  // correction and the end of a global BA (Map::InformNewBigChange), and at
+  // IMU initialisation, its refinements, the monocular scale refinement and an
+  // inertial map merge (Map::ApplyScaledRotation, counted by
+  // patches/orbslam3/0005). Poses before and after are in different world
+  // frames; the node records the frame (stats), it does not change what it
+  // publishes. (Not System::MapChanged(): it misses the IMU initialisation;
+  // not Map::GetMapChangeIndex(): every local BA bumps it. See 0005.)
   bool map_changed = false;
 };
 

@@ -4,51 +4,112 @@ as ORB-SLAM3). Applied by scripts/setup_third_party.sh in file-name order
 (after 0004, whose hunks it sits next to).
 
 Why: the step-3 ROS 2 wrapper must say when the world frame of the poses it
-publishes changes. ORB-SLAM3 moves the whole map at IMU initialisation (and
-its two refinements), loop correction, map merge and after a global BA, and
-starts a new map (new frame) when tracking is lost; measured on EuRoC the
-published poses jump by up to several metres there. System::MapChanged()
-only reads Map::mnBigChangeIdx, which IMU initialisation never increments
-(measured: no change reported at the IMU initialisation jumps). The map's
-own change counter Map::mnMapChange (IncreaseChangeIndex) and the map id
-cover all of them, but Atlas is private in System: add one read-only getter.
-No behaviour change: nothing in ORB-SLAM3 calls it.
-
+publishes changes. ORB-SLAM3 moves it (a) when it starts a new map (after
+tracking was lost) or resets the active map and initialises it again (same
+map id, new first keyframe; measured: six times on MH_01 mono-inertial before
+the IMU initialisation), (b) at a loop correction and at the end of a global BA
+(Map::InformNewBigChange), (c) at IMU initialisation and its two refinements,
+the monocular scale refinement and an inertial map merge
+(Map::ApplyScaledRotation, LocalMapping.cc / LoopClosing.cc). Measured on
+EuRoC, the published poses jump by up to several metres there.
+System::MapChanged() reads only (b), so it misses the IMU initialisation;
+Map::GetMapChangeIndex() is bumped by every local BA as well (Optimizer.cc),
+so it "changes" every few frames (measured: hundreds of times per run).
+Nothing counts (c): add a counter in Map::ApplyScaledRotation, and one
+read-only System getter for (a), (b), (c), since Atlas is private in System.
+No behaviour change: nothing in ORB-SLAM3 reads the counter or calls the
+getters.
+diff --git a/include/Map.h b/include/Map.h
+index 0e0a49c..d934d26 100644
+--- a/include/Map.h
++++ b/include/Map.h
+@@ -80,6 +80,8 @@ public:
+     void SetReferenceMapPoints(const std::vector<MapPoint*> &vpMPs);
+     void InformNewBigChange();
+     int GetLastBigChangeIdx();
++    // learn-slam patch 0005: how many times ApplyScaledRotation moved this map
++    int GetScaledRotationIdx();
+ 
+     std::vector<KeyFrame*> GetAllKeyFrames();
+     std::vector<MapPoint*> GetAllMapPoints();
+@@ -185,6 +187,10 @@ protected:
+ 
+     // Index related to a big change in the map (loop closure, global BA)
+     int mnBigChangeIdx;
++    // learn-slam patch 0005: incremented by ApplyScaledRotation (IMU
++    // initialisation, VIBA 1/2, scale refinement, inertial map merge), which
++    // nothing else counts. Not serialised: only read while running.
++    int mnScaledRotationIdx = 0;
+ 
+ 
+     // View of the map in aerial sight (for the AtlasViewer)
 diff --git a/include/System.h b/include/System.h
-index a8c8508..e14781d 100644
+index a8c8508..83ea760 100644
 --- a/include/System.h
 +++ b/include/System.h
-@@ -180,6 +180,16 @@ public:
+@@ -180,6 +180,19 @@ public:
      // camera's). Only meaningful in the IMU modes. Call it right after
      // TrackStereo/TrackMonocular, from the same thread.
      Sophus::SE3f GetCurrentFrameImuPose();
-+    // learn-slam patch 0005: identify the world frame poses are in. map_id is
-+    // the current map's id (a new map, e.g. after tracking was lost, has its
-+    // own world frame); change_idx is that map's Map::GetMapChangeIndex(),
-+    // which ORB-SLAM3 increments whenever it moves the map as a whole: IMU
-+    // initialisation and its refinements (LocalMapping::InitializeIMU), loop
-+    // correction, map merge, the end of a global BA (LoopClosing.cc). Either
-+    // number changing means poses before and after are in different frames.
-+    // (System::MapChanged() is not enough: it reads mnBigChangeIdx, which IMU
-+    // initialisation does not touch.) Read-only.
-+    void GetCurrentMapChange(unsigned long& map_id, int& change_idx);
++    // learn-slam patch 0005: identify the world frame poses are in. ORB-SLAM3
++    // moves it (a) when it starts a new map, e.g. after tracking was lost:
++    // map_id, or resets the active map and initialises it again: init_kf_id
++    // (Map::GetInitKFid, the map's first keyframe); (b) at a loop correction and at the end of a global BA
++    // (Map::InformNewBigChange): big_change_idx; (c) at IMU initialisation,
++    // VIBA 1/2, monocular scale refinement and an inertial map merge
++    // (Map::ApplyScaledRotation, counted by this patch): scaled_rotation_idx.
++    // Any of them changing means poses before and after are in
++    // different frames. Neither System::MapChanged() (only (b)) nor
++    // Map::GetMapChangeIndex() (also bumped by every local BA) says that.
++    // Read-only.
++    void GetCurrentMapChange(unsigned long& map_id, unsigned long& init_kf_id,
++                             int& big_change_idx, int& scaled_rotation_idx);
      std::vector<MapPoint*> GetTrackedMapPoints();
      std::vector<cv::KeyPoint> GetTrackedKeyPointsUn();
  
+diff --git a/src/Map.cc b/src/Map.cc
+index f1f8cd0..c40e128 100644
+--- a/src/Map.cc
++++ b/src/Map.cc
+@@ -144,6 +144,13 @@ int Map::GetLastBigChangeIdx()
+     return mnBigChangeIdx;
+ }
+ 
++int Map::GetScaledRotationIdx()
++{
++    // learn-slam patch 0005 (see Map.h)
++    unique_lock<mutex> lock(mMutexMap);
++    return mnScaledRotationIdx;
++}
++
+ vector<KeyFrame*> Map::GetAllKeyFrames()
+ {
+     unique_lock<mutex> lock(mMutexMap);
+@@ -252,6 +259,7 @@ bool Map::IsBad()
+ void Map::ApplyScaledRotation(const Sophus::SE3f &T, const float s, const bool bScaledVel)
+ {
+     unique_lock<mutex> lock(mMutexMap);
++    mnScaledRotationIdx++;  // learn-slam patch 0005
+ 
+     // Body position (IMU) of first keyframe is fixed to (0,0,0)
+     Sophus::SE3f Tyw = T;
 diff --git a/src/System.cc b/src/System.cc
-index ebef6d9..3d5bb66 100644
+index ebef6d9..d1d17a5 100644
 --- a/src/System.cc
 +++ b/src/System.cc
-@@ -1325,6 +1325,14 @@ Sophus::SE3f System::GetCurrentFrameImuPose()
+@@ -1325,6 +1325,17 @@ Sophus::SE3f System::GetCurrentFrameImuPose()
      return mpTracker->mCurrentFrame.GetImuPose();
  }
  
-+void System::GetCurrentMapChange(unsigned long& map_id, int& change_idx)
++void System::GetCurrentMapChange(unsigned long& map_id, unsigned long& init_kf_id,
++                                 int& big_change_idx, int& scaled_rotation_idx)
 +{
 +    // learn-slam patch 0005 (see System.h)
 +    Map* pMap = mpAtlas->GetCurrentMap();
 +    map_id = pMap->GetId();
-+    change_idx = pMap->GetMapChangeIndex();
++    init_kf_id = pMap->GetInitKFid();
++    big_change_idx = pMap->GetLastBigChangeIdx();
++    scaled_rotation_idx = pMap->GetScaledRotationIdx();
 +}
 +
  int System::GetTrackingState()

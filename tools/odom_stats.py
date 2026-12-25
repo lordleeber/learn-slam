@@ -15,10 +15,17 @@ Output (JSON):
 --tum: the received poses as TUM ("t[s] x y z qx qy qz qw"), the stamp
 printed from the integer ns with 9 decimals, numbers copied as received.
 Jumps: steps between consecutive received positions longer than --jump-m
-(default 0.5 m; EuRoC moves < 0.1 m per frame at 20 Hz): count, list, max.
+(default 0.5 m; EuRoC moves < 0.1 m per frame at 20 Hz): count, list, max;
+each jump's since_change_s (time since the latest split at or before it,
+null if none) and unmarked (jumps with no split in the --marked-within-s
+before them, default 2 s: the stream can switch frames some frames after
+the node saw the change).
 Segments: --split-at-ns T ... (the stamps of the frames at which the node
-saw ORB-SLAM3's map change: IMU initialisation, loop closure, map merge)
-cut the stream into pieces that each live in ONE world frame; reported
+saw ORB-SLAM3's world frame change: new or reset map, IMU initialisation,
+loop correction, global BA; patches/orbslam3/0005) cut the stream into
+pieces that are meant to each live in ONE world frame (--split-at-jumps:
+also at every jump, since the stream can keep the old frame for some frames
+after the mark); reported
 with their sizes, and --tum-last-segment writes the last piece (from the
 last split on) as TUM.
 Exit: 0 ok (also for an empty recording), 2 usage / missing input.
@@ -46,6 +53,10 @@ def main(argv=None):
     ap.add_argument("--jump-m", type=float, default=0.5)
     ap.add_argument("--split-at-ns", type=int, nargs="*", default=[])
     ap.add_argument("--tum-last-segment", type=Path)
+    ap.add_argument("--split-at-jumps", action="store_true",
+                    help="also cut segments at every jump (a step > --jump-m is a frame switch)")
+    ap.add_argument("--marked-within-s", type=float, default=2.0,
+                    help="a jump counts as marked if a map change came at most this long before it")
     a = ap.parse_args(argv)
     if not a.odom_csv.is_file():
         print(f"odom_stats: {a.odom_csv} not found", file=sys.stderr)
@@ -79,10 +90,20 @@ def main(argv=None):
                                  "p95": pct(lat, 0.95), "max": max(lat)}
     pos = [(float(r["x"]), float(r["y"]), float(r["z"])) for r in rows]
     steps = [sum((q[k] - p[k]) ** 2 for k in range(3)) ** 0.5 for p, q in zip(pos, pos[1:])]
-    big = [{"stamp_ns": stamps[i + 1], "step_m": s} for i, s in enumerate(steps) if s > a.jump_m]
-    out["jumps"] = {"threshold_m": a.jump_m, "count": len(big), "list": big[:20],
-                    "max_step_m": max(steps) if steps else None}
     cuts = sorted(a.split_at_ns)
+    big = []
+    for i, step in enumerate(steps):
+        if step > a.jump_m:
+            st = stamps[i + 1]
+            before = [c for c in cuts if c <= st]
+            big.append({"stamp_ns": st, "step_m": step,
+                        "since_change_s": (st - before[-1]) / 1e9 if before else None})
+    unmarked = sum(1 for j in big if j["since_change_s"] is None or j["since_change_s"] > a.marked_within_s)
+    out["jumps"] = {"threshold_m": a.jump_m, "count": len(big), "list": big[:20],
+                    "max_step_m": max(steps) if steps else None,
+                    "marked_within_s": a.marked_within_s, "unmarked": unmarked}
+    if a.split_at_jumps:
+        cuts = sorted(set(cuts) | {j["stamp_ns"] for j in big})
     bounds = [None] + cuts + [None]
     segs = []
     for lo, hi in zip(bounds, bounds[1:]):

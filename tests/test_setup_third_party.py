@@ -415,6 +415,38 @@ def test_orbslam3_patches_say_they_are_gplv3():
         assert re.match(r"\d{4}-[a-z0-9-]+\.patch$", p.name), p.name
 
 
+def test_orbslam3_patch_0005_reports_world_frame_changes_not_every_local_ba():
+    # Measured in step-3 (second batch): Map::GetMapChangeIndex() is bumped by
+    # every local BA (Optimizer.cc: LocalBundleAdjustment, LocalInertialBA, ...),
+    # so the node reported a "map change" every few frames (MH_01
+    # mono_inertial: several hundred per run) and the last segment was a few
+    # frames long. The world frame of the published poses moves only at
+    # (a) a new map (Atlas: map id) or the active map reset and initialised
+    # again (same map, new first keyframe: Map::GetInitKFid; measured on MH_01
+    # mono_inertial, six resets before the IMU initialisation), (b)
+    # Map::InformNewBigChange (loop
+    # correction, end of a global BA), (c) Map::ApplyScaledRotation (IMU
+    # initialisation, VIBA 1/2, scale refinement, inertial map merge). Nothing
+    # counts (c), so patch 0005 adds a counter there and the getter reports
+    # (a), (b), (c), never the local-BA counter.
+    patch = (SCRIPTS.parent / "patches" / "orbslam3" / "0005-system-getter-for-map-change.patch").read_text()
+    files = re.split(r"^diff --git ", patch, flags=re.M)[1:]
+    by_file = {f.split()[0][2:]: f for f in files}
+    added = lambda f: [l[1:] for l in by_file[f].splitlines() if l.startswith("+") and not l.startswith("+++")]
+    code = [l for f in by_file for l in added(f) if not l.strip().startswith("//")]
+    assert not any("GetMapChangeIndex" in l or "mnMapChange" in l for l in code), "local-BA counter"
+    # (c): the counter is incremented inside Map::ApplyScaledRotation
+    map_cc = by_file["src/Map.cc"]
+    hunks = re.split(r"^@@", map_cc, flags=re.M)[1:]
+    inc = [h for h in hunks if "ApplyScaledRotation" in h
+           and any(l.startswith("+") and "++" in l for l in h.splitlines())]
+    assert inc, "no counter incremented in Map::ApplyScaledRotation"
+    # the getter reports all three
+    system_cc = "\n".join(added("src/System.cc"))
+    for what in ("GetId()", "GetInitKFid()", "GetLastBigChangeIdx()", "GetScaledRotationIdx()"):
+        assert what in system_cc, what
+
+
 def test_interrupted_vocabulary_unpack_does_not_block_the_next_run(orb_world, tmp_path):
     # Review finding (step-2): the unpack wrote Vocabulary/ORBvoc.txt.partial
     # INSIDE the source tree; upstream's .gitignore does not ignore it (it has
