@@ -1,12 +1,16 @@
 # third_party.lock — every third-party component, pinned. Read by
 # scripts/setup_third_party.sh. One component per line:
-#   <name> kind=<cmake|pip> key=value ...
+#   <name> kind=<cmake|orbslam3|pip|archive> key=value ...
 # kind=cmake: url=<git url> commit=<full 40-hex commit>
 #             apt=<comma-separated Ubuntu packages it needs>
 #             cmake=<comma-separated extra CMake arguments>
 # kind=orbslam3: like cmake (url, commit, apt, cmake), but replays ORB-SLAM3's
 #             build.sh, which builds into its own source tree (no install).
 # kind=pip:   requirements=<file next to this lock, every package ==pinned>
+# kind=archive: url=<prebuilt archive> sha256=<64 hex> check=<file that must
+#             exist after unpacking> apt_file=<file next to this lock, one
+#             apt package per line>; unpacked to third_party/opt/<name>/
+#             without the archive's top-level directory.
 # Any kind:   deps=<comma-separated earlier names> it is built against; a
 #             rebuilt dependency rebuilds it.
 # Versions checked 2026-12-24 (tag -> commit with git ls-remote):
@@ -24,6 +28,13 @@
 #   ORB-SLAM3 v1.0 (master 4452a3c4, 2022-02-10: the last commit; tag-less);
 #   GPLv3, fetched and built here, never committed. Its own build flags
 #   (-O3 -march=native) are left as upstream has them.
+# Added in step-3 (checked 2026-12-25):
+#   ROS 2 Jazzy from the official binary archive of the release tagged
+#   release-jazzy-20260618 (git ls-remote: a38203a7da336eb123122bc241f53e78d2a0284f,
+#   the newest Jazzy tag), because packages.ros.org is not reachable from the
+#   baseline machine. GitHub publishes no checksum for it: the sha256 is the
+#   one of the first download (2026-12-25), as for EuRoC. Built for Python
+#   3.12 (Ubuntu 24.04's): run it with python3 = python3.12 (see CLAUDE.md).
 # Build choices that keep the result the same on every machine:
 #   USE_CUDA=OFF (Ceres would otherwise pick CUDA up only where it is
 #   installed), GTSAM_BUILD_WITH_MARCH_NATIVE=OFF (binaries portable, and
@@ -37,3 +48,4 @@ gtsam   kind=cmake url=https://github.com/borglab/gtsam commit=71a25ca36c084cbad
 sophus  kind=cmake url=https://github.com/strasdat/Sophus commit=d0b7315a0d90fc6143defa54596a3a95d9fa10ec apt=libeigen3-dev cmake=-DBUILD_SOPHUS_TESTS=OFF
 pangolin kind=cmake url=https://github.com/stevenlovegrove/Pangolin commit=3667bb76edcc3e4111d2bee7935ce204f04026d9 apt=libeigen3-dev,libgl1-mesa-dev,libegl1-mesa-dev,libwayland-dev,libxkbcommon-dev,wayland-protocols,libepoxy-dev,libglew-dev cmake=-DBUILD_TOOLS=OFF,-DBUILD_EXAMPLES=OFF,-DBUILD_TESTS=OFF,-DBUILD_PANGOLIN_PYTHON=OFF,-DCMAKE_INSTALL_RPATH=$ORIGIN
 orbslam3 kind=orbslam3 url=https://github.com/UZ-SLAMLab/ORB_SLAM3 commit=4452a3c4ab75b1cde34e5505a36ec3f9edcdc4c4 deps=pangolin apt=libopencv-dev,libeigen3-dev,libboost-serialization-dev,libssl-dev
+ros2    kind=archive url=https://github.com/ros2/ros2/releases/download/release-jazzy-20260618/ros2-jazzy-20260618-linux-noble-amd64.tar.bz2 sha256=1c0a5605c75dec05f6dba5806d8b9e121acd47df4e04b2ee3e765b81a12d429c check=setup.bash apt_file=ros2-jazzy.apt

@@ -430,3 +430,131 @@ def test_interrupted_vocabulary_unpack_does_not_block_the_next_run(orb_world, tm
     r = setup(orb_world)
     assert r.returncode == 0, r.stdout + r.stderr
     assert (orb_src(orb_world) / "Vocabulary" / "ORBvoc.txt").read_text() == "fake vocabulary\n"
+
+
+# ---- kind=archive (step-3: the ROS 2 Jazzy binary archive) -------------------
+# Spec (ROADMAP step-3, rule 9): packages.ros.org is not reachable from the
+# baseline machine, so ROS 2 Jazzy comes from the official release archive on
+# github.com/ros2/ros2 (ros2-jazzy-<date>-linux-noble-amd64.tar.bz2, one
+# top-level directory ros2-linux/). Pinned by URL + sha256 (the release has no
+# published checksum, like EuRoC: the first download's hash is the reference),
+# unpacked to third_party/opt/<name>/ without its top-level directory; the
+# apt packages it needs at run time are listed in a file next to the lock.
+import hashlib
+import tarfile
+
+
+def make_archive(path, top="fake-linux", body="echo fake ros\n"):
+    src = path.parent / ("content-" + path.name)
+    if src.exists():
+        shutil.rmtree(src)
+    (src / top).mkdir(parents=True)
+    (src / top / "setup.bash").write_text(body)
+    (src / top / "lib").mkdir()
+    (src / top / "lib" / "libfake.so").write_text("not really\n")
+    with tarfile.open(path, "w:bz2") as t:
+        t.add(src / top, arcname=top)
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+@pytest.fixture
+def arc_world(tmp_path):
+    arc = tmp_path / "srv" / "fake-linux-noble-amd64.tar.bz2"
+    arc.parent.mkdir()
+    sha = make_archive(arc)
+    apt = tmp_path / "fakeros.apt"
+    apt.write_text("# runtime packages, one per line\n\n")
+    lock = tmp_path / "third_party.lock"
+    lock.write_text(f"fakeros kind=archive url=file://{arc} sha256={sha} "
+                    f"apt_file={apt.name} check=setup.bash\n")
+    w = {"root": tmp_path, "arc": arc, "sha": sha, "lock": lock, "apt": apt,
+         "tp": tmp_path / "third_party"}
+    w["env"] = {"LEARN_SLAM_LOCK": str(lock), "LEARN_SLAM_THIRD_PARTY": str(w["tp"]),
+                "LEARN_SLAM_PATCHES": str(tmp_path / "patches")}
+    return w
+
+
+def test_archive_kind_downloads_checks_and_unpacks_without_top_dir(arc_world):
+    r = setup(arc_world)
+    assert r.returncode == 0, r.stdout + r.stderr
+    root = arc_world["tp"] / "opt" / "fakeros"
+    assert (root / "setup.bash").read_text() == "echo fake ros\n"
+    assert (root / "lib" / "libfake.so").exists()
+    assert not (root / "fake-linux").exists()
+    assert "[build] fakeros" in r.stdout
+
+
+def test_archive_second_run_skips(arc_world):
+    assert setup(arc_world).returncode == 0
+    marker = arc_world["tp"] / "opt" / "fakeros" / "setup.bash"
+    mtime = marker.stat().st_mtime_ns
+    r = setup(arc_world)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "[skip] fakeros" in r.stdout
+    assert marker.stat().st_mtime_ns == mtime
+
+
+def test_archive_with_wrong_sha256_fails_loud_and_installs_nothing(arc_world):
+    bad = "0" * 64
+    arc_world["lock"].write_text(arc_world["lock"].read_text().replace(arc_world["sha"], bad))
+    r = setup(arc_world)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "sha256" in r.stderr and arc_world["sha"] in r.stderr
+    assert not (arc_world["tp"] / "opt" / "fakeros").exists()
+
+
+def test_archive_missing_check_file_is_unpacked_again(arc_world):
+    assert setup(arc_world).returncode == 0
+    (arc_world["tp"] / "opt" / "fakeros" / "setup.bash").unlink()
+    r = setup(arc_world)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "[build] fakeros" in r.stdout
+    assert (arc_world["tp"] / "opt" / "fakeros" / "setup.bash").exists()
+
+
+def test_archive_new_release_replaces_old_tree(arc_world, tmp_path):
+    # a new ROS 2 release has a new file name (it carries the date)
+    assert setup(arc_world).returncode == 0
+    new = arc_world["arc"].with_name("fake-linux-noble-amd64-v2.tar.bz2")
+    new_sha = make_archive(new, body="echo new ros\n")
+    arc_world["lock"].write_text(arc_world["lock"].read_text()
+                                 .replace(arc_world["sha"], new_sha)
+                                 .replace(arc_world["arc"].name, new.name))
+    r = setup(arc_world)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (arc_world["tp"] / "opt" / "fakeros" / "setup.bash").read_text() == "echo new ros\n"
+
+
+def test_archive_apt_file_package_missing_fails_with_hint(arc_world):
+    arc_world["apt"].write_text("learn-slam-no-such-package-xyz\n")
+    r = setup(arc_world)
+    assert r.returncode == 1
+    assert "apt-get install" in r.stderr and "learn-slam-no-such-package-xyz" in r.stderr
+
+
+def test_archive_cached_download_with_other_sha256_is_not_used(arc_world):
+    # same URL, lock changed: the kept download no longer matches -> stop,
+    # never quietly download again or unpack the old file
+    assert setup(arc_world).returncode == 0
+    arc_world["lock"].write_text(arc_world["lock"].read_text().replace(arc_world["sha"], "1" * 64))
+    r = setup(arc_world)
+    assert r.returncode == 1 and "Delete" in r.stderr
+
+
+def test_archive_lock_errors(arc_world):
+    arc_world["lock"].write_text(arc_world["lock"].read_text().replace("sha256=", "sha=", 1))
+    r = setup(arc_world)
+    assert r.returncode == 1 and "sha256" in r.stderr
+
+
+def test_real_lock_pins_ros2_jazzy_archive():
+    lock = SCRIPTS / "third_party.lock"
+    lines = [l for l in lock.read_text().splitlines() if l.startswith("ros2 ")]
+    assert len(lines) == 1
+    f = dict(x.split("=", 1) for x in lines[0].split()[1:])
+    assert f["kind"] == "archive"
+    assert re.fullmatch(r"[0-9a-f]{64}", f["sha256"])
+    assert "jazzy" in f["url"] and f["url"].startswith("https://github.com/ros2/ros2/releases/download/")
+    apt = SCRIPTS / f["apt_file"]
+    pkgs = [l.strip() for l in apt.read_text().splitlines() if l.strip() and not l.startswith("#")]
+    assert pkgs and all(re.fullmatch(r"[a-z0-9][a-z0-9.+-]+", p) for p in pkgs)

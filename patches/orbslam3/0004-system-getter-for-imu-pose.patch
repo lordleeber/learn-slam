@@ -1,0 +1,47 @@
+learn-slam patch for ORB-SLAM3 v1.0 (UZ-SLAMLab/ORB_SLAM3 @ 4452a3c4ab75).
+License: this is a change to GPLv3 code and is itself GPLv3 (GPL-3.0-or-later,
+as ORB-SLAM3). Applied by scripts/setup_third_party.sh in file-name order.
+
+Why: the step-3 ROS 2 wrapper publishes the IMU (body) pose T_w_b in the
+inertial modes, the same pose SaveTrajectoryEuRoC writes. System only
+returns T_c_w from Track*, and T_c_b is not simply IMU.T_b_c1 from the
+settings file: for a rectified stereo pair Settings.cc multiplies it by the
+rectification rotation (Tbc_ = Tbc_ * T_r1_u1.inverse()). Tracking (which
+holds the calibration) is private in System, so add one read-only getter.
+No behaviour change: nothing in ORB-SLAM3 calls it.
+
+diff --git a/include/System.h b/include/System.h
+index 872c86e..a8c8508 100644
+--- a/include/System.h
++++ b/include/System.h
+@@ -174,6 +174,12 @@ public:
+     // Information from most recent processed frame
+     // You can call this right after TrackMonocular (or stereo or RGBD)
+     int GetTrackingState();
++    // learn-slam patch 0004: IMU (body) pose T_w_b of the frame just tracked,
++    // as Frame::GetImuPose computes it (T_w_c * T_c_b, with the T_c_b that
++    // ORB-SLAM3 itself uses: for a rectified stereo pair it is the rectified
++    // camera's). Only meaningful in the IMU modes. Call it right after
++    // TrackStereo/TrackMonocular, from the same thread.
++    Sophus::SE3f GetCurrentFrameImuPose();
+     std::vector<MapPoint*> GetTrackedMapPoints();
+     std::vector<cv::KeyPoint> GetTrackedKeyPointsUn();
+ 
+diff --git a/src/System.cc b/src/System.cc
+index 60d9c51..ebef6d9 100644
+--- a/src/System.cc
++++ b/src/System.cc
+@@ -1318,6 +1318,13 @@ void System::SaveDebugData(const int &initIdx)
+ }
+ 
+ 
++Sophus::SE3f System::GetCurrentFrameImuPose()
++{
++    // learn-slam patch 0004 (see System.h)
++    unique_lock<mutex> lock(mMutexState);
++    return mpTracker->mCurrentFrame.GetImuPose();
++}
++
+ int System::GetTrackingState()
+ {
+     unique_lock<mutex> lock(mMutexState);
