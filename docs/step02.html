@@ -120,7 +120,7 @@ summary{cursor:pointer;font-weight:600}
 </head>
 <body>
 <div class="wrap">
-<nav class="book"><a href="index.html">↑ 目錄</a><a href="step01.html">← Step 1</a><span class="off">Step 3（還沒寫）→</span></nav>
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step01.html">← Step 1</a><a href="step03.html">Step 3 →</a></nav>
 
 <span class="badge">Step 2</span>
 <h1>ORB-SLAM3 重建腳本與 EuRoC 離線基線</h1>
@@ -782,7 +782,7 @@ declare -A ALIGN=([mono]=sim3 [stereo]=se3 [mono_inertial]=se3 [stereo_inertial]
 <details><summary>4. 雙目模式的軌跡，為什麼不直接拿 EuRoC 的 data.csv 當真值？</summary><p>雙目存的是（校正後的）左相機位姿，data.csv 是 IMU 的位姿；兩者差一段固定在機體上、跟著轉向的外參（約 7 cm）。SE(3) 對齊消不掉，會被算進 ATE。要先用 <code>tools/euroc_cam_gt.py --rectify-with cam1</code> 換成同一個座標的真值。</p></details>
 <details><summary>5. 一組設定 5 次裡有 1 次 timeout，彙整表怎麼呈現？為什麼不乾脆重跑那一次？</summary><p>failed 欄寫 1、statuses 寫 timeout 1，中位數與範圍只用另外 4 次。不重跑是因為失敗本身就是這個設定的特性：重跑到成功為止，表格就看不出它會失敗。</p></details>
 
-<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step01.html">← Step 1</a><span class="off">Step 3（還沒寫）→</span></nav>
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step01.html">← Step 1</a><a href="step03.html">Step 3 →</a></nav>
 </div>
 <script>
 // Line numbers for source excerpts: line i of an excerpt shows (data-start + i),
