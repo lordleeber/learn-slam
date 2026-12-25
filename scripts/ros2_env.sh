@@ -31,7 +31,8 @@ if ! command -v "$_ls_py" >/dev/null 2>&1; then
     return 1
 fi
 if [[ $(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null) != 3.12 ]]; then
-    _ls_shim=${TMPDIR:-/tmp}/learn-slam-pyshim-$(id -u)
+    # in this checkout, not a shared /tmp folder another user could own
+    _ls_shim=$_ls_repo/third_party/opt/pyshim
     mkdir -p "$_ls_shim"
     ln -sfn "$(command -v "$_ls_py")" "$_ls_shim/python3"
     export PATH=$_ls_shim:$PATH

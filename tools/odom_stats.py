@@ -55,19 +55,34 @@ def main(argv=None):
     ap.add_argument("--tum-last-segment", type=Path)
     ap.add_argument("--split-at-jumps", action="store_true",
                     help="also cut segments at every jump (a step > --jump-m is a frame switch)")
+    ap.add_argument("--min-last-segment", type=int, default=10,
+                    help="the last segment is the last piece with at least this many poses")
     ap.add_argument("--marked-within-s", type=float, default=2.0,
                     help="a jump counts as marked if a map change came at most this long before it")
     a = ap.parse_args(argv)
     if not a.odom_csv.is_file():
         print(f"odom_stats: {a.odom_csv} not found", file=sys.stderr)
         return 2
+    fields = ("stamp_ns", "recv_ns", "x", "y", "z", "qx", "qy", "qz", "qw", "frame_id", "child_frame_id")
     with open(a.odom_csv) as f:
-        rows = list(csv.DictReader(f))
+        all_rows = list(csv.DictReader(f))
+
+    def ok_row(r):
+        # a recorder killed mid-row leaves a short last line: skip and count it
+        if any(r.get(k) in (None, "") for k in fields):
+            return False
+        try:
+            int(r["stamp_ns"]), int(r["recv_ns"]), [float(r[k]) for k in fields[2:9]]
+        except ValueError:
+            return False
+        return True
+    rows = [r for r in all_rows if ok_row(r)]
     stamps = [int(r["stamp_ns"]) for r in rows]
     recv = [int(r["recv_ns"]) for r in rows]
     non_inc = sum(1 for p, q in zip(stamps, stamps[1:]) if q <= p)
     out = {
         "received": len(rows),
+        "bad_rows": len(all_rows) - len(rows),
         "frames": a.frames,
         "coverage": (len(rows) / a.frames) if a.frames else 0.0,
         "stamps_monotonic": non_inc == 0,
@@ -110,10 +125,18 @@ def main(argv=None):
         n = sum(1 for st in stamps if (lo is None or st >= lo) and (hi is None or st < hi))
         segs.append({"from_ns": lo, "n": n})
     out["segments"] = segs
-    start = cuts[-1] if cuts else None
-    last_rows = [(r, st) for r, st in zip(rows, stamps) if start is None or st >= start]
-    out["last_segment"] = {"from_ns": start, "n": len(last_rows),
+    # the last piece with enough poses to evaluate (a cut on one of the last
+    # poses would leave 0-1); the poses after it are counted as skipped
+    k = len(segs) - 1
+    while k > 0 and segs[k]["n"] < a.min_last_segment:
+        k -= 1
+    lo, hi = bounds[k], bounds[k + 1]
+    last_rows = [(r, st) for r, st in zip(rows, stamps)
+                 if (lo is None or st >= lo) and (hi is None or st < hi)]
+    out["last_segment"] = {"from_ns": lo, "n": len(last_rows),
                            "fraction": (len(last_rows) / len(rows)) if rows else 0.0}
+    if k < len(segs) - 1:
+        out["last_segment"]["skipped_tail"] = sum(s["n"] for s in segs[k + 1:])
 
     def tum(path, pairs):
         with open(path, "w") as f:

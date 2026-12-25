@@ -16,7 +16,7 @@ import json
 
 import pytest
 
-from conftest import run_tool
+from conftest import REPO, run_tool
 
 HDR = "stamp_ns,recv_ns,x,y,z,qx,qy,qz,qw,frame_id,child_frame_id\n"
 T0 = 1403636579763555500
@@ -165,3 +165,35 @@ def test_split_at_jumps_keeps_late_switching_frames_out_of_the_last_segment(tmp_
     assert d["last_segment"] == {"from_ns": T0 + 12 * 50_000_000, "n": 48, "fraction": pytest.approx(0.8)}
     assert len(last.read_text().splitlines()) == 48
     assert d["jumps"]["list"][0]["since_change_s"] == pytest.approx(0.1)   # marks only
+
+
+def test_a_cut_on_the_last_poses_does_not_empty_the_last_segment(tmp_path):
+    # Review: a map change (or jump) on one of the last received poses left a
+    # last segment of 0-1 poses, its evaluation failed silently. The last
+    # segment is the last piece with at least --min-last-segment poses
+    # (default 10, half a second of EuRoC); the poses after it are counted as skipped.
+    rows = [(T0 + i * 50_000_000, 10**18 + i * 50_000_000, 0.05 * i) for i in range(60)]
+    write_odom(tmp_path / "odom.csv", rows)
+    r, d = stats(tmp_path, "--frames", "60", "--split-at-ns", str(T0 + 30 * 50_000_000), str(T0 + 59 * 50_000_000))
+    assert r.returncode == 0, r.stderr
+    assert d["last_segment"] == {"from_ns": T0 + 30 * 50_000_000, "n": 29, "fraction": pytest.approx(29 / 60),
+                                 "skipped_tail": 1}
+
+
+def test_a_cut_off_last_row_is_skipped_and_counted(tmp_path):
+    # Review: the recorder killed mid-row leaves a short last line; float(None)
+    # stopped odom_stats (and with it the batch).
+    rows = [(T0 + i * 50_000_000, 10**18 + i * 50_000_000, 0.05 * i) for i in range(10)]
+    write_odom(tmp_path / "odom.csv", rows)
+    with open(tmp_path / "odom.csv", "a") as f:
+        f.write(f"{T0 + 10 * 50_000_000},10000")
+    r, d = stats(tmp_path, "--frames", "11")
+    assert r.returncode == 0, r.stderr
+    assert d["received"] == 10 and d["bad_rows"] == 1
+
+
+def test_inspect_docstring_names_the_stamp_tolerance():
+    # Review: the spec line for header.stamp read "within IMU_TOL = 1e-9 / STAMP_TOL_NS".
+    doc = (REPO / "tools" / "inspect_euroc_bag.py").read_text().split('"""')[1]
+    item = doc.split("header.stamp", 1)[1].split(";", 1)[0]
+    assert "STAMP_TOL_NS = 128 ns" in item and "IMU_TOL" not in item

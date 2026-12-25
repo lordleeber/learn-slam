@@ -340,8 +340,9 @@ The C extension '(...)/site-packages/_rclpy_pybind11.cpython-313-x86_64-linux-gn
 <tr><td><code>No module named 'rclpy._rclpy_pybind11'</code></td><td>二進位包是給 Ubuntu 24.04 的 Python 3.12 編的，裡面的 <code>ros2</code> 指令和 setup 檔都跑 <code>python3</code>；這台容器用 update-alternatives 把 <code>python3</code> 指到了 3.13</td><td><code>python3</code> 不是 3.12 時，在 PATH 最前面放一個 <code>python3 → python3.12</code> 的連結</td></tr>
 <tr><td>和網路上別的 ROS 2 節點互相發現</td><td>ROS 2 預設在整個區網做 discovery</td><td>沒指定的話設 <code>ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST</code></td></tr>
 </table></div>
-<figure class="code" data-src="scripts/ros2_env.sh" data-rev="WORKTREE"><figcaption><code>scripts/ros2_env.sh:33–42</code>（工作目錄）— Python 版本與 set -u</figcaption><pre data-start="33" data-hl="36,39"><code>if [[ $(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2&gt;/dev/null) != 3.12 ]]; then
-    _ls_shim=${TMPDIR:-/tmp}/learn-slam-pyshim-$(id -u)
+<figure class="code" data-src="scripts/ros2_env.sh" data-rev="WORKTREE"><figcaption><code>scripts/ros2_env.sh:33–43</code>（工作目錄）— Python 版本與 set -u</figcaption><pre data-start="33" data-hl="37,40"><code>if [[ $(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2&gt;/dev/null) != 3.12 ]]; then
+    # in this checkout, not a shared /tmp folder another user could own
+    _ls_shim=$_ls_repo/third_party/opt/pyshim
     mkdir -p "$_ls_shim"
     ln -sfn "$(command -v "$_ls_py")" "$_ls_shim/python3"
     export PATH=$_ls_shim:$PATH
@@ -407,7 +408,7 @@ pixels compared with the PNGs: 6 images, all equal                       <span c
 <figcaption>圖 3.2 — MH_01 第一張影像：bag 存的是整數奈秒 …555500，ASL 的 CSV 存的是經過 float64 的 …555584。1.4×10<sup>18</sup> 附近 float64 只能表示 256 的倍數，所以兩者最多差 128 ns，是同一個時刻。</figcaption>
 </figure>
 <p>原本以為 ASL 和 bag 的時間戳會逐 ns 相同，第一次轉檔時檢查工具就把兩段序列都判成不符、整個不留。看了數字才發現 bag 的時間戳都是整齊的 …500，ASL 的則是 …584、…456 這種：<b>產生 ASL 的那支程式把時間戳當成 double 處理過</b>。兩者描述的是同一個時刻，所以檢查改成允許半個格距（128 ns），報告裡照樣列出最大差與「完全相同」的筆數。</p>
-<figure class="code" data-src="tools/inspect_euroc_bag.py" data-rev="WORKTREE"><figcaption><code>tools/inspect_euroc_bag.py:38–39</code>（工作目錄）— 容許的差：半個 float64 格距</figcaption><pre data-start="38" data-hl="39"><code>IMU_TOL = 1e-9
+<figure class="code" data-src="tools/inspect_euroc_bag.py" data-rev="WORKTREE"><figcaption><code>tools/inspect_euroc_bag.py:37–38</code>（工作目錄）— 容許的差：半個 float64 格距</figcaption><pre data-start="37" data-hl="38"><code>IMU_TOL = 1e-9
 STAMP_TOL_NS = 128  # half the float64 spacing at EuRoC's ~1.4e18 ns
 </code></pre></figure>
 <p>對後面的影響：128 ns 比 IMU 取樣間隔（5 ms）小四萬倍，評估時時間對齊的容許窗是 10 ms，都不受影響。要注意的是<b>同一個時刻在兩種格式裡的數字不一樣</b>：拿 bag 的時間戳去 CSV 裡「找一模一樣的那一列」會找不到。</p>
@@ -616,7 +617,7 @@ pgrep: no process left behind  <span class="n">4</span></pre></div>
     big_ = big;
     rot_ = rot;
 </code></pre></figure>
-<p>實跑四次慣性模式，每一次超過 0.5 m 的跳動前面都有標記；但串流不一定在標記的那一幀就跳，實測晚了 0.05～0.7 秒（1～14 幀）。推論是追蹤執行緒用上一幀的位姿與 IMU 預測下一幀，要等重新對上地圖點才換到新的座標系（沒有讀碼確認）。所以 §8 評估「最後一段」時，標記與跳動兩種地方都切。</p>
+<p>先試跑四次慣性模式，每一次超過 0.5 m 的跳動前面都有標記；但串流不一定在標記的那一幀就跳，晚了 0.05～0.7 秒。完整的 40 次裡，有標記的跳動最多晚 0.75 秒（15 幀），另有少數跳動前面 2 秒內沒有標記（§8）。推論是追蹤執行緒用上一幀的位姿與 IMU 預測下一幀，要等重新對上地圖點才換到新的座標系（沒有讀碼確認）。所以 §8 評估「最後一段」時，標記與跳動兩種地方都切。</p>
 
 <h3 id="s6-4">⑤ 節點怎麼知道 bag 放完了</h3>
 <p>bag 重播完，topic 就沒有訊息了，但節點不知道「完了」還是「暫時沒來」。<code>idle_exit_s</code> 參數：最後一則訊息之後過了這麼多秒，先把佇列裡剩下的影像全部處理完，再結束 spin、讓 ORB-SLAM3 Shutdown 並存軌跡。順序反過來（先 <code>rclcpp::shutdown()</code> 再處理）的話，worker 之後的 publish 會因為 context 已經關掉而失敗。</p>
@@ -737,10 +738,10 @@ pgrep: no process left behind  <span class="n">4</span></pre></div>
 <line class="arr" x1="410" y1="65" x2="428" y2="65" stroke="#9aa6b8" stroke-width="2" marker-end="url(#a8)"/>
 <line class="arr" x1="620" y1="65" x2="638" y2="65" stroke="#9aa6b8" stroke-width="2" marker-end="url(#a8)"/>
 <line class="arr" x1="830" y1="65" x2="848" y2="65" stroke="#9aa6b8" stroke-width="2" marker-end="url(#a8)"/>
-<text class="s-mono" x="105" y="122" text-anchor="middle">第 204–220 行</text>
-<text class="s-mono" x="315" y="122" text-anchor="middle">第 222–225 行</text>
-<text class="s-mono" x="525" y="122" text-anchor="middle">第 226–236 行</text>
-<text class="s-mono" x="735" y="122" text-anchor="middle">第 237–241 行</text>
+<text class="s-mono" x="105" y="122" text-anchor="middle">第 205–221 行</text>
+<text class="s-mono" x="315" y="122" text-anchor="middle">第 223–226 行</text>
+<text class="s-mono" x="525" y="122" text-anchor="middle">第 227–239 行</text>
+<text class="s-mono" x="735" y="122" text-anchor="middle">第 240–244 行</text>
 <text class="s-mono" x="940" y="122" text-anchor="middle">evaluate_one</text>
 <text class="s-sm" x="10" y="150" fill="#9aa6b8">每個程序 setsid 自己一個群組、每次執行自己一個 ROS_DOMAIN_ID；--delay 3 讓 discovery 在第一則訊息之前就把三方連好</text>
 </svg>
@@ -857,7 +858,7 @@ pgrep: no process left behind  <span class="n">4</span></pre></div>
 <div><h4>以為即時位姿和存檔的軌跡一樣</h4><p><b>症狀：</b>存檔的 ATE 和 step-2 一致，訂閱端收到的卻大好幾倍。</p><p><b>後果：</b>以為 wrapper 有 bug，或下游直接拿去用、遇到跳動。</p><p><b>正解：</b>ORB-SLAM3 在 IMU 初始化與迴環時重新定義座標系；記下座標系變動的時刻，分段評估，跳動交給 step-17 處理（§6、§8）。</p></div>
 <div><h4>以為 MapChanged() 會報告每一次座標系變動</h4><p><b>症狀：</b>MH_01 慣性模式，訂閱端看到幾公尺的跳動，節點記下的變更卻是 0 次。</p><p><b>後果：</b>分段評估切不到跳動，下游也無從得知座標系換了。</p><p><b>正解：</b>它只看迴環與全域 BA；IMU 初始化要另外數（patch 0005，§6）。</p></div>
 <div><h4>以為地圖的變更計數只在大變動時加</h4><p><b>症狀：</b>改讀 <code>Map::GetMapChangeIndex()</code> 之後，一次執行記了幾百次變更。</p><p><b>後果：</b>最後一段只剩幾幀，評估做不出來；下游會以為座標系一直在換。</p><p><b>正解：</b>每次 local BA 都會加它；改數地圖 id、第一個關鍵影格、<code>mnBigChangeIdx</code> 與 <code>ApplyScaledRotation</code> 的次數（§6）。</p></div>
-<div><h4>以為標記的那一幀就是座標系換掉的那一幀</h4><p><b>症狀：</b>標記之後，串流又在舊座標系裡多發了最多 14 幀，才跳 8 m。</p><p><b>後果：</b>從標記切出的最後一段混進舊座標的位姿，ATE 0.60 m（存檔 0.05 m）。</p><p><b>正解：</b>標記與跳動都切（<code>odom_stats.py --split-at-jumps</code>，§8）。</p></div>
+<div><h4>以為標記的那一幀就是座標系換掉的那一幀</h4><p><b>症狀：</b>標記之後，串流又在舊座標系裡多發了最多 15 幀，才跳 8 m。</p><p><b>後果：</b>從標記切出的最後一段混進舊座標的位姿，ATE 0.60 m（存檔 0.05 m）。</p><p><b>正解：</b>標記與跳動都切（<code>odom_stats.py --split-at-jumps</code>，§8）。</p></div>
 <div><h4>腳本在背景跑的時候改它</h4><p><b>症狀：</b><code>setup_third_party.sh: line 392: ocal: command not found</code>。</p><p><b>後果：</b>ORB-SLAM3 編完了，stamp 卻沒寫，下次又整個重建。</p><p><b>正解：</b>bash 邊跑邊讀腳本檔；背景在跑時不要改它（step-2 的批次也踩過）。</p></div>
 </div>
 

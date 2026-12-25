@@ -6,8 +6,7 @@ What "preserved" means here, checked message by message:
   ROS 2 type (/cam0/image_raw, /cam1/image_raw: sensor_msgs/msg/Image;
   /imu0: sensor_msgs/msg/Imu), with as many messages as data.csv rows;
 - header.stamp of the k-th message == the k-th ASL timestamp, within
-  IMU_TOL = 1e-9
-STAMP_TOL_NS = 128 ns. Measured on MH_01 (2026-12-25): the bag's stamps
+  STAMP_TOL_NS = 128 ns. Measured on MH_01 (2026-12-25): the bag's stamps
   are exact (...555500) while the ASL data.csv ones went through a float64
   on export (...555584; the float64 spacing at 1.4e18 ns is 256 ns, so
   rounding moves a stamp by at most 128 ns); |diff| <= 108 ns there. Both

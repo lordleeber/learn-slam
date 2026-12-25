@@ -40,7 +40,10 @@ if [[ $FAKE_ONLY == no ]]; then
     done
     grep -q GetCurrentFrameImuPose "$ORB/include/System.h" \
         || die "$ORB lacks patches/orbslam3/0004 (System::GetCurrentFrameImuPose); run scripts/setup_third_party.sh orbslam3"
-    args+=(-DORBSLAM3_DIR="$ORB" -DCMAKE_PREFIX_PATH="$REPO/third_party/install;$AMENT_PREFIX_PATH")
+    # CMake lists are ';'-separated, AMENT_PREFIX_PATH is ':'-separated
+    args+=(-DORBSLAM3_DIR="$ORB" -DCMAKE_PREFIX_PATH="$REPO/third_party/install;${AMENT_PREFIX_PATH//:/;}")
+else
+    args+=(-DORBSLAM3_DIR=)   # a cached value from an earlier full build would build orbslam3_node
 fi
 cmake -S "$REPO/ros2/learn_slam_orbslam3" -B "$BUILD" "${args[@]}"
 cmake --build "$BUILD" -j "$JOBS"

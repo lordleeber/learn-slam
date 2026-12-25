@@ -121,14 +121,15 @@ fi
 DAEMON_BEFORE=$(pgrep -f '_ros2_daemon' || true)
 
 # ---- process groups (rule 8) ----------------------------------------------------
+NODE_SAVE_GRACE=60   # s between SIGINT and SIGKILL for a timed-out node
 ACTIVE=()   # process groups of the current run
 LEFT=()     # groups still alive after kill_group's KILL
 gone() { ! kill -0 -- "-$1" 2>/dev/null; }
-kill_group() {  # pgid [signal]: signal (TERM), grace, KILL; 0 once empty
-    local g=$1 sig=${2:-TERM} i
+kill_group() {  # pgid [signal [grace_s]]: signal (TERM), grace (10 s), KILL; 0 once empty
+    local g=$1 sig=${2:-TERM} grace=${3:-10} i
     gone "$g" && return 0
     kill "-$sig" -- "-$g" 2>/dev/null || return 0
-    for i in $(seq 1 50); do gone "$g" && return 0; sleep 0.2; done
+    for i in $(seq 1 $((grace * 5))); do gone "$g" && return 0; sleep 0.2; done
     kill -KILL -- "-$g" 2>/dev/null || return 0
     for i in $(seq 1 25); do gone "$g" && return 0; sleep 0.2; done
     return 1
@@ -229,7 +230,9 @@ run_one() {  # seq mode i
         done
     fi
     if kill -0 "$node_pg" 2>/dev/null; then
-        kill_group "$node_pg" INT || true   # let ORB-SLAM3 save if it still can
+        # let ORB-SLAM3 save if it still can: Shutdown and two trajectory
+        # files on a big map can take longer than the usual 10 s
+        kill_group "$node_pg" INT "$NODE_SAVE_GRACE" || true
     fi
     node_rc=0
     wait "$node_pg" || node_rc=$?
@@ -257,14 +260,16 @@ evaluate_one() {  # seq mode i status node_rc wall
     # the frames at which ORB-SLAM3 changed its map (node stats) cut the
     # received stream into pieces in one world frame each
     local -a splits=()
-    if [[ -s $d/node_stats.json ]]; then
+    if [[ -s $d/node_stats.json ]] && "$PY" -c 'import json,sys; json.load(open(sys.argv[1]))' \
+            "$d/node_stats.json" 2>/dev/null; then
         mapfile -t splits < <("$PY" -c 'import json,sys
 for c in json.load(open(sys.argv[1])).get("map_changes", []): print(c["stamp_ns"])' "$d/node_stats.json")
     fi
     if [[ -f $d/odom.csv ]]; then
         "$PY" "$REPO/tools/odom_stats.py" --odom-csv "$d/odom.csv" --images-csv "$d/images.csv" \
             --frames "$frames" --json "$d/subscriber.json" --tum "$d/online.tum" \
-            --split-at-ns "${splits[@]}" --split-at-jumps --tum-last-segment "$d/online_last_segment.tum"
+            --split-at-ns "${splits[@]}" --split-at-jumps --tum-last-segment "$d/online_last_segment.tum" \
+            || { [[ $status != ok ]] || status=eval_failed; }
     fi
     local received=0
     [[ -s $d/subscriber.json ]] && received=$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1]))["received"])' "$d/subscriber.json")
@@ -292,9 +297,18 @@ import json, sys
 from pathlib import Path
 d, seq, mode, i, status, rc, wall, frames, ref, align = sys.argv[1:]
 d = Path(d)
+unreadable = []
 def load(p):
-    p = d / p
-    return json.loads(p.read_text()) if p.is_file() and p.stat().st_size else None
+    # a file cut off by a kill is data about that run, not a reason to stop
+    # the batch: it reads as missing and the run as eval_failed
+    f = d / p
+    if not (f.is_file() and f.stat().st_size):
+        return None
+    try:
+        return json.loads(f.read_text())
+    except ValueError:
+        unreadable.append(p)
+        return None
 def ate(sub):
     m = load(f"{sub}/metrics.json")
     return None if m is None else {"ate_rmse_m": m["ate"]["rmse"], "rpe_rmse_m": m["rpe"]["rmse"],
@@ -302,9 +316,12 @@ def ate(sub):
 node = load("node_stats.json")
 if node:
     node.pop("imu_per_frame", None)
+sub, recs = load("subscriber.json"), load("recorder_stats.json")
+if unreadable and status == "ok":
+    status = "eval_failed"
 rec = {"seq": seq, "mode": mode, "run": int(i), "status": status, "node_exit_code": int(rc),
        "wall_s": float(wall), "frames_bag": int(frames), "reference": ref, "align": align,
-       "node": node, "subscriber": load("subscriber.json"), "recorder": load("recorder_stats.json"),
+       "node": node, "subscriber": sub, "recorder": recs, "unreadable": unreadable,
        "online": ate("eval_online") or {}, "online_last_segment": ate("eval_online_last") or {},
        "final": ate("eval_final") or {}}
 (d / "run.json").write_text(json.dumps(rec, indent=2) + "\n")
@@ -330,9 +347,11 @@ done
 # the directory: a shell that tails a log there is not ours), ros2 bag play,
 # and a ROS 2 CLI daemon this batch may have started
 left=${LEFT[*]:-}
-own="($(basename "$NODE")|odom_recorder\.py) .*$OUT/"
+ere_quote() { printf '%s' "$1" | sed 's/[][\.*^$+?(){}|/]/\\&/g'; }
+own="($(ere_quote "$(basename "$NODE")")|odom_recorder\.py) .*$(ere_quote "$OUT")/"
 if pgrep -f -- "$own" >/dev/null 2>&1; then left+=" $(pgrep -af -- "$own" | cut -c1-200)"; fi
-if pgrep -f -- "bag play .*$EUROC/" >/dev/null 2>&1; then left+=" $(pgrep -af -- "bag play .*$EUROC/" | cut -c1-200)"; fi
+bagpat="bag play .*$(ere_quote "$EUROC")/"
+if pgrep -f -- "$bagpat" >/dev/null 2>&1; then left+=" $(pgrep -af -- "$bagpat" | cut -c1-200)"; fi
 if [[ -z $DAEMON_BEFORE ]] && pgrep -f '_ros2_daemon' >/dev/null 2>&1; then left+=" $(pgrep -af '_ros2_daemon' | cut -c1-200)"; fi
 [[ -z $left ]] || die "processes left behind:$left"
 echo "pgrep: no process left behind"

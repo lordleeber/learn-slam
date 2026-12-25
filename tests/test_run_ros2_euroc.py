@@ -267,3 +267,71 @@ def test_script_is_strict_and_self_terminating():
     text = SCRIPT.read_text()
     assert "set -euo pipefail" in text
     assert "setsid" in text and '-- "-$g"' in text and "pgrep" in text
+
+
+# ---- review findings (step-3 self-review) ----------------------------------------
+
+def test_a_broken_stats_file_does_not_stop_the_batch(nodes, euroc, tmp_path):
+    # Review: evaluate_one parsed node_stats.json and odom.csv unguarded under
+    # set -e, so one run whose node was killed mid-write stopped the whole
+    # ~105-minute batch with no summary. A broken file is data: that run is
+    # eval_failed and the batch goes on.
+    wrapper = tmp_path / "fake_slam_node"   # same name: the leftover check knows it
+    wrapper.write_text(f"""#!/bin/bash
+"{nodes / 'fake_slam_node'}" "$@"; rc=$?
+for a in "$@"; do
+  case $a in stats_file:=*) f=${{a#stats_file:=}}; head -c 20 "$f" > "$f.cut" && mv "$f.cut" "$f" ;; esac
+done
+exit $rc
+""")
+    wrapper.chmod(0o755)
+    out = tmp_path / "out"
+    r = run(["bash", SCRIPT, "--node", wrapper, "--seqs", "MH_01_easy", "--runs", "1",
+             "--idle-exit", "2", "--out", out, "--modes", "mono stereo"], env=euroc["env"], timeout=600)
+    assert r.returncode == 0, r.stdout[-4000:] + r.stderr[-4000:]
+    for m in ("mono", "stereo"):
+        assert run_json(out, m)["status"] == "eval_failed"
+    assert (out / "summary.json").is_file()
+
+
+def test_leftover_check_takes_the_out_dir_literally(nodes, euroc, tmp_path):
+    # Review: $OUT went into the pgrep regex unescaped; with "run+qos" the
+    # '+' is a quantifier and a node still running there was not seen.
+    out = tmp_path / "run+qos"
+    stray = tmp_path / "bin" / "fake_slam_node"
+    stray.parent.mkdir()
+    stray.write_text("#!/bin/bash\nsleep 300\n")
+    stray.chmod(0o755)
+    p = subprocess.Popen([stray, f"{out}/MH_01_easy/mono/run9/"], start_new_session=True)
+    try:
+        r = run(["bash", SCRIPT, "--node", nodes / "fake_slam_node", "--seqs", "MH_01_easy",
+                 "--runs", "1", "--idle-exit", "2", "--out", out, "--modes", "mono"],
+                env=euroc["env"], timeout=600)
+    finally:
+        os.killpg(p.pid, 9)
+        p.wait()
+    assert r.returncode == 1, r.stdout[-3000:] + r.stderr[-3000:]
+    assert "processes left behind" in r.stderr
+
+
+def test_timed_out_node_gets_time_to_save():
+    # Review: after --timeout the node got SIGINT and kill_group's 10 s
+    # before SIGKILL; ORB-SLAM3's Shutdown + two trajectory files on a big
+    # map can take longer. The node's INT gets its own, longer grace.
+    text = SCRIPT.read_text()
+    assert 'kill_group "$node_pg" INT "$NODE_SAVE_GRACE"' in text
+    assert "NODE_SAVE_GRACE=60" in text
+
+
+def test_fake_only_build_ignores_a_cached_orbslam3_dir(tmp_path):
+    # Review: --fake-only only stopped passing ORBSLAM3_DIR; a build folder
+    # that once had a full build kept it in CMakeCache and built (and
+    # failed to link) orbslam3_node again.
+    b = tmp_path / "build"
+    r = run(["bash", SCRIPTS / "build_ros2_pkgs.sh", "--fake-only", "--build-dir", b], timeout=900)
+    assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
+    cache = b / "CMakeCache.txt"
+    cache.write_text(cache.read_text().replace("ORBSLAM3_DIR:PATH=", f"ORBSLAM3_DIR:PATH={tmp_path}/gone"))
+    r = run(["bash", SCRIPTS / "build_ros2_pkgs.sh", "--fake-only", "--build-dir", b], timeout=900)
+    assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
+    assert not (b / "orbslam3_node").exists()
