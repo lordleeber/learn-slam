@@ -1,0 +1,36 @@
+learn-slam patch for PX4-Autopilot v1.17.0 (BSD-3-Clause, see its LICENSE): adds airframe
+4090_gz_x500_stereo for sim/models/x500_stereo (ROADMAP step-4, G14).
+
+diff --git a/ROMFS/px4fmu_common/init.d-posix/airframes/4090_gz_x500_stereo b/ROMFS/px4fmu_common/init.d-posix/airframes/4090_gz_x500_stereo
+new file mode 100644
+index 0000000..473375e
+--- /dev/null
++++ b/ROMFS/px4fmu_common/init.d-posix/airframes/4090_gz_x500_stereo
+@@ -0,0 +1,15 @@
++#!/bin/sh
++#
++# @name Gazebo x500 stereo (learn-slam step-4)
++#
++# @type Quadrotor
++#
++# x500 with a 0.12 m stereo pair and an IMU of its own for the SLAM side,
++# no OdometryPublisher. The model is not in PX4's model folder: learn-slam's
++# sim/models/x500_stereo, found through PX4_GZ_MODELS set by
++# scripts/run_sitl_gps_square.sh. Flies with x500's parameters.
++#
++
++PX4_SIM_MODEL=${PX4_SIM_MODEL:=x500_stereo}
++
++. ${R}etc/init.d-posix/airframes/4001_gz_x500
+diff --git a/ROMFS/px4fmu_common/init.d-posix/airframes/CMakeLists.txt b/ROMFS/px4fmu_common/init.d-posix/airframes/CMakeLists.txt
+index 4cf4341..4bdda10 100644
+--- a/ROMFS/px4fmu_common/init.d-posix/airframes/CMakeLists.txt
++++ b/ROMFS/px4fmu_common/init.d-posix/airframes/CMakeLists.txt
+@@ -88,6 +88,7 @@ px4_add_romfs_files(
+ 	4019_gz_x500_gimbal
+ 	4020_gz_tiltrotor
+ 	4021_gz_x500_flow
++	4090_gz_x500_stereo
+ 
+ 	6011_gazebo-classic_typhoon_h480
+ 	6011_gazebo-classic_typhoon_h480.post

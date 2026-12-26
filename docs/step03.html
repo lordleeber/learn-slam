@@ -123,7 +123,7 @@ summary{cursor:pointer;font-weight:600}
 </head>
 <body>
 <div class="wrap">
-<nav class="book"><a href="index.html">↑ 目錄</a><a href="step02.html">← Step 2</a><span class="off">Step 4（還沒寫）→</span></nav>
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step02.html">← Step 2</a><a href="step04.html">Step 4 →</a></nav>
 
 <span class="badge">Step 3</span>
 <h1>EuRoC 進 ROS 2 Jazzy，在獨立訂閱端量 SLAM 的位姿</h1>
@@ -890,7 +890,7 @@ pgrep: no process left behind  <span class="n">4</span></pre></div>
 <details><summary>4. 延遲為什麼用「odometry 到達時間減影像到達時間」，不用「odometry 到達時間減 header.stamp」？</summary><p>header.stamp 是 2014 年 VI-Sensor 的時鐘；重播時影像是照錄製時的接收時間排程發的，和現在的時鐘沒有固定關係。兩個到達時間都是 recorder 同一個程序、同一個時鐘取的，相減就是 SLAM 這一段（排隊＋追蹤＋傳送）的延遲。</p></details>
 <details><summary>5. 為什麼這一步不在節點裡把 IMU 初始化之前的位姿濾掉？</summary><p>這是基線 step：節點照 ORB-SLAM3 給的發，把現狀量出來（ROADMAP 規則 5）。怎麼處理跳動（例如利用 PX4 <code>VehicleOdometry</code> 的 <code>reset_counter</code>）是改變行為，排在 step-17，對照這一章的數字。</p></details>
 
-<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step02.html">← Step 2</a><span class="off">Step 4（還沒寫）→</span></nav>
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step02.html">← Step 2</a><a href="step04.html">Step 4 →</a></nav>
 </div>
 <script>
 // Line numbers for source excerpts: line i of an excerpt shows (data-start + i),

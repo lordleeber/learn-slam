@@ -285,18 +285,29 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 **目標**：有一台帶雙目相機與 IMU 的模擬四軸，用 GPS 正常飛，並把 Gazebo 真值、相機、IMU、PX4 狀態同步錄下來，當後續 step 的對照組。
 
 **內容**
-- [ ] `setup_third_party.sh` 加入 PX4-Autopilot，釘在 v1.17.0（commit `d6f12ad1c4f70ad3230afd7d86e971421e02fef4`），含子模組；px4_msgs 釘 `release/1.17`；Micro-XRCE-DDS-Agent 釘 commit
-- [ ] 先跑原生 `gz_x500` 確認環境（`make px4_sitl gz_x500`）
-- [ ] 在 `sim/models/` 自建機體：以 `x500` 為基底加左右兩顆相機（基線長度、解析度、頻率寫進模型與文件），**不加** OdometryPublisher（G13、G14）；建立對應 airframe 並以 `PX4_SIM_MODEL` 啟動
-- [ ] IMU 雜訊參數明確設定並記錄（G10）
-- [ ] [ros_gz](https://github.com/gazebosim/ros_gz) 把雙目影像、IMU、Gazebo 真值位姿帶進 ROS 2；uXRCE-DDS agent 帶出 `/fmu/out/vehicle_local_position`、`/fmu/out/vehicle_odometry`
-- [ ] `scripts/run_sitl_gps_square.sh`：起 Gazebo、PX4、agent、bridge，經 offboard 或任務自動起飛、飛 20 m 方形、降落、收集資料、自我終結
-- [ ] 錄成 ROS 2 bag，供 step-16 離線重播
+- [x] `setup_third_party.sh` 加入 PX4-Autopilot，釘在 v1.17.0（commit `d6f12ad1c4f70ad3230afd7d86e971421e02fef4`），含子模組；px4_msgs 釘 `release/1.17`；Micro-XRCE-DDS-Agent 釘 commit
+- [x] 先跑原生 `gz_x500` 確認環境（`make px4_sitl gz_x500`）
+- [x] 在 `sim/models/` 自建機體：以 `x500` 為基底加左右兩顆相機（基線長度、解析度、頻率寫進模型與文件），**不加** OdometryPublisher（G13、G14）；建立對應 airframe 並以 `PX4_SIM_MODEL` 啟動
+- [x] IMU 雜訊參數明確設定並記錄（G10）
+- [x] [ros_gz](https://github.com/gazebosim/ros_gz) 把雙目影像、IMU、Gazebo 真值位姿帶進 ROS 2；uXRCE-DDS agent 帶出 `/fmu/out/vehicle_local_position`、`/fmu/out/vehicle_odometry`
+- [x] `scripts/run_sitl_gps_square.sh`：起 Gazebo、PX4、agent、bridge，經 offboard 或任務自動起飛、飛 20 m 方形、降落、收集資料、自我終結
+- [x] 錄成 ROS 2 bag，供 step-16 離線重播
 
 **驗收標準**
 - 腳本連續跑 3 次都自動完成並退出，`pgrep` 無殘留。
 - PX4 在 GPS 模式下 `vehicle_local_position` 對 Gazebo 真值的水平誤差統計（中位數、最大）記錄成基線。
 - 雙目影像、IMU 的實際頻率、時間戳與 Gazebo 模擬時間的關係記錄下來。
+
+**實作備註（2026-12-26）**
+- PX4 v1.17 的 DDS topic 名在訊息版本 > 0 時加 `_v<N>`：上面寫的 `/fmu/out/vehicle_local_position` 實際是 `/fmu/out/vehicle_local_position_v1`（`vehicle_odometry` 版本 0，不變）。
+- ros_gz 不在 ROS 2 Jazzy 的二進位包裡，從原始碼編（`scripts/build_ros_gz.sh`，版本照 Jazzy 的發行清單）；Gazebo Harmonic 照 PX4 `ubuntu.sh` 從 packages.osrfoundation.org 裝（`scripts/px4-gz.apt`）。
+- airframe `4090_gz_x500_stereo` 用 `patches/px4/0001` 加；世界由腳本以 `--headless-rendering` 起（`PX4_GZ_STANDALONE=1`），沒有 GPU 也能出相機畫面（軟體算圖，即時倍率約 0.45）。
+- 自動飛行走 offboard（`tools/px4_square_flight.py`）。GPS 誤差用 PX4 的 ULog 算（估計與 GZBridge 真值同一個 lockstep 時鐘）：PX4 經 uXRCE-DDS 發出的時間戳是 agent 的牆鐘，Gazebo 慢於即時時會漂。
+
+**驗收狀態（2026-12-26，雲端容器、沒有 GPU，`789f3d9`，詳見 `docs/baseline.md` step-4 段）**
+- [x] 連續 3 次自動完成並退出，`pgrep` 無殘留（3/3）。
+- [x] GPS 模式水平誤差記成基線：中位數 0.63 / 0.61 / 0.65 m、最大 1.34 / 1.30 / 1.36 m（離地到開始降落）。誤差和速度的相關係數 0.96：估計比真值早約 0.12 s，挪掉後中位數 0.11～0.14 m；原因排 step-5（G8）。
+- [x] 雙目 20.0 Hz、IMU 200.0 Hz（Gazebo 時間），時間戳嚴格遞增；影像 stamp 比錄到時的 `/clock` 晚約 50 ms、IMU 約 1 ms。
 
 ### step-5：完美視覺：`gz_x500_vision` 真值走 EKF2 外部視覺，關 GPS 定點
 
@@ -307,6 +318,7 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 - [ ] `scripts/px4_params_ev.sh`：設定 `EKF2_EV_CTRL`、`EKF2_HGT_REF`、`EKF2_GPS_CTRL`、`EKF2_EV_DELAY`、`EKF2_EV_NOISE_MD`，每個值附原因（G9）；參數檔入庫
 - [ ] 兩種關 GPS 方式各做一次並寫明差異：開機就 `EKF2_GPS_CTRL=0`；飛行中用 `failure gps off`（v1.17.0 有這個指令，啟用條件從原始碼確認後寫進腳本）（G12）
 - [ ] `scripts/run_sitl_perfect_ev_hold.sh`：起飛、進 Position 模式、定點 60 秒、降落、自我終結
+- [ ] （step-4 實測排過來）查 PX4 估計比 GZBridge 真值早約 0.12 s 的原因（step-4 GPS 誤差和速度的相關係數 0.96）：真值與感測器在 GZBridge 怎麼蓋時間戳，外部視覺的時間戳要怎麼填才不會帶進同樣的偏差（G8）
 
 **驗收標準**
 - 從 PX4 端讀出 `estimator_status_flags.cs_ev_pos`（與所設定的 `cs_ev_vel`／`cs_ev_hgt`／`cs_ev_yaw`）為真，GPS 融合旗標為假；不從 ROS 端推論。

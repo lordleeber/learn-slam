@@ -570,3 +570,158 @@ poyi 看過照字面的結果與調查後，同意把前兩條改成下面的寫
 - step-2 用的 CPU 型號沒記下來，step-3 中途容器也被換過一次（@ 2.10GHz → @ 2.30GHz）；兩台的數字沒有分開重量。
 - 延遲在別的 RMW（例如 CycloneDDS）或跨機器時的表現沒量；這裡全部是 Jazzy 預設的 Fast DDS、同一台、`LOCALHOST` discovery。
 - `docs/step03.html` 的渲染沒有人眼看過（只過了 `scripts/check_book.py`）。
+
+## step-4：PX4 v1.17.0 SITL ＋ Gazebo Harmonic，自建雙目＋IMU 機體，GPS 飛行基線（2026-12-26）
+
+**機器**：和 step-3 同一個雲端 Ubuntu 24.04 容器（4 個邏輯核心、15.7 GiB RAM、**沒有 GPU**，所有相機畫面都是 Mesa 的軟體算圖）。
+poyi 2026-12-24 決定基線記錄在這台（「就紀錄你的環境的數據就可以了」）；ROADMAP 原本寫 step-4 起要在 GPU 工作站跑，這段數字不是工作站的。
+本段數字都在這台、`step-4` 分支上量（批次版本 `789f3d9`）。
+
+#### 環境盤點（scripts/check_env.sh，2026-12-26）
+
+| 項目 | 查法 | 結果 |
+|---|---|---|
+| OS | /etc/os-release | Ubuntu 24.04.5 LTS |
+| Kernel | uname -r | 6.18.44-fc-v5705 |
+| CPU | lscpu, nproc | Intel(R) Xeon(R) Processor @ 2.10GHz（4 個邏輯核心） |
+| RAM | /proc/meminfo MemTotal | 15.7 GiB |
+| Disk（repo 所在分割區） | df -h | 19G 可用 / 252G |
+| GPU | nvidia-smi --query-gpu=name | 未偵測到 |
+| VRAM | nvidia-smi --query-gpu=memory.total | 未偵測到 |
+| NVIDIA driver | nvidia-smi --query-gpu=driver_version | 未偵測到 |
+| CUDA | nvcc --version；nvidia-smi 標頭 | 未偵測到 |
+| ROS 2 | $ROS_DISTRO，ls /opt/ros，third_party/opt/ros2 | jazzy（二進位包，/root/work/learn-slam/third_party/opt/ros2） |
+| Gazebo | gz sim --version | Gazebo Sim, version 8.16.0 |
+| gcc | gcc --version | gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0 |
+| g++ | g++ --version | g++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0 |
+| CMake | cmake --version | cmake version 3.28.3 |
+| Python | python3 --version | Python 3.13.18 |
+| git | git --version | git version 2.43.0 |
+| Eigen3（apt） | dpkg-query libeigen3-dev | 3.4.0-4build0.1 |
+| OpenCV（apt） | dpkg-query libopencv-dev | 4.6.0+dfsg-13.1ubuntu1 |
+
+### 1. 第三方（scripts/setup_third_party.sh，新的 `kind=source`）
+
+| 元件 | 版本（tag → commit） | 怎麼來、怎麼建 |
+|---|---|---|
+| PX4-Autopilot | v1.17.0 → `d6f12ad1`（`v1.17.0^{}`，ROADMAP 釘的那一個） | `kind=source submodules=recursive`：39 個子模組（含巢狀）都在它記錄的 commit，`--depth 1` 抓，第一次約 1 分鐘、1.8 GB；`scripts/build_px4_sitl.sh` 用 `make px4_sitl_default` 在它自己的樹裡編（這台 1 分 7 秒） |
+| PX4 的 Python 建置工具 | PX4 `Tools/setup/requirements.txt` 原樣 → `scripts/requirements-px4-lock.txt`（51 個，python3.12 凍結） | `kind=pip venv=px4-venv`：自己一個 venv（`third_party/opt/px4-venv`），不放進 evo 的 `.venv`。**我裝之前沒先問 poyi**；poyi 2026-12-26 說留著 |
+| Gazebo Harmonic | gz-harmonic 1.0.0-1~noble、gz-sim 8.16.0、gz-transport 13.7.1、gz-rendering 8.3.0、sdformat 14.9.0 | apt，照 PX4 `ubuntu.sh` 的模擬那段（`scripts/px4-gz.apt`）。packages.osrfoundation.org 原本被這台的網路擋，poyi 2026-12-26 加進白名單後裝（他選「照 PX4 安裝腳本裝」）。apt 走 HTTPS 代理要一行 `Acquire::https::packages.osrfoundation.org::Proxy` |
+| px4_msgs | `release/1.17` 的頂端 → `86d8239e`（2026-12-26） | `scripts/build_px4_msgs.sh`，純 CMake（發行包沒有 colcon），約 4 分鐘 |
+| Micro-XRCE-DDS-Agent | v2.4.3 → `73622810`（PX4 文件給 Jazzy 的版本；PX4 的 client 是 v2，不能配 Agent v3） | `kind=cmake prefix=xrce_agent`：superbuild 自己抓 Fast DDS 2.14.8，裝在 `third_party/opt/xrce_agent`，不放進 `third_party/install/`，免得蓋掉 ROS 2 的 Fast DDS |
+| ros_gz | 1.0.25 → `b87d7523`，以及 gz_tools_vendor 0.0.8、gz_msgs_vendor 0.0.8、gz_transport_vendor 0.0.11、actuator_msgs 0.0.1、gps_umd 4.1.0、marine_msgs 2.1.0、vision_msgs 4.1.1（都是 ROS Jazzy `distribution.yaml` 的發行版本） | ROS 2 發行包裡沒有 ros_gz（只有 gz_cmake/math/utils 三個 vendor），`scripts/build_ros_gz.sh` 照順序用純 CMake 編 9 個套件；三個 gz vendor 找到系統的 Gazebo，不自己編（"Skipping vendor package build ... already satisfied"）。約 8 分鐘 |
+
+**對照方法與容差**：釘 commit（或 URL＋sha256），決定性；第二次跑全部 `[skip]`。新 clone 從零重建的結果在 §6。
+
+### 2. 機體與 airframe（sim/models/x500_stereo，patches/px4/0001，G10、G13、G14）
+
+- 以 PX4 的 `x500` 為基底（`<include merge="true">`），加 `stereo_link`（base_link 前 0.12 m、上 0.242 m，PX4 `x500_mono_cam` 放相機的位置）。
+- **雙目**：左右兩顆灰階（L8）640×480、20 Hz、水平視角 90°，基線 **0.12 m**（左 +y、右 −y），同一朝向；影像高斯雜訊 stddev 0.007。
+  topic `/stereo/left|right/image_raw`、`camera_info`。
+- **SLAM 用的 IMU**（`vio_imu`，200 Hz，在 stereo_link 上，G10）：雜訊取 EuRoC 的 ADIS16448 標定（Kalibr）：
+  陀螺儀 1.6968e-4 rad/s/√Hz、隨機漫步 1.9393e-5 rad/s²/√Hz；加速度計 2.0e-3 m/s²/√Hz、3.0e-3 m/s³/√Hz。
+  Gazebo 要的是每筆的 stddev（密度 × √頻率）與 Gauss-Markov 偏差（stddev、相關時間）：相關時間 1000 s，偏差 stddev ≈ σ_rw·√(τ/2)。
+  陀螺儀 stddev 0.0024 rad/s、偏差 4.34e-4 rad/s；加速度計 0.0283 m/s²、0.0671 m/s²。
+- PX4 自己仍用 x500_base 的 `imu_sensor`（250 Hz，IIM42653 的白雜訊，**沒有偏差**），所有 x500 機體都一樣。
+- **沒有** OdometryPublisher（G13）；真值用 PosePublisher 發 `/model/x500_stereo_0/pose`（100 Hz）。
+- airframe `4090_gz_x500_stereo`：設 `PX4_SIM_MODEL=x500_stereo` 再 source `4001_gz_x500`（照上游 `4002_gz_x500_depth` 的寫法），
+  用 patch 加進 PX4（BSD-3，`patches/px4/0001`），不改 `third_party/src/px4`。
+
+### 3. 流程（scripts/run_sitl_gps_square.sh、tools/px4_square_flight.py）
+
+每次：MicroXRCEAgent（自己的 UDP port）→ `gz sim -s -r --headless-rendering`（腳本自己起，PX4 用 `PX4_GZ_STANDALONE=1`，因為沒有螢幕時相機要 EGL 的
+`--headless-rendering`，PX4 的 `px4-rc.gzsim` 不會帶）→ PX4（airframe 4090、`ROS_DOMAIN_ID` 與 port 各自一份、工作目錄每次全新）→
+`px4-param set NAV_DLL_ACT 0` → ros_gz bridge → `ros2 bag record`（MCAP）→ 飛行節點：offboard 起飛到 5 m、20 m 方形、`NAV_LAND`、
+落地並解除武裝後結束 → 依序 SIGINT 錄影、PX4、agent，每個 process group 都要消失。`GZ_PARTITION`、`GZ_IP=127.0.0.1` 讓 Gazebo 的 topic 不出本機。
+世界原點：`default.sdf` 的 spherical_coordinates（47.397971057728974, 8.546163739800146, 0），同樣交給 PX4（`PX4_HOME_*`）。
+
+### 4. 驗收批次：Gazebo 連跑 3 次（`789f3d9`，2026-12-26 15:07～15:12 UTC）
+
+全部自動完成並退出，`pgrep: no process left behind`。一次 bag 約 455 MB（35705 / 35322 / 35304 則訊息）。
+
+**PX4 在 GPS 模式下對 Gazebo 真值的誤差**（`tools/sitl_gps_report.py`）。範圍從離地（切進 OFFBOARD 之後、真值高於起點 0.5 m）到切進 AUTO_LAND（開始降落），都從 vehicle_status 與真值判斷；
+估計與真值都取自 PX4 自己的 ULog（`vehicle_local_position` 與 `vehicle_local_position_groundtruth`，後者是 GZBridge 轉來的 Gazebo 位姿），
+同一個 PX4 時鐘（lockstep，等於 Gazebo 時間）；真值從世界原點搬到 EKF 原點（PX4 MapProjection）再比。最後一欄是另一個算法：bag 裡的
+`/model/x500_stereo_0/pose` 與 bag 裡的 `vehicle_local_position`，用錄到的時間對齊。單位 m，即時倍率是 Gazebo 秒 ÷ 牆鐘秒。
+
+| 次 | 狀態 | 牆鐘 [s] | 即時倍率 | 範圍 [Gazebo s] | 水平中位數 | 水平 p95 | 水平最大 | 垂直中位數 | 垂直最大 | bag 算法 水平中位數 / 最大 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | ok | 93 | 0.48 | 17.2 | **0.63** | 1.27 | **1.34** | 0.09 | 0.28 | 0.62 / 1.38 |
+| 2 | ok | 99 | 0.45 | 17.0 | **0.61** | 1.23 | **1.30** | 0.08 | 0.25 | 0.60 / 1.34 |
+| 3 | ok | 105 | 0.41 | 16.9 | **0.65** | 1.30 | **1.36** | 0.06 | 0.25 | 0.63 / 1.38 |
+
+- 誤差幾乎都是**時間差**：水平誤差和速度的相關係數 0.96，慢的時候（< 0.5 m/s）中位數只有 0.01～0.03 m，> 3 m/s 時約 1.0 m，最大值都在 10.4 m/s 那段（20 m 的邊，
+  MPC 預設最大水平速度 12 m/s）。把估計的時間整體挪 0.112～0.120 s 再比，中位數降到 0.11～0.14 m、最大 0.43～0.47 m：估計比 ULog 的真值**早**約 0.12 s。
+  兩種算法（ULog 同一時鐘、bag 用錄到的時間）都看得到，所以不是 bag 或 DDS 的時間戳造成的。原因沒查（可能是 GZBridge 給真值或感測器蓋時間戳的方式），排到 step-5
+  （讀 `GZBridge.cpp` 時間戳那項，G8）。**基線照 ROADMAP 記的是沒挪時間的數字**。
+
+**雙目與 IMU 的實際頻率和時間戳**（header.stamp，Gazebo 時間；三次分開列）。延遲＝錄到那一刻的 `/clock` − 訊息的 stamp，單位 ms（Gazebo 時間）。
+
+| topic | 筆數 | 頻率 [Hz] | 中位數間隔 [s] | 最大間隔 [s] | 嚴格遞增 | 延遲中位數 | 延遲最大 |
+|---|---|---|---|---|---|---|---|
+| `/stereo/left/image_raw` | 771 / 760 / 760 | 20.000 / 19.999 / 20.001 | 0.050 / 0.052 / 0.048 | 0.052 / 0.052 / 0.052 | 全部 | 49.1 / 49.5 / 49.6 | 54.4 / 53.6 / 54.6 |
+| `/stereo/right/image_raw` | 771 / 761 / 760 | 20.010 / 20.006 / 20.007 | 0.050 / 0.050 / 0.048 | 0.052 / 0.052 / 0.052 | 全部 | 52.0 / 52.0 / 52.0 | 56.0 / 56.0 / 56.0 |
+| `/stereo/imu` | 7715 / 7617 / 7606 | 199.990 / 200.000 / 200.005 | 0.004 / 0.004 / 0.004 | 0.008 / 0.008 / 0.008 | 全部 | 0.8 / 0.9 / 1.0 | 4.0 / 4.0 / 4.0 |
+
+- 以 Gazebo 時間算，相機正好 20 Hz、IMU 200 Hz，沒有掉格（最大間隔 0.052 s、0.008 s 是一個步長 0.004 s 的抖動）；軟體算圖拖慢的是牆鐘
+  （即時倍率 0.42～0.48），不是 Gazebo 時間裡的頻率。
+- 影像的 stamp 是拍攝時刻，錄到時 `/clock` 已經往前約一格（左 49 ms、右 52 ms）；IMU 只晚約 1 ms。
+- **PX4 經 uXRCE-DDS 發出的時間戳不是 Gazebo 時間**：被換算成 agent 的時鐘（epoch），而且 Gazebo 比牆鐘慢時會漂。
+  `vehicle_local_position.timestamp` − 錄到的牆鐘：+0.02 → -7.88 / -0.05 → -8.65 / -0.09 → -8.75 s（開始 → 結束）；每次有 1 / 0 / 1 筆一開始還沒換算（PX4 開機時間，約 24 s）。
+  所以飛行節點用本機的單調時鐘，GPS 誤差用 ULog。
+
+### 5. 先用 PX4 內建的 SIH 驗證流程（`--sim sih`，沒有 Gazebo）
+
+Gazebo 還沒裝好時，同一支腳本用 PX4 內建的 SIH 四軸（airframe 10040）連跑 3 次都成功（49、56、55 s，`2aa64dd`）。SIH 沒有相機也沒有真值，只證明
+起飛、方形、降落、收尾那條流程；測試 `tests/test_run_sitl_gps_square.py` 也用它（約 1 分鐘）。
+
+### 6. 新 clone 從零重建（/tmp/fresh4，`789f3d9`，2026-12-26）
+
+同一台機器（Gazebo 已用 apt 裝好），新 clone 上照 README 的順序從零重建，再跑一次 Gazebo 飛行：
+
+| 步驟 | 時間 |
+|---|---|
+| `LEARN_SLAM_PYTHON=python3.12 scripts/setup_third_party.sh ros2 px4py px4 px4_msgs xrce_agent gz_tools_vendor … ros_gz`（下載 ROS 2 二進位包 751 MB、PX4 與 39 個子模組、編 XRCE agent 與它的 Fast DDS） | 660 s |
+| `scripts/build_px4_sitl.sh --require-gz` | 197 s |
+| `scripts/build_px4_msgs.sh` | 457 s |
+| `scripts/build_ros_gz.sh` | 442 s |
+| 第二次 `setup_third_party.sh`（同一組元件） | 6 個全部 `[skip]` |
+| `scripts/run_sitl_gps_square.sh --sim gz --runs 1` | `status ok`（89 s），`pgrep: no process left behind` |
+
+這次的 GPS 水平誤差（自審後的報告工具）：中位數 0.63 m、最大 1.38 m，和 §4 的三次一致。
+
+- 自審（PR #4）之前的版本從切進 OFFBOARD 就開始算，包含解鎖與馬達起轉的約 3.8 s（誤差 2 cm 上下），中位數算成 0.45 m；改從離地算之後是上表。
+
+### 踩坑（原本以為 → 實際）
+
+- **原本以為** Gazebo 可以照 PX4 `ubuntu.sh` 直接裝 → packages.osrfoundation.org 被這台的網路設定擋（403），Ubuntu 官方套件也沒有 Gazebo。poyi 加了白名單；
+  apt 的 http 來源不走代理（`Could not resolve`），改用 https 來源加一行 apt 的代理設定。
+- **原本以為** ROADMAP 寫的 `/fmu/out/vehicle_local_position` 就是 topic 名 → PX4 v1.17 會在訊息版本 > 0 時加 `_v<N>`：實際是 `/fmu/out/vehicle_local_position_v1`、
+  `/fmu/out/vehicle_status_v1`（`MESSAGE_VERSION`）。飛行節點照訊息的 `MESSAGE_VERSION` 組 topic 名（`px4_topic()`）。
+- **原本以為** PX4 的寫入端 QoS 是 VOLATILE（step-3 的經驗）→ v1.17 的 `uxrce_dds_client/utilities.hpp`：寫入端 BEST_EFFORT＋TRANSIENT_LOCAL，讀取端 BEST_EFFORT＋VOLATILE。
+  節點兩邊都用 BEST_EFFORT＋VOLATILE（和兩邊都相容）。
+- **原本以為** `PX4_PARAM_NAV_DLL_ACT=0` 就能關掉「沒有地面站就不給解鎖」→ rcS 在 airframe 之前套用環境變數，而 0 正好是預設值；x500 的 airframe 接著
+  `param set-default NAV_DLL_ACT 2`，結果還是 2（`Preflight Fail: No connection to the GCS`）。改成 PX4 起來後 `px4-param set NAV_DLL_ACT 0`。
+- **原本以為** PX4 會自己起 Gazebo → 自己起的世界沒有 `--headless-rendering`，在沒有螢幕的機器上相機出不了圖；改成腳本起世界、PX4 `PX4_GZ_STANDALONE=1`。
+  另外 `px4-rc.gzsim` 只在工作目錄或上一層找 `gz_env.sh`（找不到時世界路徑是 `/default.sdf`），腳本自己 source 它。
+- **原本以為** PX4 經 DDS 發出的時間戳是 Gazebo 時間 → 是 agent 的牆鐘，還會漂（§4）。第一次 Gazebo 試飛時任務的計時用它，PX4 時間在 96 s 裡落後 10 s；改用本機單調時鐘。
+- **原本以為** 自己寫的新測試不會碰到 repo 的 `.venv` → 一個測試的鎖定檔只有 pip 那一行、沒設 `LEARN_SLAM_VENV`，`setup_third_party.sh` 用 3.13 把 `.venv` 重建成空的。
+  用 `LEARN_SLAM_PYTHON=python3.12 scripts/setup_third_party.sh evo` 補回；測試的 fixture 現在一律設 `LEARN_SLAM_VENV`。
+- **原本以為** ros_gz 只要它自己 → `ros_gz_bridge` 還要 actuator_msgs、gps_msgs、marine_acoustic_msgs、vision_msgs 與 gz_tools_vendor，發行包都沒有。
+
+### 驗收（ROADMAP step-4）
+
+| 標準 | 結果 |
+|---|---|
+| 腳本連續跑 3 次都自動完成並退出，`pgrep` 無殘留 | 通過：3/3 `status ok`，`pgrep: no process left behind` |
+| PX4 在 GPS 模式下 `vehicle_local_position` 對 Gazebo 真值的水平誤差統計（中位數、最大）記錄成基線 | 已記錄：中位數 0.63 / 0.61 / 0.65 m、最大 1.34 / 1.30 / 1.36 m（§4；誤差主要是約 0.12 s 的時間差，原因排 step-5） |
+| 雙目影像、IMU 的實際頻率、時間戳與 Gazebo 模擬時間的關係記錄下來 | 已記錄：20.0 Hz、200.0 Hz（Gazebo 時間），嚴格遞增；影像 stamp 比錄到時的 `/clock` 晚約 50 ms、IMU 約 1 ms；PX4 經 DDS 的時間戳是 agent 牆鐘並會漂（§4） |
+
+### 沒驗到的
+
+- **工作站與 GPU**：全部在沒有 GPU 的雲端容器、軟體算圖下量；即時倍率只有 0.42～0.48。有 GPU 時的即時倍率、相機頻率是否還準，沒量。
+- **約 0.12 s 的時間差從哪來**：沒查（§4），排 step-5。
+- 只飛了 3 次、一種速度（PX4 預設，最高 10.5 m/s）、一個世界（`default.sdf`，沒有紋理，之後 SLAM 用的場景要另外做）。
+- 雙目的內外參只寫在模型裡，沒有用標定工具驗；`camera_info` 有錄但沒檢查內容。
+- bag 給 step-16 離線重播用，重播本身沒試。
+- `docs/step04.html` 的渲染沒有人眼看過（只過了 `scripts/check_book.py`）。

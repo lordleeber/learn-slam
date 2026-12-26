@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  x500_stereo (learn-slam step-4, ROADMAP G14): PX4 v1.17.0's x500 with a
+  forward-looking stereo pair and an IMU of its own for the SLAM side.
+  NO OdometryPublisher (G13): nothing here sends the truth to PX4.
+
+  Stereo: two grayscale (L8) cameras, 640 x 480, 20 Hz, horizontal FOV 90 deg,
+  baseline 0.12 m (left at +y, right at -y in the body frame, FLU), on a
+  rigid stereo_link 0.12 m ahead of and 0.24 m above base_link's origin
+  (where PX4's x500_mono_cam puts its camera). Gaussian image noise,
+  stddev 0.007 (of the 0..1 intensity range).
+
+  vio_imu (G10): 200 Hz on stereo_link, noise from EuRoC's ADIS16448
+  calibration (Kalibr imu config): gyro noise density 1.6968e-4 rad/s/sqrt(Hz),
+  random walk 1.9393e-5 rad/s^2/sqrt(Hz); accel 2.0e-3 m/s^2/sqrt(Hz),
+  3.0e-3 m/s^3/sqrt(Hz). Gazebo takes a per-sample stddev (density x
+  sqrt(rate)) and a Gauss-Markov bias (stddev, correlation time); a random
+  walk sigma_rw over tau = 1000 s is approximated by bias stddev
+  sigma_rw x sqrt(tau/2).
+  gyro: stddev 0.00239964 rad/s, bias stddev 0.000433641 rad/s
+  accel: stddev 0.0282843 m/s^2, bias stddev 0.067082 m/s^2
+  PX4 itself keeps flying on x500_base's imu_sensor (250 Hz, IIM42653 white
+  noise only, no bias), as in every x500 model.
+
+  Truth: the pose publisher sends this model's pose (world frame, ENU) on
+  /model/<instance name>/pose (gz.msgs.Pose) at 100 Hz, for the GPS baseline only.
+-->
+<sdf version="1.9">
+  <model name="x500_stereo">
+    <include merge="true">
+      <uri>x500</uri>
+    </include>
+    <link name="stereo_link">
+      <pose relative_to="base_link">0.12 0 0.242 0 0 0</pose>
+      <inertial>
+        <mass>0.030</mass>
+        <inertia><ixx>1e-5</ixx><iyy>1e-5</iyy><izz>1e-5</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia>
+      </inertial>
+      <visual name="stereo_bar">
+        <geometry><box><size>0.02 0.16 0.03</size></box></geometry>
+      </visual>
+      <sensor name="vio_imu" type="imu">
+        <gz_frame_id>stereo_link</gz_frame_id>
+        <topic>/stereo/imu</topic>
+        <always_on>1</always_on>
+        <update_rate>200</update_rate>
+        <imu>
+          <angular_velocity><x><noise type="gaussian"><mean>0</mean><stddev>0.00239964</stddev><dynamic_bias_stddev>0.000433641</dynamic_bias_stddev><dynamic_bias_correlation_time>1000.0</dynamic_bias_correlation_time></noise></x><y><noise type="gaussian"><mean>0</mean><stddev>0.00239964</stddev><dynamic_bias_stddev>0.000433641</dynamic_bias_stddev><dynamic_bias_correlation_time>1000.0</dynamic_bias_correlation_time></noise></y><z><noise type="gaussian"><mean>0</mean><stddev>0.00239964</stddev><dynamic_bias_stddev>0.000433641</dynamic_bias_stddev><dynamic_bias_correlation_time>1000.0</dynamic_bias_correlation_time></noise></z></angular_velocity>
+          <linear_acceleration><x><noise type="gaussian"><mean>0</mean><stddev>0.0282843</stddev><dynamic_bias_stddev>0.067082</dynamic_bias_stddev><dynamic_bias_correlation_time>1000.0</dynamic_bias_correlation_time></noise></x><y><noise type="gaussian"><mean>0</mean><stddev>0.0282843</stddev><dynamic_bias_stddev>0.067082</dynamic_bias_stddev><dynamic_bias_correlation_time>1000.0</dynamic_bias_correlation_time></noise></y><z><noise type="gaussian"><mean>0</mean><stddev>0.0282843</stddev><dynamic_bias_stddev>0.067082</dynamic_bias_stddev><dynamic_bias_correlation_time>1000.0</dynamic_bias_correlation_time></noise></z></linear_acceleration>
+        </imu>
+      </sensor>
+    </link>
+    <joint name="stereo_joint" type="fixed">
+      <parent>base_link</parent>
+      <child>stereo_link</child>
+    </joint>
+    <link name="left_camera_link">
+      <pose relative_to="stereo_link">0 0.06 0 0 0 0</pose>
+      <inertial>
+        <mass>0.010</mass>
+        <inertia><ixx>1e-6</ixx><iyy>1e-6</iyy><izz>1e-6</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia>
+      </inertial>
+      <visual name="left_lens">
+        <pose>0.005 0 0 0 1.5707963 0</pose>
+        <geometry><cylinder><radius>0.008</radius><length>0.01</length></cylinder></geometry>
+      </visual>
+      <sensor name="left" type="camera">
+        <gz_frame_id>left_camera_link</gz_frame_id>
+        <topic>/stereo/left/image_raw</topic>
+        <always_on>1</always_on>
+        <update_rate>20</update_rate>
+        <camera>
+          <camera_info_topic>/stereo/left/camera_info</camera_info_topic>
+          <horizontal_fov>1.5707963</horizontal_fov>
+          <image><width>640</width><height>480</height><format>L8</format></image>
+          <clip><near>0.1</near><far>500</far></clip>
+          <noise><type>gaussian</type><mean>0.0</mean><stddev>0.007</stddev></noise>
+        </camera>
+      </sensor>
+    </link>
+    <joint name="left_camera_joint" type="fixed">
+      <parent>stereo_link</parent>
+      <child>left_camera_link</child>
+    </joint>
+    <link name="right_camera_link">
+      <pose relative_to="stereo_link">0 -0.06 0 0 0 0</pose>
+      <inertial>
+        <mass>0.010</mass>
+        <inertia><ixx>1e-6</ixx><iyy>1e-6</iyy><izz>1e-6</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia>
+      </inertial>
+      <visual name="right_lens">
+        <pose>0.005 0 0 0 1.5707963 0</pose>
+        <geometry><cylinder><radius>0.008</radius><length>0.01</length></cylinder></geometry>
+      </visual>
+      <sensor name="right" type="camera">
+        <gz_frame_id>right_camera_link</gz_frame_id>
+        <topic>/stereo/right/image_raw</topic>
+        <always_on>1</always_on>
+        <update_rate>20</update_rate>
+        <camera>
+          <camera_info_topic>/stereo/right/camera_info</camera_info_topic>
+          <horizontal_fov>1.5707963</horizontal_fov>
+          <image><width>640</width><height>480</height><format>L8</format></image>
+          <clip><near>0.1</near><far>500</far></clip>
+          <noise><type>gaussian</type><mean>0.0</mean><stddev>0.007</stddev></noise>
+        </camera>
+      </sensor>
+    </link>
+    <joint name="right_camera_joint" type="fixed">
+      <parent>stereo_link</parent>
+      <child>right_camera_link</child>
+    </joint>
+    <plugin filename="gz-sim-pose-publisher-system" name="gz::sim::systems::PosePublisher">
+      <publish_link_pose>false</publish_link_pose>
+      <publish_visual_pose>false</publish_visual_pose>
+      <publish_collision_pose>false</publish_collision_pose>
+      <publish_sensor_pose>false</publish_sensor_pose>
+      <publish_model_pose>true</publish_model_pose>
+      <publish_nested_model_pose>false</publish_nested_model_pose>
+      <use_pose_vector_msg>false</use_pose_vector_msg>
+      <static_publisher>false</static_publisher>
+      <update_frequency>100</update_frequency>
+    </plugin>
+  </model>
+</sdf>
