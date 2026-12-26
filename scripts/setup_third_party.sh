@@ -68,7 +68,7 @@ while read -r name rest || [[ -n ${name:-} ]]; do  # keep a last line with no ne
         F["$name.${kv%%=*}"]=${kv#*=}
     done
     case ${F[$name.kind]:-} in
-        cmake|orbslam3) for k in url commit; do
+        cmake|orbslam3|source) for k in url commit; do
                    [[ -n ${F[$name.$k]:-} ]] || die "$LOCK: $name needs $k="; done
                [[ ${F[$name.commit]} =~ ^[0-9a-f]{40}$ ]] \
                    || die "$LOCK: $name commit must be a full 40-hex hash" ;;
@@ -79,6 +79,20 @@ while read -r name rest || [[ -n ${name:-} ]]; do  # keep a last line with no ne
                    || die "$LOCK: $name sha256 must be 64 lower-case hex digits" ;;
         *)     die "$LOCK: $name has unknown kind '${F[$name.kind]:-}'" ;;
     esac
+    if [[ -n ${F[$name.submodules]+set} ]]; then
+        [[ ${F[$name.kind]} == source && ${F[$name.submodules]} == recursive ]] \
+            || die "$LOCK: $name: submodules= is only for kind=source and must be 'recursive'"
+    fi
+    # venv= (kind=pip) and prefix= (kind=cmake) name a directory under
+    # third_party/opt/: a plain name, so a typo can never point elsewhere
+    for k in venv prefix; do
+        [[ -n ${F[$name.$k]+set} ]] || continue
+        v=${F[$name.$k]}
+        [[ $v =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && $v != *..* ]] \
+            || die "$LOCK: $name: $k='$v' must be a plain directory name (third_party/opt/<name>)"
+        case $k:${F[$name.kind]} in venv:pip|prefix:cmake) ;;
+            *) die "$LOCK: $name: $k= does not apply to kind=${F[$name.kind]}" ;; esac
+    done
     IFS=, read -r -a ds <<< "${F[$name.deps]:-}"
     for d in "${ds[@]}"; do
         [[ -z $d ]] && continue
@@ -121,6 +135,7 @@ for n in "${SELECTED[@]}"; do
         if [[ $status != "install ok installed" ]]; then missing_apt+=("$p"); fi
     done
     case ${F[$n.kind]} in
+        source) need_cmd git "apt-get install git" ;;
         cmake|orbslam3) need_cmd git "apt-get install git"; need_cmd cmake "apt-get install cmake"
                need_cmd c++ "apt-get install build-essential"
                need_cmd tar "apt-get install tar" ;;
@@ -203,15 +218,15 @@ check_tree_matches_patches() {  # name src patchfile...
     done <<< "$status"
 }
 
-uninstall_previous() {  # build dir: remove what the last install of it put in $PREFIX
+uninstall_previous() {  # build dir [prefix]: remove what the last install of it put there
     # cmake --install skips a file whose destination looks up to date by
     # timestamp, so a rebuilt-but-same-size header could silently stay old.
     # Removing the previous install first makes every rebuild install fresh.
-    local m=$1/install_manifest.txt f
+    local m=$1/install_manifest.txt f pfx=${2:-$PREFIX}
     [[ -f $m ]] || return 0
     while IFS= read -r f || [[ -n $f ]]; do
         [[ -z $f ]] && continue
-        [[ $f == "$PREFIX"/* ]] || die "install manifest $m lists $f outside $PREFIX"
+        [[ $f == "$pfx"/* ]] || die "install manifest $m lists $f outside $pfx"
         rm -f -- "$f"
     done < "$m"
     rm -f -- "$m"
@@ -239,6 +254,11 @@ deps_stamp() {  # name -> one line per dependency: its name and stamp hash
 do_cmake() {
     local name=$1 url=${F[$1.url]} commit=${F[$1.commit]}
     local src=$TP/src/$name build=$TP/build/$name stamp=$TP/stamps/$name
+    # prefix=<dir>: install into third_party/opt/<dir> instead of the shared
+    # prefix (step-4: the XRCE agent's superbuild brings its own Fast DDS,
+    # which must not shadow ROS 2's)
+    local pfx=$PREFIX
+    if [[ -n ${F[$name.prefix]:-} ]]; then pfx=$TP/opt/${F[$name.prefix]}; fi
     local -a args=()
     IFS=, read -r -a args <<< "${F[$name.cmake]:-}"
     fetch_source "$name" "$url" "$commit" "$src"
@@ -251,6 +271,7 @@ do_cmake() {
         echo "name=$name"
         echo "commit=$commit"
         echo "cmake=${F[$name.cmake]:-}"
+        if [[ $pfx != "$PREFIX" ]]; then echo "prefix=$pfx"; fi
         for p in "${used[@]}"; do echo "patch=$(basename "$p") $(sha256_of < "$p")"; done
         echo "tree=$(git -C "$src" diff HEAD --binary | sha256_of)"
         deps_stamp "$name"
@@ -262,9 +283,9 @@ do_cmake() {
     echo "[build] $name @ ${commit:0:12}"
     rm -f -- "$stamp"
     cmake -S "$src" -B "$build" -DCMAKE_BUILD_TYPE=Release \
-        -DCMAKE_INSTALL_PREFIX="$PREFIX" -DCMAKE_PREFIX_PATH="$PREFIX" "${args[@]}"
+        -DCMAKE_INSTALL_PREFIX="$pfx" -DCMAKE_PREFIX_PATH="$PREFIX" "${args[@]}"
     cmake --build "$build" -j "$JOBS"
-    uninstall_previous "$build"
+    uninstall_previous "$build" "$pfx"
     cmake --install "$build"
     printf '%s\n' "$want" > "$stamp.tmp"
     mv "$stamp.tmp" "$stamp"
@@ -347,9 +368,14 @@ do_orbslam3() {
 # ---- kind=pip ------------------------------------------------------------
 do_pip() {
     local name=$1 req=$LOCK_DIR/${F[$1.requirements]} stamp=$TP/stamps/$1
+    # venv=<dir>: a venv of its own in third_party/opt/<dir> (step-4: PX4's
+    # build tools pin other numpy/jinja2 versions than evo); default $VENV
+    local VENV=$VENV
+    if [[ -n ${F[$name.venv]:-} ]]; then VENV=$TP/opt/${F[$name.venv]}; fi
     [[ -f $req ]] || die "$name: requirements file not found: $req"
     local want
-    want=$(echo "name=$name"; echo "python=$("$PYTHON" -V 2>&1)"; echo "req=$(sha256_of < "$req")")
+    want=$(echo "name=$name"; echo "python=$("$PYTHON" -V 2>&1)"; echo "req=$(sha256_of < "$req")"
+           if [[ -n ${F[$name.venv]:-} ]]; then echo "venv=$VENV"; fi)
     if [[ -f $stamp ]] && [[ $(cat "$stamp") == "$want" ]] && [[ -x $VENV/bin/python ]] \
         && "$VENV/bin/python" - "$req" <<'PY'
 import sys
@@ -390,8 +416,70 @@ PY
             rm -rf -- "$VENV"
         fi
     fi
-    [[ -x $VENV/bin/python ]] || "$PYTHON" -m venv "$VENV"
+    [[ -x $VENV/bin/python ]] || { mkdir -p "$(dirname "$VENV")"; "$PYTHON" -m venv "$VENV"; }
     "$VENV/bin/python" -m pip install --disable-pip-version-check -q -r "$req"
+    printf '%s\n' "$want" > "$stamp.tmp"
+    mv "$stamp.tmp" "$stamp"
+}
+
+# ---- kind=source ---------------------------------------------------------
+# Fetch only (step-4: PX4-Autopilot, px4_msgs): third_party/src/<name> at
+# the pinned commit, local patches applied, nothing built or installed here
+# (PX4 builds in its own tree with `make px4_sitl`, px4_msgs in the ROS 2
+# build). submodules=recursive: every submodule, nested ones too, checked
+# out at the commit its superproject records, so the one pinned commit pins
+# them all. "Complete" = stamp matches and no submodule is uninitialised.
+# A submodule at another commit than recorded is a hand edit: fail loud.
+check_submodules_pinned() {  # name src
+    local name=$1 src=$2 bad
+    # git sets $displaypath and $sha1 (the recorded commit) per submodule
+    bad=$(git -C "$src" submodule foreach --quiet --recursive \
+        'h=$(git rev-parse HEAD); if [ "$h" != "$sha1" ]; then echo "  $displaypath is at $h, the superproject records $sha1"; fi')
+    [[ -z $bad ]] || die "$name: submodules moved away from the commits $src records:
+$bad
+  Keep any local change as a patch, then: git -C $src submodule update --init --recursive"
+}
+
+submodules_missing() {  # src -> 0 if any submodule is not initialised
+    git -C "$1" submodule status --recursive | grep -q '^-'
+}
+
+do_source() {
+    local name=$1 url=${F[$1.url]} commit=${F[$1.commit]} sub=${F[$1.submodules]:-}
+    local src=$TP/src/$name stamp=$TP/stamps/$name missing=no
+    fetch_source "$name" "$url" "$commit" "$src"
+    if [[ $sub == recursive ]]; then
+        check_submodules_pinned "$name" "$src"
+        if submodules_missing "$src"; then missing=yes; fi
+    fi
+    apply_patches "$name" "$src"
+    local -a used=("${USED_PATCHES[@]}")
+    check_tree_matches_patches "$name" "$src" "${used[@]}"
+    local want p
+    want=$(
+        echo "name=$name"
+        echo "kind=source"
+        echo "commit=$commit"
+        echo "submodules=$sub"
+        for p in "${used[@]}"; do echo "patch=$(basename "$p") $(sha256_of < "$p")"; done
+        echo "tree=$(git -C "$src" diff HEAD --binary | sha256_of)"
+    )
+    if [[ $missing == no ]] && [[ -f $stamp ]] && [[ $(cat "$stamp") == "$want" ]]; then
+        echo "[skip] $name: source at ${commit:0:12}${sub:+ with submodules}, stamp matches"
+        return 0
+    fi
+    echo "[build] $name: source @ ${commit:0:12}${sub:+ with submodules}"
+    rm -f -- "$stamp"
+    if [[ $sub == recursive ]]; then
+        # --depth 1 fetches just the recorded commits; a server that refuses
+        # a shallow fetch by hash gets a second, full try
+        git -C "$src" submodule update -q --init --recursive --depth 1 --jobs "$JOBS" \
+            || git -C "$src" submodule update -q --init --recursive --jobs "$JOBS"
+        check_submodules_pinned "$name" "$src"
+        if submodules_missing "$src"; then
+            die "$name: some submodules are still not initialised in $src"
+        fi
+    fi
     printf '%s\n' "$want" > "$stamp.tmp"
     mv "$stamp.tmp" "$stamp"
 }
@@ -442,6 +530,7 @@ for n in "${SELECTED[@]}"; do
         cmake)    do_cmake "$n" ;;
         orbslam3) do_orbslam3 "$n" ;;
         pip)      do_pip "$n" ;;
+        source)   do_source "$n" ;;
     esac
 done
 echo "done: ${SELECTED[*]}"

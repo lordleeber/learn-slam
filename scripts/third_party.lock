@@ -1,12 +1,18 @@
 # third_party.lock — every third-party component, pinned. Read by
 # scripts/setup_third_party.sh. One component per line:
-#   <name> kind=<cmake|orbslam3|pip|archive> key=value ...
+#   <name> kind=<cmake|orbslam3|source|pip|archive> key=value ...
 # kind=cmake: url=<git url> commit=<full 40-hex commit>
 #             apt=<comma-separated Ubuntu packages it needs>
 #             cmake=<comma-separated extra CMake arguments>
 # kind=orbslam3: like cmake (url, commit, apt, cmake), but replays ORB-SLAM3's
 #             build.sh, which builds into its own source tree (no install).
 # kind=pip:   requirements=<file next to this lock, every package ==pinned>
+#             venv=<dir>: its own venv in third_party/opt/<dir> (default .venv)
+#             prefix=<dir>: install into third_party/opt/<dir>, not the
+#             shared third_party/install/ (a plain directory name)
+# kind=source: url=, commit= as for cmake; fetched (and patched) only, never
+#             built here. submodules=recursive: every submodule at the
+#             commit the superproject records.
 # kind=archive: url=<prebuilt archive> sha256=<64 hex> check=<file that must
 #             exist after unpacking> apt_file=<file next to this lock, one
 #             apt package per line>; unpacked to third_party/opt/<name>/
@@ -35,6 +41,20 @@
 #   baseline machine. GitHub publishes no checksum for it: the sha256 is the
 #   one of the first download (2026-12-25), as for EuRoC. Built for Python
 #   3.12 (Ubuntu 24.04's): run it with python3 = python3.12 (see CLAUDE.md).
+# Added in step-4 (checked 2026-12-26 with git ls-remote):
+#   PX4-Autopilot v1.17.0 (tag v1.17.0^{} -> d6f12ad1, the version poyi chose),
+#   kind=source with all 39 submodules (nested included) at the commits it
+#   records: built in its own tree by scripts/build_px4_sitl.sh, not here.
+#   Its Python build tools: requirements-px4.in (PX4's own list) pinned in
+#   requirements-px4-lock.txt, in a venv of their own (third_party/opt/px4-venv).
+#   px4_msgs: head of branch release/1.17 (86d8239e, 2026-12-26); built with
+#   the ROS 2 packages (scripts/build_ros2_pkgs.sh).
+#   Micro-XRCE-DDS-Agent v2.4.3 (lightweight tag -> 73622810): the version
+#   PX4 v1.17.0's docs/en/middleware/uxrce_dds.md gives for ROS 2 Jazzy (the
+#   PX4 client is v2.x, not compatible with Agent v3). Its default superbuild
+#   fetches the Fast CDR / Fast DDS / foonathan_memory versions its own
+#   CMakeLists pins, at build time from GitHub; installed to
+#   third_party/opt/xrce_agent so that Fast DDS never shadows ROS 2's.
 # Build choices that keep the result the same on every machine:
 #   USE_CUDA=OFF (Ceres would otherwise pick CUDA up only where it is
 #   installed), GTSAM_BUILD_WITH_MARCH_NATIVE=OFF (binaries portable, and
@@ -49,3 +69,7 @@ sophus  kind=cmake url=https://github.com/strasdat/Sophus commit=d0b7315a0d90fc6
 pangolin kind=cmake url=https://github.com/stevenlovegrove/Pangolin commit=3667bb76edcc3e4111d2bee7935ce204f04026d9 apt=libeigen3-dev,libgl1-mesa-dev,libegl1-mesa-dev,libwayland-dev,libxkbcommon-dev,wayland-protocols,libepoxy-dev,libglew-dev cmake=-DBUILD_TOOLS=OFF,-DBUILD_EXAMPLES=OFF,-DBUILD_TESTS=OFF,-DBUILD_PANGOLIN_PYTHON=OFF,-DCMAKE_INSTALL_RPATH=$ORIGIN
 orbslam3 kind=orbslam3 url=https://github.com/UZ-SLAMLab/ORB_SLAM3 commit=4452a3c4ab75b1cde34e5505a36ec3f9edcdc4c4 deps=pangolin apt=libopencv-dev,libeigen3-dev,libboost-serialization-dev,libssl-dev
 ros2    kind=archive url=https://github.com/ros2/ros2/releases/download/release-jazzy-20260618/ros2-jazzy-20260618-linux-noble-amd64.tar.bz2 sha256=1c0a5605c75dec05f6dba5806d8b9e121acd47df4e04b2ee3e765b81a12d429c check=setup.bash apt_file=ros2-jazzy.apt
+px4py   kind=pip   requirements=requirements-px4-lock.txt venv=px4-venv apt=python3-venv
+px4     kind=source url=https://github.com/PX4/PX4-Autopilot commit=d6f12ad1c4f70ad3230afd7d86e971421e02fef4 submodules=recursive apt=
+px4_msgs kind=source url=https://github.com/PX4/px4_msgs commit=86d8239e962f6939e05c3737784f60c02fa884db apt=
+xrce_agent kind=cmake url=https://github.com/eProsima/Micro-XRCE-DDS-Agent commit=73622810d984349b80bbac0ef55fc0b694d62222 prefix=xrce_agent apt= cmake=-DCMAKE_INSTALL_RPATH=$ORIGIN/../lib

@@ -65,6 +65,8 @@ def world(tmp_path):
         "LEARN_SLAM_LOCK": str(lock),
         "LEARN_SLAM_THIRD_PARTY": str(w["tp"]),
         "LEARN_SLAM_PATCHES": str(w["patches"]),
+        # never the repo's .venv: a pip line in a test lock would recreate it
+        "LEARN_SLAM_VENV": str(tmp_path / "venv"),
     }
     return w
 
@@ -622,3 +624,208 @@ def test_real_lock_pins_ros2_jazzy_archive():
     apt = SCRIPTS / f["apt_file"]
     pkgs = [l.strip() for l in apt.read_text().splitlines() if l.strip() and not l.startswith("#")]
     assert pkgs and all(re.fullmatch(r"[a-z0-9][a-z0-9.+-]+", p) for p in pkgs)
+
+
+# ---- step-4: kind=source (PX4, px4_msgs), pip venv=, cmake prefix= ------------
+# Spec (ROADMAP step-4): PX4-Autopilot pinned at v1.17.0 (commit d6f12ad1...)
+# WITH its submodules; px4_msgs pinned on release/1.17; Micro-XRCE-DDS-Agent
+# pinned at a commit (v2.4.3, the version PX4's uxrce_dds.md gives for Jazzy).
+# PX4 and px4_msgs are not CMake installs: PX4 is built by `make px4_sitl`
+# inside its own tree, px4_msgs by the ROS 2 build. So kind=source only
+# fetches (and patches): third_party/src/<name> at the pinned commit, every
+# submodule at the commit the superproject records (submodules=recursive).
+# PX4's Python build tools go into their own venv (venv=), never into the
+# evo .venv. The agent's superbuild installs its own Fast DDS; it must not
+# land in third_party/install/, where it could shadow ROS 2's (prefix=).
+
+def make_repo(path, files, msg="v1"):
+    path.mkdir(parents=True)
+    for k, v in files.items():
+        (path / k).write_text(v)
+    git("init", "-q", "-b", "main", cwd=path)
+    git("add", ".", cwd=path)
+    git("commit", "-q", "-m", msg, cwd=path)
+    git("config", "uploadpack.allowAnySHA1InWant", "true", cwd=path)
+    return subprocess.run(["git", "rev-parse", "HEAD"], cwd=path, check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
+# local file:// submodules are refused by default since git 2.38.1
+FILE_PROTOCOL = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "protocol.file.allow",
+                 "GIT_CONFIG_VALUE_0": "always"}
+
+
+@pytest.fixture
+def src_world(tmp_path):
+    sub = tmp_path / "srv" / "sublib"
+    sub_commit = make_repo(sub, {"sub.h": "int sub = 1;\n"})
+    sup = tmp_path / "srv" / "autopilot"
+    make_repo(sup, {"main.c": "int main(void) { return 0; }\n"})
+    subprocess.run(["git", "-c", "protocol.file.allow=always", "submodule", "add", "-q",
+                    f"file://{sub}", "ext/sublib"], cwd=sup, check=True, capture_output=True)
+    git("commit", "-q", "-m", "add submodule", cwd=sup)
+    commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=sup, check=True,
+                            capture_output=True, text=True).stdout.strip()
+    lock = tmp_path / "third_party.lock"
+    lock.write_text(f"autopilot kind=source url=file://{sup} commit={commit} "
+                    "submodules=recursive apt=\n")
+    w = {"root": tmp_path, "sup": sup, "sub": sub, "commit": commit,
+         "sub_commit": sub_commit, "lock": lock, "tp": tmp_path / "third_party",
+         "patches": tmp_path / "patches"}
+    w["env"] = {"LEARN_SLAM_LOCK": str(lock), "LEARN_SLAM_THIRD_PARTY": str(w["tp"]),
+                "LEARN_SLAM_PATCHES": str(w["patches"]), **FILE_PROTOCOL}
+    return w
+
+
+def src_dir(w):
+    return w["tp"] / "src" / "autopilot"
+
+
+def head_of(path):
+    return subprocess.run(["git", "rev-parse", "HEAD"], cwd=path, capture_output=True,
+                          text=True).stdout.strip()
+
+
+def test_source_kind_fetches_commit_and_submodules_and_installs_nothing(src_world):
+    r = setup(src_world)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert head_of(src_dir(src_world)) == src_world["commit"]
+    assert (src_dir(src_world) / "ext" / "sublib" / "sub.h").read_text() == "int sub = 1;\n"
+    assert head_of(src_dir(src_world) / "ext" / "sublib") == src_world["sub_commit"]
+    assert not (src_world["tp"] / "install").exists() or not any((src_world["tp"] / "install").iterdir())
+    assert "[build] autopilot" in r.stdout
+
+
+def test_source_kind_second_run_skips(src_world):
+    assert setup(src_world).returncode == 0
+    r = setup(src_world)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "[skip] autopilot" in r.stdout
+
+
+def test_source_kind_uninitialised_submodule_is_fetched_again(src_world):
+    assert setup(src_world).returncode == 0
+    subprocess.run(["git", "submodule", "deinit", "-q", "-f", "ext/sublib"],
+                   cwd=src_dir(src_world), check=True, capture_output=True)
+    assert not (src_dir(src_world) / "ext" / "sublib" / "sub.h").exists()
+    r = setup(src_world)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "[build] autopilot" in r.stdout
+    assert (src_dir(src_world) / "ext" / "sublib" / "sub.h").exists()
+
+
+def test_source_kind_submodule_moved_by_hand_fails_loud(src_world):
+    assert setup(src_world).returncode == 0
+    sm = src_dir(src_world) / "ext" / "sublib"
+    (sm / "sub.h").write_text("int sub = 2;\n")
+    git("commit", "-q", "-am", "local change", cwd=sm)
+    r = setup(src_world)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "ext/sublib" in r.stderr and src_world["sub_commit"][:12] in r.stderr
+
+
+def test_source_kind_hand_edit_without_patch_fails_loud(src_world):
+    assert setup(src_world).returncode == 0
+    (src_dir(src_world) / "main.c").write_text("int main(void) { return 1; }\n")
+    r = setup(src_world)
+    assert r.returncode == 1
+    assert "main.c" in r.stderr and "patch" in r.stderr
+
+
+def test_source_kind_applies_patch_and_new_patch_reruns(src_world):
+    d = src_world["patches"] / "autopilot"
+    d.mkdir(parents=True)
+    (d / "0001-exit-code.patch").write_text(
+        "--- a/main.c\n+++ b/main.c\n@@ -1 +1 @@\n"
+        "-int main(void) { return 0; }\n+int main(void) { return 3; }\n")
+    r = setup(src_world)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "return 3" in (src_dir(src_world) / "main.c").read_text()
+    r = setup(src_world)
+    assert "[skip] autopilot" in r.stdout
+    (d / "0002-comment.patch").write_text(
+        "--- a/main.c\n+++ b/main.c\n@@ -1 +1,2 @@\n"
+        "+/* patched */\n int main(void) { return 3; }\n")
+    r = setup(src_world)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "[build] autopilot" in r.stdout
+
+
+def test_source_kind_without_submodules_key_leaves_them_out(src_world):
+    src_world["lock"].write_text(src_world["lock"].read_text().replace(" submodules=recursive", ""))
+    r = setup(src_world)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not (src_dir(src_world) / "ext" / "sublib" / "sub.h").exists()
+
+
+def test_source_kind_bad_submodules_value_is_a_lock_error(src_world):
+    src_world["lock"].write_text(src_world["lock"].read_text().replace("=recursive", "=yes"))
+    r = setup(src_world)
+    assert r.returncode == 1 and "submodules" in r.stderr
+
+
+def test_pip_kind_venv_key_makes_its_own_venv(world, tmp_path):
+    req = world["root"] / "req-empty.txt"
+    req.write_text("# nothing to install\n")
+    world["lock"].write_text(f"tools kind=pip requirements={req.name} venv=tools-venv apt=\n")
+    default = tmp_path / "default-venv"
+    env = dict(world["env"], LEARN_SLAM_VENV=str(default))
+    r = run(["bash", SCRIPT], env=env, timeout=300)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (world["tp"] / "opt" / "tools-venv" / "bin" / "python").exists()
+    assert not default.exists()
+    r = run(["bash", SCRIPT], env=env, timeout=300)
+    assert "[skip] tools" in r.stdout
+
+
+@pytest.mark.parametrize("bad", ["../x", "/abs", "a/b", ""])
+def test_pip_and_cmake_dir_keys_must_be_plain_names(world, bad):
+    req = world["root"] / "req-empty.txt"
+    req.write_text("\n")
+    world["lock"].write_text(f"tools kind=pip requirements={req.name} venv={bad} apt=\n")
+    r = setup(world)
+    assert r.returncode == 1 and "venv" in r.stderr
+
+
+def test_cmake_kind_prefix_key_installs_outside_the_shared_prefix(world):
+    world["lock"].write_text(world["lock"].read_text().replace(" apt=", " prefix=fake-agent apt="))
+    r = setup(world)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (world["tp"] / "opt" / "fake-agent" / "include" / "fakelib.h").exists()
+    assert not installed_header(world).exists()
+    r = setup(world)
+    assert "[skip] fakelib" in r.stdout
+
+
+def test_real_lock_pins_px4_px4_msgs_and_xrce_agent():
+    lock = SCRIPTS / "third_party.lock"
+    rows = {}
+    for l in lock.read_text().splitlines():
+        if l and not l.startswith("#"):
+            name, *kv = l.split()
+            rows[name] = dict(x.split("=", 1) for x in kv)
+    px4 = rows["px4"]
+    assert px4["kind"] == "source" and px4["submodules"] == "recursive"
+    assert px4["url"] == "https://github.com/PX4/PX4-Autopilot"
+    assert px4["commit"] == "d6f12ad1c4f70ad3230afd7d86e971421e02fef4"  # v1.17.0
+    msgs = rows["px4_msgs"]
+    assert msgs["kind"] == "source" and msgs["url"] == "https://github.com/PX4/px4_msgs"
+    assert re.fullmatch(r"[0-9a-f]{40}", msgs["commit"])
+    agent = rows["xrce_agent"]
+    assert agent["kind"] == "cmake"
+    assert agent["url"] == "https://github.com/eProsima/Micro-XRCE-DDS-Agent"
+    assert agent["commit"] == "73622810d984349b80bbac0ef55fc0b694d62222"  # v2.4.3
+    assert agent.get("prefix") and agent["prefix"] != "install"
+    py = rows["px4py"]
+    assert py["kind"] == "pip" and py.get("venv")
+    req = SCRIPTS / py["requirements"]
+    pins = [l.split("#")[0].strip() for l in req.read_text().splitlines()]
+    pins = [p for p in pins if p]
+    assert pins and all(re.fullmatch(r"[A-Za-z0-9_.\-\[\]]+==[A-Za-z0-9_.+\-]+", p) for p in pins), pins
+    names = {p.split("==")[0].lower().replace("_", "-") for p in pins}
+    # what PX4 v1.17.0's Tools/setup/requirements.txt asks for (the build tools)
+    for need in ("empy", "jinja2", "kconfiglib", "pyros-genmsg", "pyyaml", "jsonschema",
+                 "nunavut", "numpy", "packaging", "toml", "lark"):
+        assert need in names, need
+    empy = next(p for p in pins if p.lower().startswith("empy=="))
+    assert empy.split("==")[1].startswith("3."), "PX4 needs empy < 4"
