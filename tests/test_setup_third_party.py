@@ -470,6 +470,13 @@ def test_orbslam3_patch_0005_also_counts_the_full_inertial_ba_map_update():
     i = next(k for k, l in enumerate(body) if l.startswith("+") and "IncreaseScaledRotationIdx()" in l)
     assert any("IncreaseChangeIndex" in l for l in body[i + 1:i + 3]), "not at the end of InitializeIMU"
     assert "IncreaseScaledRotationIdx" in "\n".join(l for l in by_file["include/Map.h"].splitlines() if l.startswith("+"))
+    # self-review: the definition must be in the patch too (else only the
+    # ORB-SLAM3 link fails), taking the map's mutex like the getter
+    map_cc = "\n".join(l[1:] for l in by_file["src/Map.cc"].splitlines() if l.startswith("+"))
+    body = map_cc.split("void Map::IncreaseScaledRotationIdx()", 1)
+    assert len(body) == 2, "Map.cc does not define IncreaseScaledRotationIdx"
+    fn = body[1].split("}", 1)[0]
+    assert "unique_lock<mutex> lock(mMutexMap);" in fn and "mnScaledRotationIdx++" in fn
 
 
 def test_interrupted_vocabulary_unpack_does_not_block_the_next_run(orb_world, tmp_path):

@@ -836,10 +836,11 @@ pgrep: no process left behind  <span class="n">4</span></pre></div>
 <figcaption>圖 3.6 — V1_02_medium、stereo_inertial、第四批第 1 次（<code>out/ros2_euroc/V1_02_medium/stereo_inertial/run1</code>）。虛線是節點的標記：IMU 初始化、VIBA 1、VIBA 2 各兩條（先轉正縮放，再換成全域慣性 BA 的結果），最後兩條是迴環修正與全域 BA 結束。產生方式：<code>fig_jumps.py</code>（不在 repo 裡，和其他圖一樣放在教學頁的產生器旁）。</figcaption>
 </figure>
 <div class="tw"><table>
-<tr><th>時間（從第一筆收到的位姿起）</th><th>位姿數</th><th>用最終座標系看的誤差中位數</th><th>發生了什麼</th></tr>
-<tr><td>0～2.30 s</td><td>47</td><td>1.44 m</td><td>IMU 還沒初始化：座標系是第一個關鍵影格的相機，沒有對齊重力</td></tr>
+<tr><th>時間（從第一筆收到的位姿起；含起點、不含終點）</th><th>位姿數</th><th>用最終座標系看的誤差中位數</th><th>發生了什麼</th></tr>
+<tr><td>0～2.35 s</td><td>47</td><td>1.44 m</td><td>IMU 還沒初始化：座標系是第一個關鍵影格的相機，沒有對齊重力</td></tr>
 <tr><td>2.35～5.50 s</td><td>63</td><td>1.05 m</td><td>IMU 初始化之後</td></tr>
-<tr><td>5.55～15.60 s</td><td>202</td><td>1.01 m</td><td>VIBA 1 之後</td></tr>
+<tr><td>5.50～5.55 s</td><td>1</td><td>1.04 m</td><td>VIBA 1 轉正之後、全域慣性 BA 換掉關鍵影格之前</td></tr>
+<tr><td>5.55～15.60 s</td><td>202</td><td>1.01 m</td><td>VIBA 1 完成</td></tr>
 <tr><td>15.60～15.75 s</td><td>2</td><td>0.93 m</td><td>VIBA 2 轉正之後、全域慣性 BA 換掉關鍵影格之前</td></tr>
 <tr><td>15.75～48.65 s</td><td>658</td><td>0.017 m</td><td>VIBA 2 完成</td></tr>
 <tr><td>48.65～49.35 s</td><td>14</td><td>0.017 m</td><td>迴環修正：座標系幾乎沒動</td></tr>
