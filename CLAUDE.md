@@ -40,6 +40,9 @@ scripts/build_px4_msgs.sh            # px4_msgs（純 CMake）
 scripts/build_ros_gz.sh              # ros_gz_bridge 與它要的 8 個套件（純 CMake）
 scripts/run_sitl_gps_square.sh       # Gazebo＋PX4＋agent＋bridge，自動飛 20 m 方形、錄 bag（step-4 基線；--sim sih 不用 Gazebo）
 tools/sitl_gps_report.py <batch>     # GPS 誤差（PX4 的 ULog）、感測器頻率與時間戳（bag）
+scripts/run_sitl_perfect_ev_hold.sh  # x500_vision 的 Gazebo 真值當外部視覺、關 GPS，Position 模式定點 60 秒（step-5；--gps flight-off、--ev-off-at S）
+tools/sitl_ev_report.py <batch>      # 融合旗標、定點漂移、估計誤差、反例時間點（全部從 PX4 的 ULog）
+tools/time_lag.py <run dir>          # 估計和真值的時間差（step-4 的 0.12 s 是 EKF2_GPS_DELAY 預設 110 ms）
 ```
 
 - step-4 的 PX4 環境：`source scripts/px4_env.sh`（ros2_env.sh ＋ px4_msgs ＋ ros_gz，匯出 `PX4_BUILD`、`XRCE_AGENT`）。
@@ -47,6 +50,10 @@ tools/sitl_gps_report.py <batch>     # GPS 誤差（PX4 的 ULog）、感測器�
   `Acquire::https::packages.osrfoundation.org::Proxy`。PX4 的 Python 建置工具在自己的 venv（`third_party/opt/px4-venv`），不在 `.venv`。
   `kind=source` 的元件（PX4 含 39 個子模組、px4_msgs、ros_gz 等）只抓不建；PX4 的本地修改放 `patches/px4/`（目前 airframe 4090）。
   PX4 經 uXRCE-DDS 發出的時間戳是 agent 的牆鐘、會漂，要比 Gazebo 時間的東西用 PX4 的 ULog（`tools/sitl_gps_report.py` 就是這樣）。
+- step-5：EKF2 參數放 `scripts/px4_ev.params`（一行一個、附原因），run 腳本以 `PX4_PARAM_*` 傳入後讀回確認；要重開才生效的讀回不對就算啟動失敗。
+  SITL 的 GPS 與真值時間戳都是 PX4 收到的那一刻，延遲參數（`EKF2_GPS_DELAY`、`EKF2_EV_DELAY`）要設 0。
+  `failure gps off` 在 Gazebo Harmonic 沒人處理；飛行中關 GPS 用 `param set EKF2_GPS_CTRL 0`。
+  兩支 SITL run 腳本共用 `scripts/sitl_common.sh`（程序群組、Gazebo／PX4 啟動、殘留檢查）。批次跑著時別在別的指令裡寫到 `<out>/run<i>/` 的路徑：殘留檢查會把它當成殘留。
 - `setup_third_party.sh` 缺系統套件時會停下並印出 `sudo apt-get install ...`，不會自己裝。
   目前需要：`python3-venv libeigen3-dev libgoogle-glog-dev libgflags-dev libsuitesparse-dev liblapack-dev libblas-dev`，
   Pangolin 與 ORB-SLAM3 另外要 `libgl1-mesa-dev libegl1-mesa-dev libwayland-dev libxkbcommon-dev wayland-protocols

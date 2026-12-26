@@ -725,3 +725,128 @@ Gazebo 還沒裝好時，同一支腳本用 PX4 內建的 SIH 四軸（airframe 
 - 雙目的內外參只寫在模型裡，沒有用標定工具驗；`camera_info` 有錄但沒檢查內容。
 - bag 給 step-16 離線重播用，重播本身沒試。
 - `docs/step04.html` 的渲染沒有人眼看過（只過了 `scripts/check_book.py`）。
+
+## step-5：完美視覺：Gazebo 真值走 EKF2 外部視覺，關 GPS 定點（2026-12-26）
+
+**機器**：和 step-4 同一個雲端 Ubuntu 24.04 容器（4 個邏輯核心、15.7 GiB RAM、沒有 GPU）。這一步的機體 `x500_vision` 沒有相機，Gazebo 不用算圖、不帶 `--headless-rendering` 起，模擬大約跑在即時速度（一趟起飛＋定點 60 s＋降落約 95 s 牆鐘）。
+本段數字都在 `step-5` 分支上量（驗收批次的程式版本 `d5ab2b6`，2026-12-26 16:41～16:49 UTC）。
+
+### 1. 讀碼（PX4 v1.17.0，G8、G13）
+
+| 問題 | 原始碼 | 結論 |
+|---|---|---|
+| 真值訊息的座標系 | `simulation/gz_bridge/GZBridge.cpp` `odometryCallback` | `pose_frame` NED（Gazebo ENU 的 (y, x, −z)，原點是 Gazebo 世界原點）；`velocity_frame` BODY_FRD；變異數取 Gazebo 訊息的 covariance（OdometryPublisher 沒設雜訊時是 0） |
+| 真值訊息的時間戳 | 同上 | `timestamp_sample = timestamp = hrt_absolute_time()`，GZBridge 收到的那一刻；lockstep SITL 裡就是那筆位姿的模擬時間 |
+| EKF2 怎麼用這個時間戳 | `ekf2/EKF/estimator_interface.cpp` `setExtVisionData` | 放進緩衝區的時間 = `timestamp_sample − EKF2_EV_DELAY − EKF 週期的一半`；所以這裡 `EKF2_EV_DELAY` 要是 0（預設也是 0） |
+| GZBridge 什麼時候訂真值 | `GZBridge.cpp`、`parameters.c` | `SIM_GZ_EN_ODOM` 預設 1：一定訂 `/model/<機體名>/odometry_with_covariance`。機體有 OdometryPublisher 就會發到 `vehicle_visual_odometry`（G13） |
+| `failure gps off` 誰處理 | `systemcmds/failure/failure.cpp`、`simulation/simulator_mavlink`、`commander/failure_detector/FailureInjector.cpp` | 要 `SYS_FAILURE_EN 1` 才送；送出 `VEHICLE_CMD_INJECT_FAILURE` 後等 1 s 的回應。GPS 故障只有 `SimulatorMavlink`（Gazebo Classic）處理；GZBridge 不處理，FailureInjector 只管馬達 |
+
+### 2. step-4 的 0.12 s：EKF2_GPS_DELAY（G8）
+
+`setGpsData` 一樣把 GPS 的時間戳減掉 `EKF2_GPS_DELAY`，預設 **110 ms**（`params_gnss.yaml`）。GZBridge 給 `sensor_gps` 蓋的也是收到的那一刻，Gazebo 的 GPS 沒有延遲；Gazebo Harmonic 的 x500 系列 airframe 沒改這個參數（SIH 的 10040 設 0，Gazebo Classic 的 `px4-rc.mavlinksim` 設 10）。所以 EKF2 把每筆 GPS 當成 110 ms 前的位置，估計整體往前約 0.11 s。
+
+驗證：step-4 的腳本、同樣的方形，只加 `PX4_PARAM_EKF2_GPS_DELAY=0` 飛 1 次（`out/step5_gps_delay0`），用 `tools/time_lag.py` 找估計要挪多少時間才和真值重疊：
+
+| 飛行 | EKF2_GPS_DELAY | 時間差（估計領先為正） | 水平誤差 中位數 | 水平誤差 最大 |
+|---|---|---|---|---|
+| step-4 驗收第 1 / 2 / 3 次 | 110（預設） | +0.114 / +0.112 / +0.120 s | 0.63 / 0.61 / 0.65 m | 1.34 / 1.30 / 1.36 m |
+| step-5 驗證 1 次 | 0 | −0.012 s | **0.117 m** | **0.211 m** |
+
+step-4 的基線照原樣保留（那是 PX4 Gazebo 機體預設參數下的表現）；step-5 的參數檔把它設 0（下一節）。
+
+### 3. 參數（scripts/px4_ev.params，G9）
+
+一行一個、附原因；`scripts/px4_params_ev.sh --gps boot-off|on` 印出一種變化的值，run 腳本以 `PX4_PARAM_<名字>` 交給 PX4，起來後逐一 `param show` 讀回（每趟的 `px4_params.json`）。讀回不對：能即時生效的再設一次；要重開才生效的（`EKF2_HGT_REF`、`EKF2_EV_DELAY`、`EKF2_GPS_DELAY`）判啟動失敗。驗收批次每趟讀回都和檔案一致，沒有補設。
+
+| 參數 | 值 | 原因（摘要） |
+|---|---|---|
+| `EKF2_EV_CTRL` | 15 | 水平位置、垂直位置、速度、yaw 都融合；預設 0 = 靜默不融合 |
+| `EKF2_HGT_REF` | 3 | 外部視覺當高度參考；預設 1（GPS）在關 GPS 時不能用；要重開 |
+| `EKF2_GPS_CTRL` | 0（`--gps on` 給 7） | 開機就不融合 GPS |
+| `EKF2_EV_DELAY` | 0 | 時間戳已是位姿的時刻（§1） |
+| `EKF2_GPS_DELAY` | 0 | Gazebo 的 GPS 沒有延遲（§2）；飛行中關 GPS 那種在關之前兩者並用 |
+| `EKF2_EV_NOISE_MD` | 1 | 雜訊用下面三個參數；真值的 covariance 是 0，模式 0 的結果也一樣 |
+| `EKF2_EVP_NOISE` / `EVV` / `EVA` | 0.1 m / 0.1 m/s / 0.05 rad | PX4 預設，寫出來是因為模式 1 直接用它們 |
+| `SYS_FAILURE_EN` | 1 | 讓 `failure` 指令肯送（飛行中關 GPS 的那次嘗試） |
+
+### 4. 流程（scripts/run_sitl_perfect_ev_hold.sh、tools/px4_hold_flight.py）
+
+airframe `4005_gz_x500_vision`（PX4 自帶），offboard 起飛到 2.5 m、穩 2 s，切 Position 模式（`DO_SET_MODE` main mode 3），定點 `--hold` 模擬秒（節點 `use_sim_time`，跟 ros_gz bridge 的 `/clock`），`NAV_LAND`，落地解除武裝後結束。Position 模式要有手動控制來源：節點從頭到尾以 20 Hz 送置中的搖桿（`/fmu/in/manual_control_input`，`SOURCE_MAVLINK_0`）。定點中可照時間表執行 PX4 的 shell 指令（另一條執行緒，搖桿不停）。
+
+### 5. 驗收批次：開機就關 GPS，定點 60 s，連續 5 次（`out/sitl_ev_hold`，2026-12-26 16:41～16:49 UTC）
+
+全部從 PX4 的 ULog（`tools/sitl_ev_report.py`）：定點範圍是 offboard 起飛之後第一段 POSCTL；旗標是 `estimator_status_flags` 在定點範圍內為真的時間比例；機體漂移是真值（`vehicle_local_position_groundtruth`）離定點開始那一點的水平距離；估計誤差是 `vehicle_local_position` 對真值（沒有 GPS 原點，EKF2 的本地座標就是外部視覺的座標＝世界 NED，直接比）。
+
+| 次 | 狀態 | 定點長度 | EV 4 旗標為真 | GPS 3 旗標為真 | 機體漂移 中位數 | 機體漂移 最大 | 估計誤差 中位數 | 估計誤差 最大 | 垂直估計誤差 最大 |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | ok | 60.1 s | 100% | 0% | **2.1 mm** | **4.1 mm** | 0.2 mm | 0.8 mm | 2.2 mm |
+| 2 | ok | 60.1 s | 100% | 0% | **2.0 mm** | **3.4 mm** | 0.3 mm | 0.6 mm | 1.7 mm |
+| 3 | ok | 60.1 s | 100% | 0% | **2.0 mm** | **4.1 mm** | 0.3 mm | 0.7 mm | 2.3 mm |
+| 4 | ok | 60.1 s | 100% | 0% | **2.1 mm** | **4.1 mm** | 0.2 mm | 0.7 mm | 2.1 mm |
+| 5 | ok | 60.2 s | 100% | 0% | **1.8 mm** | **3.4 mm** | 0.2 mm | 0.6 mm | 2.2 mm |
+
+`tools/sitl_ev_report.py` 的摘要行：
+
+```
+{"ok": 5, "of": 5, "hold_s": [60.1, 60.1, 60.1, 60.09, 60.16], "drift_truth_median_m": [0.0021, 0.002, 0.002, 0.0021, 0.0018], "drift_truth_max_m": [0.0041, 0.0034, 0.0041, 0.0041, 0.0034], "est_error_median_m": [0.0002, 0.0003, 0.0003, 0.0002, 0.0002], "est_error_max_m": [0.0008, 0.0006, 0.0007, 0.0007, 0.0006], "ev_flags_true_share_min": 1.0, "gps_flags_true_share_max": 0.0}
+```
+
+這是「外部視覺完美」時的上限：真值沒有雜訊、沒有延遲、不丟幀，機體 60 s 只漂 2～4 mm，EKF2 的估計離真值不到 1 mm。
+
+**第一批（`out/sitl_ev_hold_batch1`，版本 `b3c6f3c`）只有 4/5**：第 4 次 `gz sim` 啟動不到 1 s 就在 gz-transport discovery 執行緒的 `getenv()` 段錯誤（PX4 還沒起），而且腳本卡在收尾：飛行節點剛用 `( exec setsid … ) &` 起，setsid 還沒執行、程序群組還不存在，`kill_group` 以為它已經結束，腳本一直 `wait` 它（手動送 SIGINT 給那個節點才繼續）。修法（`scripts/sitl_common.sh`，測試 `tests/test_sitl_common.py` 先紅後綠）：世界在時鐘 topic 出現之前死掉就重起，最多 3 次，次數寫進 `gz_start_attempts`（驗收批次 5 趟都是 1）；`kill_group` 先等群組出現，還不在就直接對程序送信號。其他 4 次的數字和驗收批次一致（漂移中位數 1.8～2.1 mm）。
+
+### 6. 兩種關 GPS（G12，`--gps flight-off`，`out/sitl_ev_hold_flightoff`）
+
+開機時融合 GPS（`EKF2_GPS_CTRL 7`）＋外部視覺，定點第 10 s `failure gps off`、第 25 s `param set EKF2_GPS_CTRL 0`，定點 60 s：
+
+| 定點中的時段 | EV 旗標為真 | `cs_gnss_pos` / `cs_gnss_vel` / `cs_gps_hgt` 為真 |
+|---|---|---|
+| 0～10 s（兩者並用） | 100% | 100% |
+| 10～25 s（`failure gps off` 之後） | 100% | **100%**：`ERROR [failure] Timeout waiting for ack`，沒有人處理 |
+| 25～60 s（`param set EKF2_GPS_CTRL 0` 之後） | 100% | 0.3%（0.1 s 內變假） |
+
+| 關法 | 在 Gazebo Harmonic 下 | EKF2 的原點 |
+|---|---|---|
+| 開機就 `EKF2_GPS_CTRL 0` | 有效，從頭沒有 GPS | 沒有 GPS 原點，本地座標＝外部視覺座標＝世界 NED |
+| 飛行中 `failure gps off` | **無效**（§1：只有 Gazebo Classic 的模擬器處理） | 不變 |
+| 飛行中 `param set EKF2_GPS_CTRL 0` | 有效，不用重開；Position 模式照常 | 留著開機時 GPS 定的原點 |
+
+這一趟機體漂移中位數 8.4 mm、最大 10.5 mm；估計誤差中位數 32.1 mm、最大 32.8 mm，幾乎是常數：報告把真值搬到 EKF 的 GPS 原點比，外部視覺的原點是世界原點，兩者差約 3 cm。這個差從哪來（可能是開機定原點那幾筆 GPS 的雜訊）沒查。
+
+### 7. 反例：定點第 20 s `param set EKF2_EV_CTRL 0`（`out/sitl_ev_hold_neg`）
+
+| 事件（從設 0 起算） | 時間 |
+|---|---|
+| `cs_ev_pos`、`cs_ev_vel`、`cs_ev_hgt`、`cs_ev_yaw` 變假 | 0.156 s |
+| `vehicle_local_position.xy_valid` 變假 | 4.156 s |
+| 離開 POSCTL（到 nav_state 1，Altitude 模式） | 4.276 s |
+
+設 0 到位置變無效之間只有 IMU 推算，懸停不動時估計誤差只長到約 2 mm，但 EKF2 不再相信水平位置，commander 就不能維持 Position 模式。旗標、位置有效性、飛行模式三處都有反應：驗收確實量到下游。4.2 s 比 `EKF2_NOAID_TOUT` 的預設 5 s 短，確切是哪個條件判無效沒查。
+
+### 踩坑（原本以為 → 實際）
+
+- **`failure gps off` 能在 Gazebo 裡關 GPS** → v1.17.0 只有 Gazebo Classic 的 `SimulatorMavlink` 處理 GPS 故障注入；Harmonic 下指令逾時、GPS 照用。改用 `param set EKF2_GPS_CTRL 0`。
+- **延遲參數照實機預設就好** → SITL 的 GPS 與真值都沒延遲、時間戳是收到的時刻；`EKF2_GPS_DELAY` 的 110 ms 讓 step-4 的估計領先 0.11～0.12 s。
+- **節點同步呼叫 PX4 的 shell 指令沒關係** → `failure` 會等 1 s，搖桿跟著停，commander 0.5 s（`COM_RC_LOSS_T`）就判失去手動控制、保護降落。改成另一條執行緒。
+- **第一段 POSCTL 就是定點** → 搖桿一開始送，commander 在地上就切到 POSCTL；第一版量到的是停在地上的 1 s。改成 offboard 起飛之後的第一段。
+- **x500_vision 在 repo 的 sim/models 找得到** → `px4-rc.gzsim` 從 `$PX4_GZ_MODELS/<模型>/model.sdf` 生機體；step-4 的腳本把它指到 repo 的 sim/models，PX4 自帶的 x500_vision 就生不出來（只見 `Preflight Fail: ... missing`）。`gz_genv` 改成可以指定模型目錄。
+- **飛行中關 GPS 時高度也要搬到 GPS 原點比** → `EKF2_HGT_REF 3` 時高度跟外部視覺（世界 NED），不跟 `ref_alt`；第一版搬了，垂直誤差變成 0.23 m。
+- **kill 得掉剛起的程序** → `setsid` 執行前群組不存在（§5）。
+- **殘留檢查只會抓到批次自己的程序** → 它找的是命令列裡有 `<out>/run<i>/` 的程序；批次跑著時我在另一個指令裡 `tail` 那個路徑下的 log，就被當成殘留（試飛那次）。批次跑著時不要在別的指令裡寫到 run 目錄的路徑。
+
+### 驗收（ROADMAP step-5）
+
+| 標準 | 結果 |
+|---|---|
+| 從 PX4 端讀出 `estimator_status_flags.cs_ev_pos`（與所設定的 `cs_ev_vel`／`cs_ev_hgt`／`cs_ev_yaw`）為真，GPS 融合旗標為假 | 通過：ULog 的 `estimator_status_flags`，5 次的定點範圍內四個 EV 旗標 100% 為真，`cs_gnss_pos`／`cs_gnss_vel`／`cs_gps_hgt` 100% 為假（§5） |
+| 定點 60 秒、連續 5 次，水平漂移相對 Gazebo 真值的中位數與最大值記入基線 | 通過：5/5（驗收批次）；機體漂移中位數 1.8～2.1 mm、最大 3.4～4.1 mm；估計誤差中位數 0.2～0.3 mm、最大 0.6～0.8 mm（§5）。第一批 4/5，原因與修法見 §5 |
+| 把 `EKF2_EV_CTRL` 設回 0，確認旗標變假、Position 模式無法維持，記成坑 | 通過：0.16 s 旗標變假、4.2 s 位置無效、4.3 s 降成 Altitude 模式（§7） |
+
+### 沒驗到的
+
+- **真值不是 SLAM**：沒有雜訊、延遲、丟幀、追蹤失敗；這裡的數字只是上限。
+- **工作站與 GPU**：仍在沒有 GPU 的雲端容器；這一步沒有相機，所以算圖不影響。
+- 定點只在原地、無風、2.5 m 高；沒有在移動中關 GPS，也沒有試 GPS 回來時的行為（G12 只做了「關」）。
+- 飛行中關 GPS、反例各只跑 1 次，緊接在第一批之後：run 腳本是 `b3c6f3c`，它載入的 `sitl_common.sh` 已經是重起與收尾的修正版（那時還沒 commit，內容和 `d5ab2b6` 的相同；兩趟的 `gz_start_attempts` 都是 1）。差別只在世界還帶 `--headless-rendering` 起，run.json 裡沒有 `gz_start_attempts` 欄位。
+- 飛行中關 GPS 那一趟 3 cm 的原點差、反例裡 4.2 s 的判定條件都沒查。
+- `docs/step05.html` 的渲染沒有人眼看過（只過了 `scripts/check_book.py`）。

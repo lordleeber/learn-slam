@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step 5：完美視覺：Gazebo 真值走 EKF2 外部視覺，關 GPS 定點</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* learn-slam book — shared styles (every chapter inlines this same file).
+   Dark only, desktop, 1080px. Palette after a metro map: each line colour is
+   one kind of actor, fixed for the whole book (see the legend on index.html). */
+:root{
+  color-scheme:dark;
+  --bg:#0e1116; --panel:#161b23; --panel2:#1c2330; --rule:#2a3342;
+  --ink:#e8ecf2; --muted:#9aa6b8; --dim:#6b778a;
+  --ours:#4d8dff;     /* our scripts and tools (blue line)          */
+  --third:#ffb400;    /* third-party programs: evo, CMake, git, curl */
+  --sys:#19c27a;      /* the machine: OS, apt packages, GPU driver   */
+  --ext:#ff5147;      /* outside sources: GitHub, ETH, PyPI          */
+  --ok:#19c27a; --bad:#ff5147; --key:#ffcf5c;
+  --mono:"JetBrains Mono","Noto Sans Mono",ui-monospace,monospace;
+  --sans:"Figtree","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.7 var(--sans);overflow-x:clip}
+.wrap{max-width:67.5rem;margin:0 auto;padding:0 1.25rem}
+a{color:#8fb6ff;text-underline-offset:3px}
+h1,h2,h3,h4{line-height:1.2;margin:2.2em 0 .6em}
+h1{font-size:46px;font-weight:800;line-height:1.05;margin:.3em 0 .4em}
+h2{font-size:30px;font-weight:800;padding-top:.6em;border-top:1px solid var(--rule)}
+h3{font-size:21px;font-weight:700}
+h4{font-size:17px;font-weight:700;color:var(--muted);margin-top:1.6em}
+p,li{margin:.5em 0}
+code{font-family:var(--mono);font-size:.88em;background:var(--panel2);padding:.08em .35em;border-radius:4px;overflow-wrap:anywhere}
+strong.ok{color:var(--ok)} strong.bad{color:var(--bad)} strong.key{color:var(--key)}
+
+/* top and bottom navigation */
+nav.book{display:flex;justify-content:space-between;gap:1rem;padding:14px 0;font-size:15px;border-bottom:1px solid var(--rule)}
+nav.book.bottom{border-bottom:0;border-top:1px solid var(--rule);margin-top:3rem}
+nav.book .off{color:var(--dim)}
+
+/* chapter head */
+.badge{display:inline-block;background:var(--ours);color:#fff;font-weight:800;font-size:14px;padding:3px 12px;border-radius:999px;margin-top:2.2rem}
+.lede{font-size:19px;color:#cfd6e2}
+.guide{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:1.4rem 0}
+.guide div{background:var(--panel);border-radius:10px;padding:14px 16px}
+.guide b{display:block;color:var(--muted);font-size:14px;font-weight:600;margin-bottom:4px}
+
+/* tables */
+.tw{overflow-x:auto;margin:1rem 0}
+table{border-collapse:collapse;width:100%;font-size:15.5px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--rule)}
+th{color:var(--muted);font-weight:600;font-size:14px}
+td.new{color:var(--ours);font-weight:700}
+
+/* boxes */
+.box{background:var(--panel);border-left:4px solid var(--ours);border-radius:0 10px 10px 0;padding:12px 18px;margin:1.2rem 0}
+.box.warn{border-left-color:var(--third)}
+.box.sim{border-left-color:var(--ext)}
+.box > b:first-child{display:block;margin-bottom:2px}
+
+/* command blocks vs output blocks: two different looks, one marker each */
+.cmd,.out{margin:1rem 0;border-radius:10px;overflow:hidden}
+.cmd .lab,.out .lab{font-size:13px;padding:5px 14px;color:var(--muted)}
+.cmd{background:#101a2c;border-left:4px solid var(--ours)}
+.cmd .lab::before{content:"貼上執行 · "; color:var(--ours);font-weight:700}
+.out{background:#0b0d11;border:1px solid var(--rule)}
+.out .lab::before{content:"輸出 · ";color:var(--third);font-weight:700}
+pre{margin:0;padding:12px 16px;overflow-x:auto;font:14px/1.55 var(--mono);color:#dfe5ee}
+.out pre{color:#c9d1dc}
+.n{display:inline-block;min-width:1.45em;height:1.45em;line-height:1.45em;text-align:center;border-radius:50%;background:var(--third);color:#111;font:700 12px var(--sans);margin-left:.4em}
+
+/* source excerpts */
+figure.code{margin:1.2rem 0;background:#0b0d11;border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+figure.code figcaption{font-size:13.5px;color:var(--muted);padding:6px 14px;border-bottom:1px solid var(--rule)}
+figure.code pre{padding:10px 0}
+figure.code .l{display:block;padding:0 16px 0 0}
+figure.code .l::before{content:attr(data-n);display:inline-block;width:3.4em;padding-right:1em;text-align:right;color:var(--dim);user-select:none}
+figure.code .l.hl{background:#1f2a3d;box-shadow:inset 3px 0 0 var(--ours)}
+figure.code .c{color:#7d8aa0}
+
+/* figures */
+figure.fig{margin:1.6rem 0;background:var(--panel);border-radius:12px;padding:14px;overflow-x:auto}
+figure.fig svg{width:100%;height:auto;display:block}
+figure.fig figcaption{font-size:14.5px;color:var(--muted);margin-top:8px}
+.s-box{fill:var(--panel2);stroke:var(--rule);stroke-width:1.5}
+.s-lbl{fill:var(--ink);font:13px var(--sans)}
+.s-sm{fill:var(--muted);font:11.5px var(--sans)}
+.s-mono{fill:var(--muted);font:11.5px var(--mono);font-variant-ligatures:none}
+.s-key{fill:var(--key);font:12.5px var(--mono);font-variant-ligatures:none}
+.s-ours{stroke:var(--ours)} .s-third{stroke:var(--third)} .s-sys{stroke:var(--sys)} .s-ext{stroke:var(--ext)}
+svg a{cursor:pointer} svg a:hover .s-box{stroke:var(--ink)}
+
+/* legend */
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14.5px;margin:.8rem 0}
+.legend span::before{content:"";display:inline-block;width:22px;height:5px;border-radius:3px;margin-right:7px;vertical-align:middle;background:var(--c)}
+
+/* common-mistakes grid */
+.mistakes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:1.2rem 0}
+.mistakes div{background:var(--panel);border-radius:10px;padding:14px 16px;font-size:15.5px}
+.mistakes h4{margin:0 0 6px;color:var(--ink);font-size:16px}
+.mistakes p{margin:.3em 0}
+.mistakes p b{color:var(--muted);font-weight:600}
+
+details{background:var(--panel);border-radius:10px;padding:10px 16px;margin:.6rem 0}
+summary{cursor:pointer;font-weight:600}
+
+/* index page */
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.card{display:block;background:var(--panel);border-radius:12px;padding:16px 18px;text-decoration:none;color:var(--ink);border-left:5px solid var(--ours)}
+.card.off{border-left-color:var(--rule);color:var(--dim)}
+.card b{display:block;font-size:18px;margin-bottom:4px}
+
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step04.html">← Step 4</a><span class="off">Step 6（還沒寫）→</span></nav>
+
+<span class="badge">Step 5</span>
+<h1>完美視覺：把 Gazebo 的真值當成外部視覺送進 EKF2，關掉 GPS 定點</h1>
+<p class="lede">SLAM 還沒接進來之前，先把鏈路的下游那一半打通：用 Gazebo 的<strong class="key">真值</strong>當成「完美的視覺里程計」，經 PX4 的外部視覺（EV）路徑送進 EKF2，<strong class="key">關掉 GPS</strong>，在 Position 模式定點 60 秒。量出來的漂移是之後 SLAM 版本的上限。順便查清楚 step-4 留下的那 0.12 秒。</p>
+
+<h3>這一章動到的檔案</h3>
+<div class="tw"><table>
+<tr><th>小節</th><th>檔案</th><th>做什麼</th></tr>
+<tr><td><a href="#s3">§3</a></td><td class="new">tools/time_lag.py</td><td>估計和真值在時間上差多少（找出 step-4 那 0.12 秒）</td></tr>
+<tr><td><a href="#s4">§4</a></td><td class="new">scripts/px4_ev.params、scripts/px4_params_ev.sh</td><td>外部視覺與 GPS 的 EKF2 參數，每個值附原因</td></tr>
+<tr><td><a href="#s5">§5</a></td><td class="new">tools/px4_hold_mission.py、tools/px4_hold_flight.py</td><td>offboard 起飛、切 Position 模式、定點、定時下 PX4 指令、降落</td></tr>
+<tr><td><a href="#s6">§6</a></td><td class="new">scripts/run_sitl_perfect_ev_hold.sh</td><td>一鍵飛 N 次；三種變化：開機就關 GPS、飛行中關 GPS、反例（關外部視覺）</td></tr>
+<tr><td><a href="#s6">§6</a></td><td class="new">scripts/sitl_common.sh</td><td>從 step-4 腳本抽出的共用部分（程序群組、Gazebo、PX4 啟動、殘留檢查）</td></tr>
+<tr><td><a href="#s7">§7</a></td><td class="new">tools/sitl_ev_report.py</td><td>從 PX4 的 ULog 讀融合旗標、漂移、估計誤差、反例的時間點</td></tr>
+<tr><td>—</td><td>ROADMAP.md、docs/baseline.md、README.md、CLAUDE.md、tests/</td><td>打勾、基線與踩坑、進度、環境慣例、pytest</td></tr>
+</table></div>
+
+<div class="guide">
+<div><b>一句話</b>真值走外部視覺、GPS 關掉，PX4 定點 60 秒的漂移只有幾毫米；step-4 的 0.12 秒是 <code>EKF2_GPS_DELAY</code> 的預設 110 ms 造成的。</div>
+<div><b>這一章的互動雙方</b>Gazebo 的 OdometryPublisher → PX4 的 GZBridge → <code>vehicle_visual_odometry</code> → EKF2；我們的 ROS 2 節點只負責起飛、切模式、當一個「手不動的飛手」。</div>
+<div><b>這一步不做</b>不接 SLAM（step-17）；真值沒有雜訊也沒有延遲，所以這裡量的是上限，不是 SLAM 會有的表現。</div>
+</div>
+
+<div class="box"><b>先認識幾個名詞</b>
+<div class="tw"><table>
+<tr><th>名詞</th><th>是什麼</th><th>這一章為什麼碰到它</th></tr>
+<tr><td>外部視覺（EV）</td><td>EKF2 接受的一種量測：外部系統（VIO、SLAM、動作捕捉）給的位置、速度、姿態，走 uORB 的 <code>vehicle_visual_odometry</code></td><td>這一章用 Gazebo 的真值冒充它（§2）</td></tr>
+<tr><td><code>gz_x500_vision</code>（airframe 4005）</td><td>PX4 自帶的機體：x500 加一個 Gazebo OdometryPublisher，GZBridge 把它的輸出轉成 <code>vehicle_visual_odometry</code></td><td>「完美視覺」的來源（G13）</td></tr>
+<tr><td>Position 模式（POSCTL）</td><td>飛手用搖桿給速度，手放開就定點；需要有效的水平位置</td><td>驗收要在這個模式定點（§5）</td></tr>
+<tr><td><code>estimator_status_flags</code></td><td>EKF2 每個量測「正在融合」的旗標，例如 <code>cs_ev_pos</code>、<code>cs_gnss_pos</code></td><td>驗收要從 PX4 端讀它（§7）</td></tr>
+<tr><td>量測延遲參數</td><td><code>EKF2_GPS_DELAY</code>、<code>EKF2_EV_DELAY</code>：EKF2 把量測當成「這麼多毫秒以前」的值來融合</td><td>那 0.12 秒的來源（§3）</td></tr>
+</table></div></div>
+
+<div class="box"><b>這一章停在哪個版本</b>還沒合併：章裡的節錄取自 <code>step-5</code> 分支。合併後會改成釘在合併 commit。</div>
+
+<div class="box warn"><b>這一章的數字是在哪台機器量的</b>和 step-4 同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、15.7 GiB RAM、沒有 GPU）。這一章的機體沒有相機，不用算圖，模擬大約跑在真實時間的速度。</div>
+
+<h2 id="s1">1. 為什麼需要這一步</h2>
+<p>最後的鏈路是「雙目＋IMU → SLAM → EKF2 外部視覺 → 飛控」。如果一開始就接 SLAM，飛不穩時分不出是 SLAM 估歪了、還是送進 EKF2 的方式錯了（座標系、時間戳、參數沒開）。所以先把 SLAM 換成「不會錯的真值」：這樣下游有任何問題，都只會是下游的問題。量出來的定點漂移就是上限，之後的 SLAM 版本只能比它差。</p>
+
+<h2 id="s2">2. 真值怎麼變成外部視覺（G8、G13）</h2>
+<p>先讀 PX4 v1.17.0 的原始碼，確認真值訊息的座標系和時間戳怎麼填。GZBridge 收到 Gazebo 的 odometry 時：</p>
+<div class="out"><div class="lab">PX4 v1.17.0 原始碼：src/modules/simulation/gz_bridge/GZBridge.cpp，GZBridge::odometryCallback 節錄</div><pre>const uint64_t timestamp = hrt_absolute_time();
+
+vehicle_odometry_s report{};
+report.timestamp_sample = timestamp;
+report.timestamp = timestamp;
+
+// gz odometry position is in ENU frame and needs to be converted to NED
+report.pose_frame = vehicle_odometry_s::POSE_FRAME_NED;
+report.position[0] = msg.pose_with_covariance().pose().position().y();
+report.position[1] = msg.pose_with_covariance().pose().position().x();
+report.position[2] = -msg.pose_with_covariance().pose().position().z();
+...
+// gz odometry linear velocity is in body FLU and needs to be converted in body FRD
+report.velocity_frame = vehicle_odometry_s::VELOCITY_FRAME_BODY_FRD;</pre></div>
+<div class="tw"><table>
+<tr><th>欄位</th><th>填什麼</th><th>意思</th></tr>
+<tr><td><code>pose_frame</code></td><td>NED</td><td>位置是世界座標（Gazebo 的 ENU 換成 NED），原點就是 Gazebo 世界的原點</td></tr>
+<tr><td><code>velocity_frame</code></td><td>BODY_FRD</td><td>速度在機身座標（Gazebo 的 FLU 換成 FRD）</td></tr>
+<tr><td><code>timestamp_sample</code></td><td>PX4 收到那一刻的 <code>hrt_absolute_time()</code></td><td>SITL 的 lockstep 時鐘就是 Gazebo 的模擬時間，所以這就是那筆位姿的時間，沒有延遲</td></tr>
+<tr><td>變異數</td><td>Gazebo 訊息裡的 covariance</td><td>OdometryPublisher 沒設雜訊時是 0（§4 會用到）</td></tr>
+</table></div>
+<p>EKF2 收到後把 <code>timestamp_sample</code> 再減掉 <code>EKF2_EV_DELAY</code> 才放進緩衝區：</p>
+<div class="out"><div class="lab">PX4 v1.17.0 原始碼：src/modules/ekf2/EKF/estimator_interface.cpp，setExtVisionData 節錄</div><pre>const int64_t time_us = evdata.time_us
+			- static_cast&lt;int64_t&gt;(_params.ekf2_ev_delay * 1000)
+			- static_cast&lt;int64_t&gt;(_dt_ekf_avg * 5e5f); // seconds to microseconds divided by 2</pre></div>
+<p>所以對這個真值，<code>EKF2_EV_DELAY</code> 要是 0：時間戳已經是那筆位姿的時刻，再扣就會把它當成更早的資料（G8）。之後 SLAM 送進來時也是同一條規則：如果 <code>timestamp_sample</code> 填的是影像的曝光時刻，延遲參數就不能再扣一次。</p>
+<p>另外一件事：GZBridge <b>一定</b>會訂閱 <code>/model/&lt;機體名&gt;/odometry_with_covariance</code>（參數 <code>SIM_GZ_EN_ODOM</code> 預設 1）。step-4 的 x500_stereo 沒有 OdometryPublisher，所以那個 topic 一直是空的；如果之後 SLAM 也送 <code>/fmu/in/vehicle_visual_odometry</code>，用的機體就不能有 OdometryPublisher，不然兩個來源會搶同一個 topic（G13）。</p>
+
+<h2 id="s3">3. step-4 的 0.12 秒：EKF2_GPS_DELAY</h2>
+<p>GPS 那條路徑和外部視覺一模一樣，只是參數換成 <code>EKF2_GPS_DELAY</code>：</p>
+<div class="out"><div class="lab">PX4 v1.17.0 原始碼：src/modules/ekf2/EKF/estimator_interface.cpp，setGpsData 節錄</div><pre>const int64_t time_us = gnss_sample.time_us
+			- static_cast&lt;int64_t&gt;(_params.ekf2_gps_delay * 1000)
+			- static_cast&lt;int64_t&gt;(_dt_ekf_avg * 5e5f); // seconds to microseconds divided by 2</pre></div>
+<p><code>EKF2_GPS_DELAY</code> 的預設是 <b>110 ms</b>（<code>params_gnss.yaml</code>），是給真的 GPS 接收機用的：它輸出的位置是一段時間以前的。可是 GZBridge 給 GPS 蓋的時間戳也是「收到的那一刻」，Gazebo 的 GPS 沒有延遲。EKF2 還是把每一筆 GPS 當成 110 ms 前的位置來融合，結果估計整體往前跑了約 0.11 秒：飛 10 m/s 時就差 1 m 多。PX4 自己的 SIH 機體（10040）設了 <code>EKF2_GPS_DELAY 0</code>，Gazebo Classic 的 <code>px4-rc.mavlinksim</code> 設 10，但 Gazebo Harmonic 的 x500 系列沒有改，所以是預設的 110。</p>
+<p>驗證：同一支 step-4 腳本、同樣的方形，只多一個環境變數 <code>PX4_PARAM_EKF2_GPS_DELAY=0</code> 飛一次，用新的 <code>tools/time_lag.py</code> 找「估計要挪多少時間才和真值重疊」：</p>
+<figure class="code" data-src="tools/time_lag.py" data-rev="WORKTREE"><figcaption><code>tools/time_lag.py:27–39</code>（工作目錄）— 每個時間差都試，取水平誤差中位數最小的</figcaption><pre data-start="27" data-hl="30,33,38"><code>def best_lag(t_est, xy_est, t_truth, xy_truth, lags):
+    best = None
+    for lag in lags:
+        e = errors_at(t_est, xy_est, t_truth, xy_truth, float(lag))["errors"]
+        if len(e) == 0:
+            continue
+        m = float(np.median(e))
+        if best is None or m &lt; best[1]:
+            best = (float(lag), m, e)
+    if best is None:
+        raise ValueError("no lag in the grid leaves any estimate inside the truth's time span")
+    zero = errors_at(t_est, xy_est, t_truth, xy_truth, 0.0)["errors"]
+    return {"lag_s": round(best[0], 6), "at_zero": gte.stats(zero), "at_best": gte.stats(best[2])}
+</code></pre></figure>
+<div class="out"><div class="lab">雲端容器上實跑：tools/time_lag.py 的 JSON 輸出，整理成一行一次（數字取到小數 3 位）</div><pre>$ tools/time_lag.py out/sitl_gps_square/run1        # step-4，EKF2_GPS_DELAY 110（預設）
+lag_s +0.114   lag 0 時：中位數 0.626 m、最大 1.344 m   挪到最佳後：中位數 0.109 m
+$ tools/time_lag.py out/step5_gps_delay0/run1       # 同一支腳本，PX4_PARAM_EKF2_GPS_DELAY=0
+lag_s -0.012   lag 0 時：中位數 0.117 m、最大 0.211 m   挪到最佳後：中位數 0.109 m</pre></div>
+<p>時間差從 +0.114 秒變成 −0.012 秒，水平誤差中位數從 0.63 m 降到 0.12 m、最大從 1.34 m 降到 0.21 m。原因確定是這個參數。step-4 的基線照原樣保留（那是 PX4 Gazebo 機體預設參數下的真實表現）；這一章的參數檔把 <code>EKF2_GPS_DELAY</code> 設成 0，因為「飛行中關 GPS」那個變化在關掉之前會同時融合 GPS 和外部視覺，兩者的時間不能差 0.11 秒。</p>
+
+<h2 id="s4">4. 參數檔：每個值附原因（G9）</h2>
+<p>EKF2 預設<b>不融合</b>外部視覺（<code>EKF2_EV_CTRL</code> 預設 0），高度參考預設是 GPS。不改這些，真值送得再好也是「靜默不融合」：沒有錯誤訊息，只是沒用。所以參數放在 repo 的一個檔案裡，一行一個，後面寫原因：</p>
+<figure class="code" data-src="scripts/px4_ev.params" data-rev="WORKTREE"><figcaption><code>scripts/px4_ev.params:9–18</code>（工作目錄）— scripts/px4_ev.params</figcaption><pre data-start="9" data-hl="9,10,11,12"><code>EKF2_EV_CTRL 15      # bits 0-3 = horizontal position, vertical position, 3D velocity, yaw; the truth has all four. Default 0 = vision silently ignored (G9)
+EKF2_HGT_REF 3       # 3 = vision is the height reference; default 1 (GPS) cannot work with GPS fusion off. Needs a reboot (module.yaml)
+EKF2_GPS_CTRL 0      # 0 = no GPS fusion from boot (--gps boot-off). px4_params_ev.sh --gps on gives 7 (default: lon/lat, altitude, velocity) for the in-flight cut
+EKF2_EV_DELAY 0      # GZBridge::odometryCallback sets timestamp_sample = hrt_absolute_time() when the pose arrives, i.e. the simulation time of the pose; EKF2 subtracts this delay again (estimator_interface.cpp), so any value &gt; 0 would date it too early
+EKF2_GPS_DELAY 0     # Gazebo's GPS has no delay and GZBridge stamps it on arrival; PX4's default 110 ms made step-4's estimate lead the truth by 0.11-0.12 s (step-5 finding). Matters while GPS is fused (--gps on). Needs a reboot
+EKF2_EV_NOISE_MD 1   # 1 = noise from the parameters below. The truth's OdometryPublisher reports a zero covariance, so mode 0 (message, parameters as floor) would give the same; 1 makes the noise this file's choice
+EKF2_EVP_NOISE 0.1   # vision position noise [m], PX4 default, written here because NOISE_MD 1 uses it as is
+EKF2_EVV_NOISE 0.1   # vision velocity noise [m/s], PX4 default, used as is with NOISE_MD 1
+EKF2_EVA_NOISE 0.05  # vision yaw noise [rad], PX4 default, used as is with NOISE_MD 1
+SYS_FAILURE_EN 1     # lets the `failure` shell command run (systemcmds/failure/failure.cpp refuses otherwise); used by the in-flight `failure gps off` try
+</code></pre></figure>
+<p>腳本把它們當成 <code>PX4_PARAM_&lt;名字&gt;</code> 環境變數交給 PX4（rcS 在 airframe 之前套用），PX4 起來後再一個一個讀回來。step-4 學到的教訓：值剛好等於預設時，airframe 的 <code>param set-default</code> 會蓋掉環境變數。讀回來不對的，能即時生效的就再設一次；要重開才生效的（<code>EKF2_HGT_REF</code>、<code>EKF2_EV_DELAY</code>、<code>EKF2_GPS_DELAY</code>）就讓這一趟算啟動失敗，因為 EKF2 啟動時已經讀走了。</p>
+<figure class="code" data-src="scripts/run_sitl_perfect_ev_hold.sh" data-rev="WORKTREE"><figcaption><code>scripts/run_sitl_perfect_ev_hold.sh:114–136</code>（工作目錄）— 讀回、補設，或判啟動失敗</figcaption><pre data-start="114" data-hl="123,125"><code>read_back() {  # dir -&gt; writes px4_params.json; 1 if a reboot parameter is wrong
+    local d=$1 kv name want got bad=0
+    echo "{" &gt; "$d/px4_params.json.tmp"
+    local first=1
+    for kv in "${PARAMS[@]}"; do
+        name=${kv%%=*} want=${kv#*=}
+        got=$(px4_cmd "$d" param show "$name" 2&gt;/dev/null | awk -v n="$name" '$0 ~ n" \\[" { print $NF; exit }' || true)
+        if ! awk -v a="$got" -v b="$want" 'BEGIN { exit !(a != "" &amp;&amp; a + 0 == b + 0) }'; then
+            echo "param $name is '$got', wanted $want" &gt;&gt; "$d/px4_param.log"
+            if [[ $REBOOT_PARAMS == *" $name "* ]]; then bad=1
+            else
+                px4_cmd "$d" param set "$name" "$want" &gt;&gt; "$d/px4_param.log" 2&gt;&amp;1 || bad=1
+                got=$(px4_cmd "$d" param show "$name" 2&gt;/dev/null | awk -v n="$name" '$0 ~ n" \\[" { print $NF; exit }' || true)
+            fi
+        fi
+        (( first )) || echo "," &gt;&gt; "$d/px4_params.json.tmp"
+        first=0
+        printf '  "%s": %s' "$name" "${got:-null}" &gt;&gt; "$d/px4_params.json.tmp"
+    done
+    printf '\n}\n' &gt;&gt; "$d/px4_params.json.tmp"
+    mv "$d/px4_params.json.tmp" "$d/px4_params.json"
+    return "$bad"
+}
+</code></pre></figure>
+<div class="out"><div class="lab">雲端容器上實跑：反例那一趟的 px4_params.json，原樣貼上</div><pre>{
+  "EKF2_EV_CTRL": 15,
+  "EKF2_HGT_REF": 3,
+  "EKF2_GPS_CTRL": 0,
+  "EKF2_EV_DELAY": 0.0000,
+  "EKF2_GPS_DELAY": 0.0000,
+  "EKF2_EV_NOISE_MD": 1,
+  "EKF2_EVP_NOISE": 0.1000,
+  "EKF2_EVV_NOISE": 0.1000,
+  "EKF2_EVA_NOISE": 0.0500,
+  "SYS_FAILURE_EN": 1
+}</pre></div>
+
+<h2 id="s5">5. 定點：Position 模式要有「飛手」</h2>
+<p>起飛還是用 step-4 的 offboard（不需要搖桿）。到 2.5 m 穩住之後切 Position 模式（<code>DO_SET_MODE</code> 的 main mode 3），定點 60 秒，再 <code>NAV_LAND</code>。問題是 Position 模式是給人飛的：沒有手動控制來源時 commander 不讓你切進去。所以節點從頭到尾以 20 Hz 送「搖桿全部置中」：</p>
+<figure class="code" data-src="tools/px4_hold_flight.py" data-rev="WORKTREE"><figcaption><code>tools/px4_hold_flight.py:109–117</code>（工作目錄）— 一個手不動的飛手</figcaption><pre data-start="109" data-hl="113,114"><code>    def sticks(self):
+        mc = ManualControlSetpoint()
+        mc.timestamp = mc.timestamp_sample = self.stamp_us()
+        mc.valid = True
+        mc.data_source = ManualControlSetpoint.SOURCE_MAVLINK_0
+        mc.roll = mc.pitch = mc.yaw = mc.throttle = 0.0
+        mc.flaps = mc.aux1 = mc.aux2 = mc.aux3 = mc.aux4 = mc.aux5 = mc.aux6 = 0.0
+        mc.sticks_moving = False
+        self.pub_man.publish(mc)
+</code></pre></figure>
+<p>定點的 60 秒是<b>模擬時間</b>：節點用 <code>use_sim_time</code> 跟著 Gazebo 的 <code>/clock</code>（ros_gz bridge）走，即時倍率是多少都一樣長。step-4 的節點用牆上時鐘，因為那裡只需要「夠久」。</p>
+<figure class="code" data-src="tools/px4_hold_mission.py" data-rev="WORKTREE"><figcaption><code>tools/px4_hold_mission.py:134–152</code>（工作目錄）— 定點階段：到時間就下指令；PX4 自己離開 Position 模式就記下來去降落</figcaption><pre data-start="134" data-hl="137,146"><code>        if self.phase == "hold":
+            into = now - self.hold_window[0]
+            if s.nav_state != NAV_POSCTL:
+                self.left_posctl = (into, s.nav_state)
+                self.phase = "land"
+                self.hold_window[1] = now
+            else:
+                out = Output("hold")
+                for at, action in self.events:
+                    if into &gt;= at and (at, action) not in self._done_events:
+                        self._done_events.add((at, action))
+                        self.fired.append((into, action))
+                        out.actions.append(action)
+                if into &lt; self.hold_s:
+                    return out
+                self.phase = "land"
+                self.hold_window[1] = now
+
+        out = Output("land")
+</code></pre></figure>
+<p>任務在定點時可以照時間表下 PX4 的 shell 指令（例如第 20 秒 <code>param set EKF2_EV_CTRL 0</code>）。指令在另一條執行緒跑，原因是第一次試的時候踩到的坑：<code>failure</code> 指令會等 1 秒的回應，節點被卡住、搖桿停送，而 commander 只要 0.5 秒（<code>COM_RC_LOSS_T</code>）沒收到搖桿就判定失去手動控制、觸發保護降落。</p>
+<figure class="code" data-src="tools/px4_hold_flight.py" data-rev="WORKTREE"><figcaption><code>tools/px4_hold_flight.py:119–126</code>（工作目錄）— 讓搖桿不停</figcaption><pre data-start="119" data-hl="122,124"><code>    def run_action(self, now, action):
+        """In a thread: `failure` waits up to 1 s for an acknowledgement
+        (systemcmds/failure/failure.cpp), and the sticks must not stop that
+        long, or commander sees the manual control lost (COM_RC_LOSS_T 0.5 s)
+        and fails safe; that happened in the first try, 2026-12-26."""
+        t = threading.Thread(target=self._action, args=(now, action), daemon=True)
+        self.threads.append(t)
+        t.start()
+</code></pre></figure>
+
+<h2 id="s6">6. 一鍵飛：run_sitl_perfect_ev_hold.sh 與三種變化</h2>
+<p>結構和 step-4 的腳本一樣（每一趟自己的 <code>ROS_DOMAIN_ID</code>、UDP port、<code>GZ_PARTITION</code>、全新的 PX4 工作目錄，收尾後 pgrep 檢查）。共用的部分抽成 <code>scripts/sitl_common.sh</code>，step-4 的腳本也改用它，step-4 的測試照樣全過。</p>
+<div class="tw"><table>
+<tr><th>變化</th><th>GPS</th><th>定點中做什麼</th><th>要看什麼</th></tr>
+<tr><td><code>--gps boot-off</code>（基線）</td><td>開機就 <code>EKF2_GPS_CTRL 0</code></td><td>什麼都不做</td><td>EV 旗標全真、GPS 旗標全假；60 秒的漂移</td></tr>
+<tr><td><code>--gps flight-off</code></td><td>開機時融合 GPS（<code>EKF2_GPS_CTRL 7</code>）</td><td>第 10 秒 <code>failure gps off</code>、第 25 秒 <code>param set EKF2_GPS_CTRL 0</code></td><td>兩種關法各自有沒有效</td></tr>
+<tr><td><code>--ev-off-at 20</code>（反例）</td><td>開機就關</td><td>第 20 秒 <code>param set EKF2_EV_CTRL 0</code></td><td>旗標變假、Position 模式維持不住</td></tr>
+</table></div>
+<p><b>兩種關 GPS 的差別</b>（G12）。ROADMAP 寫「飛行中用 <code>failure gps off</code>」。讀原始碼：這個指令要 <code>SYS_FAILURE_EN 1</code> 才肯送，送出的是一個 <code>VEHICLE_CMD_INJECT_FAILURE</code>；在 v1.17.0 裡處理 GPS 故障注入的只有 <code>SimulatorMavlink</code>（Gazebo Classic 那條路），GZBridge 不處理，commander 的 FailureInjector 只處理馬達。實飛的結果和讀碼一致：</p>
+<div class="out"><div class="lab">雲端容器上實跑：飛行中關 GPS 那一趟，failure gps off 的輸出，原樣貼上</div><pre>WARN  [failure] inject failure unit: gps (4), type: off (1), instance: 0
+ERROR [failure] Timeout waiting for ack</pre></div>
+<p>沒有人回應，GPS 照樣融合（§7 的表）。在 Gazebo Harmonic 下真正有效的飛行中關法是 <code>param set EKF2_GPS_CTRL 0</code>（這個參數不用重開就生效）：EKF2 停止融合 GPS，原點留著，外部視覺接著撐。開機就關則從頭到尾沒有 GPS 原點，EKF2 的本地座標就是外部視覺的座標，也就是 Gazebo 世界的 NED。</p>
+<p>Gazebo 本身也出過一次狀況：第一批的第 4 次，<code>gz sim</code> 啟動不到一秒就在 gz-transport 的 discovery 執行緒裡 <code>getenv()</code> 段錯誤，那時 PX4 都還沒起。腳本收尾時又卡住：剛用 <code>( exec setsid … ) &amp;</code> 起的飛行節點，在 setsid 執行之前它的程序群組還不存在，<code>kill_group</code> 以為它已經結束，結果腳本一直等它。兩件都修了：世界在時鐘 topic 出現之前就死掉時重起，最多 3 次，次數記在 <code>gz_start_attempts</code>；<code>kill_group</code> 先等 setsid、群組還不在就直接對程序送信號。</p>
+<figure class="code" data-src="scripts/sitl_common.sh" data-rev="WORKTREE"><figcaption><code>scripts/sitl_common.sh:86–109</code>（工作目錄）— 時鐘出現前死掉就重起</figcaption><pre data-start="86" data-hl="90,91,99"><code>start_gz_world() {  # dir world [rendering yes|no] -&gt; appends the group to SIM_PGS; 1 if it never came up
+    local d=$1 world=$2 rendering=${3:-yes} i up=no topics try g
+    local -a flags=(-s -r -v 2)
+    [[ $rendering == yes ]] &amp;&amp; flags+=(--headless-rendering)
+    for try in 1 2 3; do
+        echo "$try" &gt; "$d/gz_start_attempts"
+        ( exec setsid env "${GENV[@]}" gz sim "${flags[@]}" "$PX4_GZ_WORLDS/$world.sdf" \
+            &gt; "$d/gz.log" 2&gt;&amp;1 ) &amp;
+        g=$!
+        # read the whole list first: `gz topic -l | grep -q` under pipefail
+        # can fail with SIGPIPE although the topic is there
+        for i in $(seq 1 120); do
+            topics=$(env "${GENV[@]}" gz topic -l 2&gt;/dev/null || true)
+            if grep -q "^/world/$world/clock" &lt;&lt;&lt; "$topics"; then up=yes; break 2; fi
+            if gone "$g" &amp;&amp; ! kill -0 "$g" 2&gt;/dev/null; then break; fi
+            sleep 0.5
+        done
+        kill_group "$g" INT || true
+        [[ -s $d/gz.log ]] &amp;&amp; mv "$d/gz.log" "$d/gz.try$try.log"
+        (( i &lt; 120 )) || break      # it never came up but did not die: no retry
+    done
+    SIM_PGS+=("$g")
+    [[ $up == yes ]]
+}
+</code></pre></figure>
+
+<h2 id="s7">7. 量：從 PX4 自己的紀錄讀</h2>
+<p>驗收要求旗標「從 PX4 端讀，不從 ROS 端推論」。所以全部用 ULog：<code>estimator_status_flags</code>（只在改變時發，一個值一直有效到下一筆）、<code>vehicle_status</code>（找定點的時間範圍）、<code>vehicle_local_position</code> 與 GZBridge 寫的 <code>vehicle_local_position_groundtruth</code>。定點的範圍是 offboard 起飛之後第一段 POSCTL：搖桿一開始送，commander 在地上就自己顯示 POSCTL 了，第一版沒排除這段，量到的是停在地上的 1 秒。</p>
+<figure class="code" data-src="tools/sitl_ev_report.py" data-rev="WORKTREE"><figcaption><code>tools/sitl_ev_report.py:57–68</code>（工作目錄）— 第一段 POSCTL，但要在起飛之後</figcaption><pre data-start="57" data-hl="61,64"><code>def hold_window(t, nav):
+    """First POSCTL stretch after the offboard take-off: with the centred
+    sticks streaming, commander already shows POSCTL on the ground."""
+    t, nav = np.asarray(t, float), np.asarray(nav)
+    off = np.flatnonzero(nav == NAV_OFFBOARD)
+    if len(off) == 0:
+        raise ValueError("vehicle_status never shows OFFBOARD (the take-off)")
+    on = np.flatnonzero((nav == NAV_POSCTL) &amp; (np.arange(len(nav)) &gt; off[0]))
+    if len(on) == 0:
+        raise ValueError("vehicle_status never shows POSCTL")
+    after = np.flatnonzero((nav != NAV_POSCTL) &amp; (np.arange(len(nav)) &gt; on[0]))
+    return float(t[on[0]]), float(t[after[0]] if len(after) else t[-1])
+</code></pre></figure>
+<p>「漂移」量兩個數字：機體自己從定點開始的位置跑了多遠（只看真值），以及 PX4 的估計離真值多遠。</p>
+
+<h3>結果：開機就關 GPS，定點 60 秒，連續 5 次</h3>
+<div class="out"><div class="lab">雲端容器上實跑：scripts/run_sitl_perfect_ev_hold.sh（5 次），原樣貼上（拿掉 ROS 啟動時一行 RTI Connext 的警告）</div><pre>[run] 1/5 (--gps boot-off, ROS_DOMAIN_ID 3, port 9790)
+  status ok (96 s)
+[run] 2/5 (--gps boot-off, ROS_DOMAIN_ID 4, port 9791)
+  status ok (95 s)
+[run] 3/5 (--gps boot-off, ROS_DOMAIN_ID 5, port 9792)
+  status ok (95 s)
+[run] 4/5 (--gps boot-off, ROS_DOMAIN_ID 6, port 9793)
+  status ok (93 s)
+[run] 5/5 (--gps boot-off, ROS_DOMAIN_ID 7, port 9794)
+  status ok (96 s)
+pgrep: no process left behind
+done: /root/work/learn-slam/out/sitl_ev_hold</pre></div>
+<div class="tw"><table>
+<tr><th>次</th><th>定點長度（PX4 時間）</th><th>EV 旗標為真 / GPS 旗標為真</th><th>機體漂移 中位數</th><th>機體漂移 最大</th><th>估計誤差 中位數</th><th>估計誤差 最大</th><th>垂直估計誤差 最大</th></tr>
+<tr><td>1</td><td>60.1 s</td><td>100% / 0%</td><td><b>2.1 mm</b></td><td><b>4.1 mm</b></td><td>0.2 mm</td><td>0.8 mm</td><td>2.2 mm</td></tr>
+<tr><td>2</td><td>60.1 s</td><td>100% / 0%</td><td><b>2.0 mm</b></td><td><b>3.4 mm</b></td><td>0.3 mm</td><td>0.6 mm</td><td>1.7 mm</td></tr>
+<tr><td>3</td><td>60.1 s</td><td>100% / 0%</td><td><b>2.0 mm</b></td><td><b>4.1 mm</b></td><td>0.3 mm</td><td>0.7 mm</td><td>2.3 mm</td></tr>
+<tr><td>4</td><td>60.1 s</td><td>100% / 0%</td><td><b>2.1 mm</b></td><td><b>4.1 mm</b></td><td>0.2 mm</td><td>0.7 mm</td><td>2.1 mm</td></tr>
+<tr><td>5</td><td>60.2 s</td><td>100% / 0%</td><td><b>1.8 mm</b></td><td><b>3.4 mm</b></td><td>0.2 mm</td><td>0.6 mm</td><td>2.2 mm</td></tr>
+</table></div>
+<p>「EV 旗標為真」是 <code>cs_ev_pos</code>、<code>cs_ev_vel</code>、<code>cs_ev_hgt</code>、<code>cs_ev_yaw</code> 四個裡最低的那個佔定點時間的比例；「GPS 旗標為真」是 <code>cs_gnss_pos</code>、<code>cs_gnss_vel</code>、<code>cs_gps_hgt</code> 裡最高的。</p>
+<div class="out"><div class="lab">雲端容器上實跑：tools/sitl_ev_report.py 的摘要行，原樣貼上</div><pre>{"ok": 5, "of": 5, "hold_s": [60.1, 60.1, 60.1, 60.09, 60.16], "drift_truth_median_m": [0.0021, 0.002, 0.002, 0.0021, 0.0018], "drift_truth_max_m": [0.0041, 0.0034, 0.0041, 0.0041, 0.0034], "est_error_median_m": [0.0002, 0.0003, 0.0003, 0.0002, 0.0002], "est_error_max_m": [0.0008, 0.0006, 0.0007, 0.0007, 0.0006], "ev_flags_true_share_min": 1.0, "gps_flags_true_share_max": 0.0}</pre></div>
+<p>真值沒有雜訊也沒有延遲，EKF2 的估計幾乎就貼著它：估計誤差是零點幾毫米，機體真的漂了 2～4 mm。這就是「外部視覺完美時」PX4 的定點能力，也是之後 SLAM 版本的上限。</p>
+
+<h3>飛行中關 GPS</h3>
+<div class="tw"><table>
+<tr><th>定點中的時段</th><th>EV 旗標為真</th><th><code>cs_gnss_pos</code> 為真</th><th><code>cs_gps_hgt</code> 為真</th></tr>
+<tr><td>開機～failure gps off（第 0～10 秒）</td><td>100%</td><td>100.0%</td><td>100.0%</td></tr>
+<tr><td>failure gps off～param set（第 10～25 秒）</td><td>100%</td><td>100.0%</td><td>100.0%</td></tr>
+<tr><td>param set EKF2_GPS_CTRL 0 之後（第 25～60 秒）</td><td>100%</td><td>0.3%</td><td>0.3%</td></tr>
+</table></div>
+<p><code>failure gps off</code> 之後 15 秒 GPS 旗標一直是真的；<code>param set EKF2_GPS_CTRL 0</code> 之後 0.1 秒內變假，最後 35 秒只靠外部視覺，Position 模式照常（定點 60.1 秒）。機體漂移中位數 8.4 mm、最大 10.5 mm。估計誤差中位數 3.2 cm：這一趟 EKF2 的原點是開機時的 GPS 定的，外部視覺的座標原點是 Gazebo 世界的原點，兩者差了一個固定的約 3 公分（中位數和最大值幾乎一樣）。報告把真值搬到 EKF 原點比，所以這 3 公分是兩個原點的差，不是漂移；差從哪來（可能是開機時定原點那幾筆 GPS 的雜訊）沒有再查。</p>
+
+<h3>反例：把 EKF2_EV_CTRL 設回 0</h3>
+<figure>
+<svg viewBox="0 0 1000 320" width="100%" role="img" aria-label="把 EKF2_EV_CTRL 設成 0 之後，估計誤差 4 秒內只長到約 2 毫米，但 PX4 在約 4 秒後宣告位置無效、退出 Position 模式">
+<line x1="70" y1="260.0" x2="930" y2="260.0" stroke="var(--rule)"/>
+<text class="s-mono" x="62" y="264.0" text-anchor="end">0</text>
+<line x1="70" y1="205.0" x2="930" y2="205.0" stroke="var(--rule)"/>
+<text class="s-mono" x="62" y="209.0" text-anchor="end">1</text>
+<line x1="70" y1="150.0" x2="930" y2="150.0" stroke="var(--rule)"/>
+<text class="s-mono" x="62" y="154.0" text-anchor="end">2</text>
+<line x1="70" y1="95.0" x2="930" y2="95.0" stroke="var(--rule)"/>
+<text class="s-mono" x="62" y="99.0" text-anchor="end">4</text>
+<line x1="70" y1="40.0" x2="930" y2="40.0" stroke="var(--rule)"/>
+<text class="s-mono" x="62" y="44.0" text-anchor="end">5</text>
+<text class="s-mono" x="70.0" y="280" text-anchor="middle">-10</text>
+<text class="s-mono" x="175.7" y="280" text-anchor="middle">-8</text>
+<text class="s-mono" x="281.4" y="280" text-anchor="middle">-6</text>
+<text class="s-mono" x="387.0" y="280" text-anchor="middle">-4</text>
+<text class="s-mono" x="492.7" y="280" text-anchor="middle">-2</text>
+<text class="s-mono" x="598.4" y="280" text-anchor="middle">0</text>
+<text class="s-mono" x="704.1" y="280" text-anchor="middle">2</text>
+<text class="s-mono" x="809.7" y="280" text-anchor="middle">4</text>
+<text class="s-mono" x="915.4" y="280" text-anchor="middle">6</text>
+<text class="s-sm" x="500.0" y="312" text-anchor="middle">從 param set EKF2_EV_CTRL 0 起算的時間 [Gazebo s]</text>
+<text class="s-sm" x="70" y="24">水平 [cm]：估計誤差（藍）、機體真正的漂移（橘）</text>
+<line x1="598.4" y1="40" x2="598.4" y2="260" stroke="var(--muted)" stroke-dasharray="4 4"/>
+<text class="s-sm" x="602.4" y="54" text-anchor="start">EV_CTRL 0</text>
+<line x1="606.6" y1="40" x2="606.6" y2="260" stroke="var(--muted)" stroke-dasharray="4 4"/>
+<line x1="818.0" y1="40" x2="818.0" y2="260" stroke="var(--muted)" stroke-dasharray="4 4"/>
+<text class="s-sm" x="814.0" y="54" text-anchor="end">位置無效</text>
+<line x1="824.3" y1="40" x2="824.3" y2="260" stroke="var(--muted)" stroke-dasharray="4 4"/>
+<text class="s-sm" x="828.3" y="54" text-anchor="start">退出 Position</text>
+<polyline points="70.2,250.7 71.1,250.6 71.9,250.5 72.7,250.5 73.6,250.4 74.4,250.4 75.3,250.3 76.1,250.2 77.0,250.2 77.8,250.1 78.7,250.1 79.5,250.0 80.4,250.0 81.2,250.0 82.0,249.9 82.9,249.9 83.7,249.8 84.6,249.8 85.4,249.7 86.3,249.7 87.1,249.7 88.0,249.7 88.8,249.7 89.7,249.7 90.5,249.7 91.3,249.7 92.2,249.7 93.0,249.7 93.9,249.8 94.7,249.8 95.6,249.9 96.4,249.9 97.3,250.0 98.1,250.1 99.0,250.1 99.8,250.2 100.6,250.2 101.5,250.3 102.3,250.4 103.2,250.4 104.0,250.5 104.9,250.5 105.7,250.6 106.6,250.7 107.4,250.8 108.3,250.8 109.1,250.9 109.9,250.9 110.8,251.0 111.6,251.1 112.5,251.1 113.3,251.2 114.2,251.3 115.0,251.4 115.9,251.4 116.7,251.5 117.6,251.6 118.4,251.6 119.2,251.7 120.1,251.8 120.9,251.8 121.8,251.9 122.6,251.9 123.5,252.0 124.3,252.0 125.2,252.1 126.0,252.1 126.9,252.2 127.7,252.3 128.5,252.3 129.4,252.4 130.2,252.4 131.1,252.5 131.9,252.6 132.8,252.7 133.6,252.8 134.5,252.9 135.3,252.9 136.2,253.0 137.0,253.1 137.8,253.1 138.7,253.2 139.5,253.3 140.4,253.3 141.2,253.4 142.1,253.5 142.9,253.5 143.8,253.6 144.6,253.7 145.5,253.8 146.3,253.9 147.1,254.0 148.0,254.1 148.8,254.2 149.7,254.3 150.5,254.4 151.4,254.5 152.2,254.6 153.1,254.7 153.9,254.8 154.8,254.9 155.6,255.0 156.4,255.1 157.3,255.2 158.1,255.3 159.0,255.4 159.8,255.5 160.7,255.6 161.5,255.7 162.4,255.8 163.2,255.9 164.1,256.0 164.9,256.1 165.7,256.2 166.6,256.3 167.4,256.4 168.3,256.5 169.1,256.6 170.0,256.7 170.8,256.8 171.7,256.9 172.5,257.1 173.4,257.2 174.2,257.3 175.0,257.4 175.9,257.6 176.7,257.7 177.6,257.8 178.4,257.9 179.3,258.0 180.1,258.1 181.0,258.3 181.8,258.4 182.7,258.5 183.5,258.6 184.3,258.7 185.2,258.8 186.0,258.8 186.9,258.8 187.7,258.8 188.6,258.8 189.4,258.8 190.3,258.8 191.1,258.7 192.0,258.7 192.8,258.6 193.6,258.5 194.5,258.4 195.3,258.3 196.2,258.1 197.0,258.0 197.9,257.8 198.7,257.7 199.6,257.5 200.4,257.4 201.3,257.2 202.1,257.1 202.9,256.9 203.8,256.7 204.6,256.5 205.5,256.3 206.3,256.1 207.2,255.9 208.0,255.7 208.9,255.5 209.7,255.3 210.6,255.1 211.4,254.9 212.2,254.7 213.1,254.5 213.9,254.3 214.8,254.1 215.6,253.8 216.5,253.6 217.3,253.3 218.2,253.1 219.0,252.8 219.9,252.6 220.7,252.3 221.5,252.1 222.4,251.8 223.2,251.5 224.1,251.3 224.9,251.0 225.8,250.7 226.6,250.5 227.5,250.2 228.3,250.0 229.1,249.7 230.0,249.5 230.8,249.2 231.7,249.0 232.5,248.8 233.4,248.6 234.2,248.4 235.1,248.2 235.9,248.0 236.8,247.8 237.6,247.6 238.4,247.4 239.3,247.2 240.1,247.0 241.0,246.9 241.8,246.7 242.7,246.6 243.5,246.4 244.4,246.3 245.2,246.1 246.1,246.0 246.9,245.9 247.7,245.8 248.6,245.6 249.4,245.5 250.3,245.4 251.1,245.3 252.0,245.2 252.8,245.1 253.7,245.0 254.5,245.0 255.4,244.9 256.2,244.8 257.0,244.8 257.9,244.7 258.7,244.7 259.6,244.6 260.4,244.6 261.3,244.6 262.1,244.5 263.0,244.5 263.8,244.5 264.7,244.6 265.5,244.6 266.3,244.6 267.2,244.6 268.0,244.7 268.9,244.7 269.7,244.7 270.6,244.7 271.4,244.7 272.3,244.8 273.1,244.8 274.0,244.9 274.8,244.9 275.6,245.0 276.5,245.0 277.3,245.1 278.2,245.2 279.0,245.3 279.9,245.4 280.7,245.5 281.6,245.6 282.4,245.7 283.3,245.8 284.1,245.9 284.9,246.0 285.8,246.1 286.6,246.2 287.5,246.4 288.3,246.5 289.2,246.7 290.0,246.8 290.9,246.9 291.7,247.1 292.6,247.2 293.4,247.3 294.2,247.5 295.1,247.6 295.9,247.7 296.8,247.8 297.6,247.9 298.5,248.1 299.3,248.2 300.2,248.3 301.0,248.4 301.9,248.5 302.7,248.6 303.5,248.7 304.4,248.8 305.2,248.9 306.1,248.9 306.9,249.0 307.8,249.1 308.6,249.2 309.5,249.3 310.3,249.4 311.2,249.5 312.0,249.5 312.8,249.6 313.7,249.7 314.5,249.8 315.4,249.9 316.2,249.9 317.1,250.0 317.9,250.1 318.8,250.1 319.6,250.2 320.5,250.3 321.3,250.3 322.1,250.3 323.0,250.4 323.8,250.4 324.7,250.5 325.5,250.5 326.4,250.6 327.2,250.6 328.1,250.6 328.9,250.6 329.8,250.6 330.6,250.7 331.4,250.7 332.3,250.7 333.1,250.8 334.0,250.8 334.8,250.8 335.7,250.8 336.5,250.9 337.4,250.9 338.2,250.9 339.1,250.9 339.9,250.9 340.7,250.9 341.6,250.9 342.4,250.9 343.3,250.9 344.1,250.8 345.0,250.8 345.8,250.8 346.7,250.8 347.5,250.7 348.4,250.7 349.2,250.7 350.0,250.7 350.9,250.7 351.7,250.7 352.6,250.6 353.4,250.6 354.3,250.6 355.1,250.6 356.0,250.6 356.8,250.6 357.7,250.6 358.5,250.6 359.3,250.6 360.2,250.6 361.0,250.6 361.9,250.6 362.7,250.6 363.6,250.6 364.4,250.6 365.3,250.6 366.1,250.7 367.0,250.7 367.8,250.7 368.6,250.7 369.5,250.8 370.3,250.8 371.2,250.8 372.0,250.8 372.9,250.8 373.7,250.8 374.6,250.8 375.4,250.8 376.3,250.8 377.1,250.8 377.9,250.7 378.8,250.7 379.6,250.7 380.5,250.8 381.3,250.8 382.2,250.8 383.0,250.8 383.9,250.9 384.7,250.9 385.6,250.9 386.4,250.9 387.2,250.9 388.1,250.9 388.9,251.0 389.8,251.0 390.6,251.0 391.5,251.0 392.3,251.0 393.2,251.1 394.0,251.1 394.9,251.1 395.7,251.2 396.5,251.2 397.4,251.2 398.2,251.3 399.1,251.3 399.9,251.3 400.8,251.3 401.6,251.4 402.5,251.4 403.3,251.4 404.2,251.5 405.0,251.5 405.8,251.6 406.7,251.7 407.5,251.7 408.4,251.8 409.2,251.8 410.1,251.9 410.9,251.9 411.8,252.0 412.6,252.1 413.5,252.2 414.3,252.2 415.1,252.3 416.0,252.3 416.8,252.4 417.7,252.5 418.5,252.5 419.4,252.6 420.2,252.7 421.1,252.7 421.9,252.8 422.8,252.9 423.6,252.9 424.4,253.0 425.3,253.1 426.1,253.1 427.0,253.2 427.8,253.3 428.7,253.4 429.5,253.4 430.4,253.5 431.2,253.5 432.0,253.6 432.9,253.6 433.7,253.7 434.6,253.7 435.4,253.8 436.3,253.9 437.1,254.0 438.0,254.1 438.8,254.2 439.7,254.3 440.5,254.4 441.3,254.5 442.2,254.5 443.0,254.6 443.9,254.7 444.7,254.8 445.6,254.8 446.4,254.9 447.3,255.0 448.1,255.1 449.0,255.1 449.8,255.2 450.6,255.2 451.5,255.3 452.3,255.3 453.2,255.4 454.0,255.4 454.9,255.5 455.7,255.5 456.6,255.6 457.4,255.7 458.3,255.8 459.1,255.8 459.9,255.9 460.8,256.0 461.6,256.1 462.5,256.2 463.3,256.3 464.2,256.4 465.0,256.5 465.9,256.6 466.7,256.7 467.6,256.8 468.4,256.9 469.2,257.0 470.1,257.1 470.9,257.1 471.8,257.2 472.6,257.2 473.5,257.2 474.3,257.3 475.2,257.3 476.0,257.4 476.9,257.4 477.7,257.4 478.5,257.4 479.4,257.3 480.2,257.3 481.1,257.3 481.9,257.3 482.8,257.2 483.6,257.2 484.5,257.1 485.3,257.1 486.2,257.0 487.0,256.9 487.8,256.8 488.7,256.8 489.5,256.7 490.4,256.6 491.2,256.5 492.1,256.5 492.9,256.4 493.8,256.3 494.6,256.3 495.5,256.2 496.3,256.1 497.1,256.1 498.0,256.0 498.8,256.0 499.7,255.9 500.5,255.9 501.4,255.8 502.2,255.7 503.1,255.6 503.9,255.5 504.8,255.4 505.6,255.4 506.4,255.3 507.3,255.2 508.1,255.1 509.0,255.0 509.8,254.9 510.7,254.8 511.5,254.7 512.4,254.6 513.2,254.5 514.1,254.5 514.9,254.4 515.7,254.3 516.6,254.2 517.4,254.2 518.3,254.1 519.1,254.0 520.0,254.0 520.8,253.9 521.7,253.8 522.5,253.8 523.4,253.7 524.2,253.6 525.0,253.6 525.9,253.5 526.7,253.5 527.6,253.4 528.4,253.4 529.3,253.3 530.1,253.3 531.0,253.3 531.8,253.3 532.7,253.3 533.5,253.3 534.3,253.4 535.2,253.4 536.0,253.4 536.9,253.4 537.7,253.4 538.6,253.4 539.4,253.5 540.3,253.5 541.1,253.5 542.0,253.4 542.8,253.4 543.6,253.4 544.5,253.4 545.3,253.3 546.2,253.3 547.0,253.3 547.9,253.3 548.7,253.2 549.6,253.2 550.4,253.2 551.3,253.1 552.1,253.1 552.9,253.1 553.8,253.0 554.6,253.0 555.5,252.9 556.3,252.9 557.2,252.8 558.0,252.8 558.9,252.7 559.7,252.7 560.6,252.6 561.4,252.6 562.2,252.5 563.1,252.5 563.9,252.5 564.8,252.4 565.6,252.4 566.5,252.3 567.3,252.3 568.2,252.2 569.0,252.1 569.9,252.1 570.7,252.0 571.5,251.9 572.4,251.8 573.2,251.8 574.1,251.7 574.9,251.6 575.8,251.5 576.6,251.5 577.5,251.4 578.3,251.3 579.2,251.2 580.0,251.1 580.8,251.1 581.7,251.0 582.5,250.9 583.4,250.8 584.2,250.7 585.1,250.6 585.9,250.6 586.8,250.5 587.6,250.4 588.5,250.2 589.3,250.1 590.1,250.0 591.0,249.8 591.8,249.7 592.7,249.5 593.5,249.4 594.4,249.2 595.2,249.0 596.1,248.9 596.9,248.7 597.8,248.6 598.6,248.4 599.4,248.3 600.3,248.1 601.1,248.0 602.0,247.9 602.8,247.7 603.7,247.6 604.5,247.5 605.4,247.3 606.2,247.2 607.1,247.0 607.9,246.9 608.7,246.8 609.6,246.6 610.4,246.5 611.3,246.4 612.1,246.3 613.0,246.2 613.8,246.1 614.7,246.0 615.5,245.9 616.4,245.8 617.2,245.7 618.0,245.6 618.9,245.6 619.7,245.5 620.6,245.4 621.4,245.4 622.3,245.3 623.1,245.3 624.0,245.2 624.8,245.2 625.7,245.2 626.5,245.2 627.3,245.2 628.2,245.2 629.0,245.2 629.9,245.2 630.7,245.2 631.6,245.2 632.4,245.2 633.3,245.2 634.1,245.3 634.9,245.3 635.8,245.4 636.6,245.4 637.5,245.5 638.3,245.5 639.2,245.6 640.0,245.7 640.9,245.7 641.7,245.8 642.6,245.9 643.4,246.0 644.2,246.1 645.1,246.2 645.9,246.3 646.8,246.4 647.6,246.5 648.5,246.6 649.3,246.7 650.2,246.8 651.0,246.9 651.9,247.0 652.7,247.1 653.5,247.2 654.4,247.3 655.2,247.4 656.1,247.5 656.9,247.6 657.8,247.7 658.6,247.8 659.5,247.9 660.3,248.0 661.2,248.2 662.0,248.3 662.8,248.4 663.7,248.5 664.5,248.7 665.4,248.8 666.2,248.9 667.1,249.1 667.9,249.2 668.8,249.4 669.6,249.5 670.5,249.7 671.3,249.8 672.1,249.9 673.0,250.1 673.8,250.2 674.7,250.3 675.5,250.5 676.4,250.6 677.2,250.8 678.1,250.9 678.9,251.1 679.8,251.2 680.6,251.3 681.4,251.5 682.3,251.6 683.1,251.8 684.0,251.9 684.8,252.1 685.7,252.3 686.5,252.4 687.4,252.6 688.2,252.7 689.1,252.9 689.9,253.0 690.7,253.2 691.6,253.3 692.4,253.5 693.3,253.6 694.1,253.8 695.0,253.9 695.8,254.1 696.7,254.2 697.5,254.3 698.4,254.5 699.2,254.6 700.0,254.7 700.9,254.8 701.7,254.9 702.6,255.0 703.4,255.1 704.3,255.2 705.1,255.3 706.0,255.4 706.8,255.5 707.7,255.6 708.5,255.7 709.3,255.8 710.2,255.9 711.0,256.0 711.9,256.1 712.7,256.2 713.6,256.3 714.4,256.3 715.3,256.4 716.1,256.5 717.0,256.6 717.8,256.6 718.6,256.7 719.5,256.8 720.3,256.9 721.2,256.9 722.0,257.0 722.9,257.1 723.7,257.1 724.6,257.1 725.4,257.1 726.3,257.1 727.1,257.1 727.9,257.1 728.8,257.0 729.6,257.0 730.5,256.9 731.3,256.9 732.2,256.8 733.0,256.7 733.9,256.6 734.7,256.5 735.6,256.4 736.4,256.3 737.2,256.2 738.1,256.0 738.9,255.9 739.8,255.8 740.6,255.7 741.5,255.5 742.3,255.4 743.2,255.2 744.0,255.1 744.9,255.0 745.7,254.8 746.5,254.7 747.4,254.6 748.2,254.4 749.1,254.3 749.9,254.1 750.8,254.0 751.6,253.8 752.5,253.7 753.3,253.5 754.2,253.4 755.0,253.2 755.8,253.0 756.7,252.8 757.5,252.7 758.4,252.5 759.2,252.3 760.1,252.2 760.9,252.0 761.8,251.9 762.6,251.7 763.5,251.6 764.3,251.4 765.1,251.3 766.0,251.1 766.8,251.0 767.7,250.9 768.5,250.7 769.4,250.6 770.2,250.4 771.1,250.3 771.9,250.1 772.8,249.9 773.6,249.8 774.4,249.6 775.3,249.5 776.1,249.3 777.0,249.2 777.8,249.1 778.7,248.9 779.5,248.8 780.4,248.7 781.2,248.6 782.1,248.4 782.9,248.2 783.7,248.1 784.6,248.0 785.4,247.8 786.3,247.7 787.1,247.5 788.0,247.4 788.8,247.3 789.7,247.1 790.5,247.0 791.4,246.9 792.2,246.8 793.0,246.7 793.9,246.6 794.7,246.4 795.6,246.3 796.4,246.2 797.3,246.2 798.1,246.1 799.0,246.0 799.8,245.9 800.7,245.9 801.5,245.8 802.3,245.8 803.2,245.7 804.0,245.7 804.9,245.7 805.7,245.7 806.6,245.6 807.4,245.6 808.3,245.6 809.1,245.6 810.0,245.6 810.8,245.6 811.6,245.5 812.5,245.5 813.3,245.5 814.2,245.5 815.0,245.4 815.9,245.4 816.7,245.4 817.6,245.4 818.4,245.4 819.3,245.4 820.1,245.4 820.9,245.4 821.8,245.4 822.6,245.4 823.5,245.4 824.3,245.4 825.2,245.4 826.0,245.4 826.9,245.4 827.7,245.4 828.6,245.4 829.4,245.4 830.2,245.4 831.1,245.4 831.9,245.4 832.8,245.4 833.6,245.4 834.5,245.4 835.3,245.4 836.2,245.4 837.0,245.4 837.8,245.4 838.7,245.4 839.5,245.4 840.4,245.4 841.2,245.4 842.1,245.4 842.9,245.4 843.8,245.4 844.6,245.4 845.5,245.3 846.3,245.3 847.1,245.3 848.0,245.3 848.8,245.2 849.7,245.2 850.5,245.2 851.4,245.1 852.2,245.1 853.1,245.1 853.9,245.1 854.8,245.0 855.6,245.0 856.4,244.9 857.3,244.9 858.1,244.8 859.0,244.8 859.8,244.7 860.7,244.7 861.5,244.6 862.4,244.6 863.2,244.5 864.1,244.4 864.9,244.4 865.7,244.3 866.6,244.2 867.4,244.2 868.3,244.1 869.1,244.0 870.0,244.0 870.8,243.9 871.7,243.8 872.5,243.7 873.4,243.6 874.2,243.5 875.0,243.5 875.9,243.4 876.7,243.3 877.6,243.1 878.4,243.0 879.3,242.9 880.1,242.8 881.0,242.7 881.8,242.6 882.7,242.5 883.5,242.3 884.3,242.2 885.2,242.1 886.0,242.0 886.9,241.9 887.7,241.7 888.6,241.6 889.4,241.5 890.3,241.4 891.1,241.2 892.0,241.1 892.8,241.0 893.6,240.8 894.5,240.7 895.3,240.6 896.2,240.4 897.0,240.3 897.9,240.2 898.7,240.1 899.6,239.9 900.4,239.8 901.3,239.7 902.1,239.5 902.9,239.4 903.8,239.3 904.6,239.1 905.5,239.0 906.3,238.8 907.2,238.7 908.0,238.5 908.9,238.4 909.7,238.2 910.6,238.1 911.4,237.9 912.2,237.8 913.1,237.6 913.9,237.4 914.8,237.3 915.6,237.1 916.5,236.9 917.3,236.7 918.2,236.6 919.0,236.4 919.9,236.2 920.7,236.0 921.5,235.8 922.4,235.6 923.2,235.4 924.1,235.2 924.9,235.0 925.8,234.7 926.6,234.5 927.5,234.3 928.3,234.1 929.2,233.8 930.0,233.6" fill="none" stroke="var(--third)" stroke-width="3" opacity=".7"/>
+<polyline points="70.2,258.4 71.1,258.4 71.9,258.4 72.7,258.4 73.6,258.4 74.4,258.4 75.3,258.4 76.1,258.5 77.0,258.5 77.8,258.5 78.7,258.5 79.5,258.6 80.4,258.6 81.2,258.7 82.0,258.7 82.9,258.7 83.7,258.7 84.6,258.8 85.4,258.8 86.3,258.8 87.1,258.9 88.0,258.9 88.8,259.0 89.7,259.0 90.5,259.1 91.3,259.1 92.2,259.2 93.0,259.2 93.9,259.3 94.7,259.3 95.6,259.4 96.4,259.4 97.3,259.4 98.1,259.4 99.0,259.4 99.8,259.4 100.6,259.4 101.5,259.4 102.3,259.4 103.2,259.3 104.0,259.3 104.9,259.3 105.7,259.3 106.6,259.2 107.4,259.2 108.3,259.2 109.1,259.2 109.9,259.2 110.8,259.2 111.6,259.2 112.5,259.2 113.3,259.2 114.2,259.2 115.0,259.2 115.9,259.3 116.7,259.3 117.6,259.4 118.4,259.4 119.2,259.5 120.1,259.5 120.9,259.6 121.8,259.6 122.6,259.6 123.5,259.7 124.3,259.7 125.2,259.7 126.0,259.8 126.9,259.8 127.7,259.8 128.5,259.8 129.4,259.8 130.2,259.8 131.1,259.8 131.9,259.8 132.8,259.8 133.6,259.8 134.5,259.8 135.3,259.7 136.2,259.7 137.0,259.7 137.8,259.7 138.7,259.7 139.5,259.7 140.4,259.7 141.2,259.7 142.1,259.7 142.9,259.7 143.8,259.7 144.6,259.6 145.5,259.6 146.3,259.5 147.1,259.5 148.0,259.5 148.8,259.5 149.7,259.5 150.5,259.4 151.4,259.4 152.2,259.4 153.1,259.4 153.9,259.4 154.8,259.4 155.6,259.4 156.4,259.3 157.3,259.3 158.1,259.3 159.0,259.3 159.8,259.3 160.7,259.3 161.5,259.3 162.4,259.3 163.2,259.3 164.1,259.3 164.9,259.3 165.7,259.3 166.6,259.3 167.4,259.3 168.3,259.3 169.1,259.3 170.0,259.3 170.8,259.3 171.7,259.3 172.5,259.2 173.4,259.2 174.2,259.2 175.0,259.2 175.9,259.1 176.7,259.1 177.6,259.1 178.4,259.0 179.3,259.0 180.1,258.9 181.0,258.9 181.8,258.9 182.7,258.8 183.5,258.8 184.3,258.8 185.2,258.7 186.0,258.7 186.9,258.7 187.7,258.7 188.6,258.6 189.4,258.6 190.3,258.6 191.1,258.5 192.0,258.5 192.8,258.5 193.6,258.5 194.5,258.5 195.3,258.4 196.2,258.4 197.0,258.3 197.9,258.3 198.7,258.2 199.6,258.2 200.4,258.1 201.3,258.1 202.1,258.0 202.9,258.0 203.8,257.9 204.6,257.9 205.5,257.8 206.3,257.8 207.2,257.7 208.0,257.7 208.9,257.6 209.7,257.6 210.6,257.5 211.4,257.4 212.2,257.4 213.1,257.3 213.9,257.2 214.8,257.2 215.6,257.1 216.5,257.0 217.3,256.9 218.2,256.9 219.0,256.8 219.9,256.8 220.7,256.7 221.5,256.7 222.4,256.6 223.2,256.6 224.1,256.6 224.9,256.5 225.8,256.5 226.6,256.5 227.5,256.5 228.3,256.4 229.1,256.4 230.0,256.4 230.8,256.4 231.7,256.4 232.5,256.4 233.4,256.3 234.2,256.3 235.1,256.4 235.9,256.4 236.8,256.4 237.6,256.4 238.4,256.4 239.3,256.4 240.1,256.5 241.0,256.5 241.8,256.6 242.7,256.6 243.5,256.7 244.4,256.7 245.2,256.8 246.1,256.8 246.9,256.9 247.7,256.9 248.6,257.0 249.4,257.0 250.3,257.0 251.1,257.1 252.0,257.1 252.8,257.2 253.7,257.2 254.5,257.3 255.4,257.4 256.2,257.4 257.0,257.5 257.9,257.5 258.7,257.6 259.6,257.6 260.4,257.7 261.3,257.8 262.1,257.8 263.0,257.9 263.8,258.0 264.7,258.0 265.5,258.1 266.3,258.2 267.2,258.3 268.0,258.3 268.9,258.4 269.7,258.4 270.6,258.5 271.4,258.5 272.3,258.6 273.1,258.6 274.0,258.7 274.8,258.7 275.6,258.8 276.5,258.8 277.3,258.9 278.2,258.9 279.0,258.9 279.9,259.0 280.7,259.0 281.6,259.0 282.4,259.0 283.3,259.0 284.1,259.0 284.9,259.0 285.8,259.1 286.6,259.1 287.5,259.1 288.3,259.1 289.2,259.1 290.0,259.1 290.9,259.1 291.7,259.1 292.6,259.1 293.4,259.1 294.2,259.1 295.1,259.1 295.9,259.1 296.8,259.1 297.6,259.1 298.5,259.2 299.3,259.2 300.2,259.2 301.0,259.2 301.9,259.3 302.7,259.3 303.5,259.3 304.4,259.3 305.2,259.3 306.1,259.3 306.9,259.3 307.8,259.3 308.6,259.3 309.5,259.3 310.3,259.3 311.2,259.2 312.0,259.2 312.8,259.2 313.7,259.2 314.5,259.2 315.4,259.2 316.2,259.1 317.1,259.1 317.9,259.1 318.8,259.1 319.6,259.1 320.5,259.1 321.3,259.0 322.1,259.0 323.0,259.0 323.8,258.9 324.7,258.9 325.5,258.9 326.4,258.9 327.2,258.9 328.1,258.8 328.9,258.8 329.8,258.7 330.6,258.7 331.4,258.7 332.3,258.7 333.1,258.6 334.0,258.6 334.8,258.6 335.7,258.6 336.5,258.6 337.4,258.6 338.2,258.5 339.1,258.5 339.9,258.5 340.7,258.5 341.6,258.5 342.4,258.6 343.3,258.6 344.1,258.6 345.0,258.6 345.8,258.6 346.7,258.6 347.5,258.6 348.4,258.6 349.2,258.6 350.0,258.6 350.9,258.7 351.7,258.7 352.6,258.7 353.4,258.8 354.3,258.8 355.1,258.8 356.0,258.8 356.8,258.9 357.7,258.9 358.5,258.9 359.3,258.9 360.2,258.9 361.0,259.0 361.9,259.0 362.7,259.1 363.6,259.1 364.4,259.1 365.3,259.2 366.1,259.2 367.0,259.2 367.8,259.3 368.6,259.3 369.5,259.3 370.3,259.3 371.2,259.4 372.0,259.4 372.9,259.3 373.7,259.3 374.6,259.4 375.4,259.4 376.3,259.4 377.1,259.4 377.9,259.4 378.8,259.3 379.6,259.4 380.5,259.4 381.3,259.4 382.2,259.4 383.0,259.3 383.9,259.3 384.7,259.3 385.6,259.3 386.4,259.3 387.2,259.3 388.1,259.3 388.9,259.3 389.8,259.3 390.6,259.3 391.5,259.3 392.3,259.3 393.2,259.3 394.0,259.3 394.9,259.3 395.7,259.2 396.5,259.2 397.4,259.2 398.2,259.1 399.1,259.1 399.9,259.1 400.8,259.1 401.6,259.1 402.5,259.0 403.3,259.1 404.2,259.0 405.0,259.0 405.8,259.0 406.7,259.0 407.5,259.0 408.4,258.9 409.2,258.9 410.1,258.9 410.9,258.9 411.8,258.9 412.6,258.8 413.5,258.8 414.3,258.8 415.1,258.8 416.0,258.7 416.8,258.7 417.7,258.7 418.5,258.7 419.4,258.7 420.2,258.7 421.1,258.7 421.9,258.7 422.8,258.7 423.6,258.7 424.4,258.7 425.3,258.7 426.1,258.7 427.0,258.8 427.8,258.8 428.7,258.8 429.5,258.8 430.4,258.8 431.2,258.9 432.0,258.9 432.9,258.9 433.7,258.9 434.6,258.9 435.4,258.9 436.3,258.9 437.1,258.9 438.0,258.9 438.8,259.0 439.7,259.0 440.5,259.0 441.3,259.0 442.2,259.0 443.0,259.0 443.9,259.0 444.7,259.0 445.6,259.1 446.4,259.1 447.3,259.1 448.1,259.1 449.0,259.1 449.8,259.1 450.6,259.2 451.5,259.2 452.3,259.3 453.2,259.3 454.0,259.3 454.9,259.3 455.7,259.4 456.6,259.4 457.4,259.4 458.3,259.4 459.1,259.5 459.9,259.5 460.8,259.5 461.6,259.5 462.5,259.5 463.3,259.5 464.2,259.5 465.0,259.5 465.9,259.5 466.7,259.5 467.6,259.5 468.4,259.5 469.2,259.4 470.1,259.4 470.9,259.4 471.8,259.4 472.6,259.4 473.5,259.4 474.3,259.4 475.2,259.4 476.0,259.4 476.9,259.4 477.7,259.4 478.5,259.4 479.4,259.4 480.2,259.4 481.1,259.5 481.9,259.5 482.8,259.5 483.6,259.5 484.5,259.5 485.3,259.5 486.2,259.6 487.0,259.6 487.8,259.6 488.7,259.6 489.5,259.6 490.4,259.6 491.2,259.6 492.1,259.5 492.9,259.5 493.8,259.5 494.6,259.5 495.5,259.5 496.3,259.5 497.1,259.5 498.0,259.5 498.8,259.5 499.7,259.5 500.5,259.5 501.4,259.5 502.2,259.5 503.1,259.5 503.9,259.5 504.8,259.5 505.6,259.5 506.4,259.5 507.3,259.5 508.1,259.5 509.0,259.5 509.8,259.5 510.7,259.6 511.5,259.6 512.4,259.6 513.2,259.6 514.1,259.7 514.9,259.7 515.7,259.7 516.6,259.8 517.4,259.8 518.3,259.8 519.1,259.9 520.0,259.8 520.8,259.8 521.7,259.8 522.5,259.8 523.4,259.8 524.2,259.8 525.0,259.8 525.9,259.8 526.7,259.8 527.6,259.8 528.4,259.8 529.3,259.8 530.1,259.8 531.0,259.8 531.8,259.8 532.7,259.8 533.5,259.7 534.3,259.7 535.2,259.6 536.0,259.6 536.9,259.6 537.7,259.6 538.6,259.5 539.4,259.5 540.3,259.5 541.1,259.5 542.0,259.5 542.8,259.5 543.6,259.6 544.5,259.6 545.3,259.6 546.2,259.6 547.0,259.6 547.9,259.7 548.7,259.7 549.6,259.7 550.4,259.7 551.3,259.7 552.1,259.7 552.9,259.7 553.8,259.7 554.6,259.7 555.5,259.6 556.3,259.6 557.2,259.6 558.0,259.6 558.9,259.6 559.7,259.5 560.6,259.5 561.4,259.5 562.2,259.4 563.1,259.4 563.9,259.4 564.8,259.3 565.6,259.2 566.5,259.2 567.3,259.1 568.2,259.1 569.0,259.0 569.9,258.9 570.7,258.9 571.5,258.8 572.4,258.8 573.2,258.7 574.1,258.7 574.9,258.7 575.8,258.6 576.6,258.6 577.5,258.6 578.3,258.5 579.2,258.5 580.0,258.5 580.8,258.5 581.7,258.5 582.5,258.5 583.4,258.4 584.2,258.4 585.1,258.4 585.9,258.4 586.8,258.4 587.6,258.3 588.5,258.3 589.3,258.3 590.1,258.2 591.0,258.2 591.8,258.1 592.7,258.1 593.5,258.0 594.4,258.0 595.2,257.9 596.1,257.8 596.9,257.8 597.8,257.8 598.6,257.7 599.4,257.7 600.3,257.7 601.1,257.7 602.0,257.7 602.8,257.6 603.7,257.6 604.5,257.6 605.4,257.6 606.2,257.6 607.1,257.6 607.9,257.6 608.7,257.6 609.6,257.6 610.4,257.6 611.3,257.6 612.1,257.6 613.0,257.6 613.8,257.7 614.7,257.7 615.5,257.7 616.4,257.7 617.2,257.7 618.0,257.7 618.9,257.8 619.7,257.8 620.6,257.8 621.4,257.9 622.3,257.9 623.1,257.9 624.0,257.9 624.8,258.0 625.7,258.0 626.5,258.1 627.3,258.1 628.2,258.2 629.0,258.2 629.9,258.2 630.7,258.3 631.6,258.3 632.4,258.3 633.3,258.3 634.1,258.4 634.9,258.4 635.8,258.4 636.6,258.5 637.5,258.5 638.3,258.5 639.2,258.5 640.0,258.6 640.9,258.6 641.7,258.6 642.6,258.6 643.4,258.7 644.2,258.7 645.1,258.7 645.9,258.7 646.8,258.8 647.6,258.8 648.5,258.8 649.3,258.9 650.2,258.9 651.0,259.0 651.9,259.0 652.7,259.0 653.5,259.0 654.4,259.0 655.2,259.0 656.1,259.0 656.9,259.0 657.8,259.0 658.6,259.0 659.5,259.0 660.3,259.0 661.2,259.0 662.0,259.1 662.8,259.1 663.7,259.1 664.5,259.1 665.4,259.0 666.2,259.0 667.1,259.0 667.9,259.0 668.8,259.0 669.6,259.0 670.5,259.0 671.3,259.0 672.1,259.0 673.0,258.9 673.8,258.9 674.7,258.8 675.5,258.8 676.4,258.8 677.2,258.7 678.1,258.7 678.9,258.6 679.8,258.6 680.6,258.6 681.4,258.6 682.3,258.5 683.1,258.5 684.0,258.5 684.8,258.4 685.7,258.4 686.5,258.4 687.4,258.3 688.2,258.3 689.1,258.3 689.9,258.2 690.7,258.2 691.6,258.2 692.4,258.1 693.3,258.1 694.1,258.1 695.0,258.0 695.8,258.0 696.7,257.9 697.5,257.9 698.4,257.8 699.2,257.8 700.0,257.7 700.9,257.6 701.7,257.6 702.6,257.5 703.4,257.5 704.3,257.4 705.1,257.4 706.0,257.3 706.8,257.2 707.7,257.1 708.5,257.1 709.3,257.0 710.2,257.0 711.0,256.9 711.9,256.9 712.7,256.8 713.6,256.8 714.4,256.7 715.3,256.6 716.1,256.5 717.0,256.5 717.8,256.4 718.6,256.3 719.5,256.2 720.3,256.1 721.2,256.1 722.0,256.0 722.9,255.9 723.7,255.8 724.6,255.7 725.4,255.6 726.3,255.5 727.1,255.4 727.9,255.4 728.8,255.3 729.6,255.2 730.5,255.1 731.3,255.0 732.2,255.0 733.0,254.9 733.9,254.8 734.7,254.8 735.6,254.7 736.4,254.6 737.2,254.5 738.1,254.4 738.9,254.4 739.8,254.3 740.6,254.2 741.5,254.1 742.3,254.1 743.2,254.0 744.0,253.9 744.9,253.9 745.7,253.8 746.5,253.7 747.4,253.6 748.2,253.5 749.1,253.5 749.9,253.4 750.8,253.3 751.6,253.3 752.5,253.2 753.3,253.2 754.2,253.1 755.0,253.0 755.8,252.9 756.7,252.9 757.5,252.8 758.4,252.8 759.2,252.7 760.1,252.7 760.9,252.6 761.8,252.6 762.6,252.5 763.5,252.5 764.3,252.4 765.1,252.4 766.0,252.4 766.8,252.3 767.7,252.3 768.5,252.3 769.4,252.2 770.2,252.2 771.1,252.1 771.9,252.0 772.8,252.0 773.6,251.9 774.4,251.8 775.3,251.8 776.1,251.7 777.0,251.7 777.8,251.7 778.7,251.6 779.5,251.6 780.4,251.6 781.2,251.5 782.1,251.4 782.9,251.4 783.7,251.3 784.6,251.3 785.4,251.2 786.3,251.2 787.1,251.1 788.0,251.1 788.8,251.0 789.7,251.0 790.5,251.0 791.4,250.9 792.2,250.9 793.0,250.9 793.9,250.8 794.7,250.8 795.6,250.8 796.4,250.7 797.3,250.7 798.1,250.7 799.0,250.7 799.8,250.7 800.7,250.7 801.5,250.7 802.3,250.7 803.2,250.7 804.0,250.7 804.9,250.7 805.7,250.7 806.6,250.7 807.4,250.7 808.3,250.8 809.1,250.8 810.0,250.8 810.8,250.8 811.6,250.8 812.5,250.8 813.3,250.8 814.2,250.8 815.0,250.8 815.9,250.9 816.7,250.9 817.6,250.9 818.4,250.9 819.3,250.9 820.1,251.0 820.9,251.0 821.8,251.0 822.6,251.0 823.5,251.1 824.3,251.1 825.2,251.2 826.0,251.2 826.9,251.2 827.7,251.3 828.6,251.3 829.4,251.3 830.2,251.3 831.1,251.4 831.9,251.4 832.8,251.4 833.6,251.5 834.5,251.5 835.3,251.6 836.2,251.6 837.0,251.6 837.8,251.7 838.7,251.7 839.5,251.7 840.4,251.7 841.2,251.8 842.1,251.8 842.9,251.8 843.8,251.8 844.6,251.8 845.5,251.8 846.3,251.8 847.1,251.8 848.0,251.8 848.8,251.8 849.7,251.8 850.5,251.8 851.4,251.8 852.2,251.8 853.1,251.8 853.9,251.8 854.8,251.8 855.6,251.8 856.4,251.8 857.3,251.8 858.1,251.7 859.0,251.7 859.8,251.7 860.7,251.7 861.5,251.6 862.4,251.6 863.2,251.5 864.1,251.5 864.9,251.4 865.7,251.4 866.6,251.3 867.4,251.3 868.3,251.2 869.1,251.2 870.0,251.1 870.8,251.1 871.7,251.0 872.5,251.0 873.4,250.9 874.2,250.8 875.0,250.7 875.9,250.6 876.7,250.5 877.6,250.4 878.4,250.3 879.3,250.1 880.1,250.0 881.0,249.9 881.8,249.8 882.7,249.7 883.5,249.5 884.3,249.4 885.2,249.3 886.0,249.1 886.9,249.0 887.7,248.9 888.6,248.7 889.4,248.6 890.3,248.4 891.1,248.3 892.0,248.1 892.8,248.0 893.6,247.8 894.5,247.7 895.3,247.5 896.2,247.4 897.0,247.2 897.9,247.1 898.7,246.9 899.6,246.8 900.4,246.6 901.3,246.5 902.1,246.3 902.9,246.2 903.8,246.0 904.6,245.8 905.5,245.7 906.3,245.5 907.2,245.4 908.0,245.2 908.9,245.0 909.7,244.9 910.6,244.7 911.4,244.5 912.2,244.3 913.1,244.1 913.9,244.0 914.8,243.8 915.6,243.6 916.5,243.4 917.3,243.2 918.2,243.0 919.0,242.8 919.9,242.6 920.7,242.4 921.5,242.2 922.4,242.0 923.2,241.8 924.1,241.5 924.9,241.3 925.8,241.1 926.6,240.8 927.5,240.6 928.3,240.3 929.2,240.1 930.0,239.8" fill="none" stroke="var(--ours)" stroke-width="1.8"/>
+</svg>
+<figcaption>圖 5.1 — 反例那一趟：藍線是 PX4 估計離真值的水平距離，橘線是機體從定點起真正移動的距離（cm）。虛線依序是 <code>param set EKF2_EV_CTRL 0</code>、EV 旗標變假、位置變無效、退出 Position 模式。產生方式：<code>fig_step05.py</code>（放在教學頁的產生器旁，不在 repo 裡）。</figcaption>
+</figure>
+<div class="out"><div class="lab">雲端容器上實跑：反例那一趟 report.json 的 ev_off 段，原樣貼上</div><pre>{
+ "at_px4_s": 45.176,
+ "flag_false_after_s": {
+  "cs_ev_pos": 0.156,
+  "cs_ev_vel": 0.156,
+  "cs_ev_hgt": 0.156,
+  "cs_ev_yaw": 0.156
+ },
+ "left_posctl_after_s": 4.276,
+ "nav_state_after": 1,
+ "xy_valid_false_after_s": 4.156
+}</pre></div>
+<p>關掉後 0.16 秒，四個 EV 旗標一起變假；EKF2 只剩 IMU 推算，懸停不動時 4 秒內估計誤差只長到約 2 mm，但 EKF2 不再相信水平位置（<code>xy_valid</code> 變假，約 4.2 秒），commander 立刻把 Position 模式降成 Altitude 模式（nav_state 1），任務接著降落。這證明驗收真的量到了下游：旗標、位置有效性、飛行模式三個地方都有反應。</p>
+
+<div class="box"><b>對照 ROADMAP 的驗收標準</b>①旗標從 PX4 的 ULog 讀：5 次都是四個 EV 旗標 100% 為真、三個 GPS 融合旗標 100% 為假。②定點 60 秒、連續 5 次：5/5；機體相對 Gazebo 真值的水平漂移中位數 1.8～2.1 mm、最大 3.4～4.1 mm（記成上限）。③反例：<code>EKF2_EV_CTRL 0</code> 後旗標變假、Position 模式維持不住（4.3 秒後降成 Altitude 模式）。三條都過。第一批 5 次只有 4 次成功（第 4 次 Gazebo 啟動就當掉），修了重起與收尾之後重跑的這一批 5/5。</div>
+
+<h2 id="s8">8. 常見錯誤</h2>
+<div class="mistakes">
+<div><h4>以為設了 EKF2_EV_CTRL 就會用外部視覺</h4><p><b>症狀：</b>關掉 GPS 後解鎖不了，或一關就失去位置。</p><p><b>後果：</b>以為 SLAM 或真值送錯了。</p><p><b>正解：</b>高度參考也要改（<code>EKF2_HGT_REF 3</code>，要重開），而且每個值都要在 PX4 起來後讀回確認（§4）。</p></div>
+<div><h4>在 Gazebo Harmonic 用 failure gps off 關 GPS</h4><p><b>症狀：</b><code>Timeout waiting for ack</code>，GPS 旗標還是真的。</p><p><b>後果：</b>以為「沒有 GPS 也能定點」，其實 GPS 一直在幫忙。</p><p><b>正解：</b>這個指令只有 Gazebo Classic 的模擬器處理；Harmonic 下用 <code>param set EKF2_GPS_CTRL 0</code>，並看 <code>cs_gnss_pos</code> 是否變假（§6）。</p></div>
+<div><h4>讓節點同步等 PX4 的 shell 指令</h4><p><b>症狀：</b>下了指令後 PX4 突然保護降落（<code>Failsafe activated</code>）。</p><p><b>後果：</b>以為是剛下的指令造成的。</p><p><b>正解：</b>指令在另一條執行緒跑，搖桿不能停超過 0.5 秒（§5）。</p></div>
+<div><h4>延遲參數照實機預設</h4><p><b>症狀：</b>誤差和速度成正比，快的時候一公尺以上。</p><p><b>後果：</b>去調雜訊參數，調不好。</p><p><b>正解：</b>模擬的 GPS 與真值都沒有延遲、時間戳是收到的那一刻，延遲參數要設 0（§3）。</p></div>
+<div><h4>定點範圍用「第一段 POSCTL」</h4><p><b>症狀：</b>定點只有 1 秒、漂移是 0。</p><p><b>後果：</b>報告漂亮但量的是停在地上。</p><p><b>正解：</b>從 offboard 起飛之後才開始找（§7）。</p></div>
+<div><h4>相信 kill 一定停得掉剛起的程序</h4><p><b>症狀：</b>Gazebo 一啟動就死，腳本卻卡在收尾不動。</p><p><b>後果：</b>批次停住，後面的趟次都沒跑。</p><p><b>正解：</b><code>setsid</code> 還沒執行時群組不存在；先等它，或直接對程序送信號（§6）。</p></div>
+</div>
+
+<h2 id="s9">9. 小結與下一步</h2>
+<ul>
+<li>真值經 GZBridge 走 <code>vehicle_visual_odometry</code>：位置 NED、速度機身 FRD、時間戳是收到的時刻，所以 <code>EKF2_EV_DELAY 0</code>。</li>
+<li>step-4 的 0.12 秒是 <code>EKF2_GPS_DELAY</code> 預設 110 ms；設 0 後時間差 −0.01 秒、中位數 0.12 m。</li>
+<li>開機就關 GPS、真值當外部視覺：定點 60 秒連續 5 次，漂移只有毫米等級（上限）。</li>
+<li><code>failure gps off</code> 在 Gazebo Harmonic 沒作用；<code>param set EKF2_GPS_CTRL 0</code> 才關得掉。</li>
+<li>反例：關掉外部視覺，旗標、位置有效性、飛行模式都有反應。</li>
+</ul>
+<p><b>下一步（step-6）</b>：回到 SLAM 本身，從 SO(3)/SE(3) 開始手刻、寫測試。</p>
+
+<h3>自我測驗</h3>
+<details><summary>1. 為什麼這裡的 EKF2_EV_DELAY 要是 0？之後換成 SLAM 時呢？</summary><p>GZBridge 把 <code>timestamp_sample</code> 填成收到位姿的那一刻，在 lockstep SITL 裡就是位姿本身的模擬時間；EKF2 會再減掉 <code>EKF2_EV_DELAY</code>，非 0 就把資料當得太舊。換成 SLAM 時，如果 <code>timestamp_sample</code> 填的是影像的曝光時刻，延遲已經包含在時間戳裡，參數也要是 0；如果填的是 SLAM 算完的時刻，才需要用參數補（G8）。</p></details>
+<details><summary>2. 你怎麼知道 step-4 的 0.12 秒是 EKF2_GPS_DELAY，而不是別的？</summary><p>讀碼看到 EKF2 會把 GPS 時間戳減掉這個參數（預設 110 ms），而 Gazebo 的 GPS 沒有延遲；然後只改這一個參數重飛：時間差從 +0.114 變 −0.012 秒，誤差中位數從 0.63 降到 0.12 m。</p></details>
+<details><summary>3. 為什麼旗標要從 ULog 讀，不從 ROS 端的 topic 推論？</summary><p>ROS 端看到的是經 uXRCE-DDS 轉過的訊息，可能掉、時間戳換成 agent 的時鐘；而且「外部視覺 topic 有資料」不等於「EKF2 正在融合」。<code>estimator_status_flags</code> 在 ULog 裡是 EKF2 自己說的。</p></details>
+<details><summary>4. 反例裡估計誤差只有 2 mm，為什麼 Position 模式還是維持不住？</summary><p>EKF2 不是看誤差，而是看「多久沒有量測約束水平位置」：沒有外部視覺也沒有 GPS，只靠 IMU 推算一段時間後就宣告位置無效（<code>xy_valid</code> 假），commander 不能在無效的位置上做 Position 模式，就降成 Altitude 模式。</p></details>
+<details><summary>5. 為什麼這裡的數字只是「上限」？</summary><p>真值沒有雜訊、沒有延遲、不會丟幀，也不會在快速轉向時追蹤失敗。SLAM 給的位姿會有這些問題，所以同樣的定點只會比這裡差；差多少就是 SLAM 的代價。</p></details>
+
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step04.html">← Step 4</a><span class="off">Step 6（還沒寫）→</span></nav>
+</div>
+<script>
+// Line numbers for source excerpts: line i of an excerpt shows (data-start + i),
+// i.e. the line number in the original file. Drawn with ::before, so copying
+// the code does not copy the numbers. Whole-line comments are dimmed.
+document.addEventListener("DOMContentLoaded", () => {
+  for (const pre of document.querySelectorAll("figure.code pre[data-start]")) {
+    const start = +pre.dataset.start;
+    const hl = new Set((pre.dataset.hl || "").split(",").filter(Boolean).map(Number));
+    const code = pre.querySelector("code");
+    const lines = code.innerHTML.split("\n");
+    if (lines.at(-1) === "") lines.pop();
+    code.innerHTML = lines.map((html, i) => {
+      const n = start + i;
+      const cls = "l" + (hl.has(n) ? " hl" : "");
+      const body = /^\s*#/.test(html) ? `<span class="c">${html}</span>` : html;
+      return `<span class="${cls}" data-n="${n}">${body || " "}</span>`;
+    }).join("");
+  }
+});
+
+</script>
+</body>
+</html>
