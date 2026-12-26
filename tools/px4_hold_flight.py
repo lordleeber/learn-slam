@@ -17,7 +17,7 @@ whichever comes first). The node streams centred sticks (roll = pitch = yaw
 = throttle = 0, i.e. hold) as data_source SOURCE_MAVLINK_0 from the start.
 
 An action is a PX4 shell command ("param set EKF2_EV_CTRL 0", "failure gps
-off"); it runs as <px4-bin>/px4-<first word> <rest> in --px4-cwd (PX4's
+off"); it runs in its own thread (the sticks keep streaming) as <px4-bin>/px4-<first word> <rest> in --px4-cwd (PX4's
 working directory, where its client socket is), and its exit code and output
 go into flight.json.
 
@@ -31,6 +31,7 @@ import json
 import math
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import rclpy
@@ -78,6 +79,8 @@ class HoldFlight(Node):
         self.landed = None
         self.phases = {}
         self.event_log = []
+        self.lock = threading.Lock()
+        self.threads = []
         self.result = None
         self.create_subscription(VehicleLocalPosition,
                                  topic("/fmu/out/vehicle_local_position", VehicleLocalPosition),
@@ -114,6 +117,15 @@ class HoldFlight(Node):
         self.pub_man.publish(mc)
 
     def run_action(self, now, action):
+        """In a thread: `failure` waits up to 1 s for an acknowledgement
+        (systemcmds/failure/failure.cpp), and the sticks must not stop that
+        long, or commander sees the manual control lost (COM_RC_LOSS_T 0.5 s)
+        and fails safe; that happened in the first try, 2026-12-26."""
+        t = threading.Thread(target=self._action, args=(now, action), daemon=True)
+        self.threads.append(t)
+        t.start()
+
+    def _action(self, now, action):
         words = action.split()
         cmd = [str(Path(self.args.px4_bin) / f"px4-{words[0]}"), *words[1:]]
         try:
@@ -121,7 +133,8 @@ class HoldFlight(Node):
             rc, text = p.returncode, (p.stdout + p.stderr)[-400:]
         except (OSError, subprocess.TimeoutExpired) as e:
             rc, text = -1, str(e)[:400]
-        self.event_log.append({"sim_s": now, "action": action, "rc": rc, "output": text})
+        with self.lock:
+            self.event_log.append({"sim_s": now, "action": action, "rc": rc, "output": text})
         self.get_logger().info(f"action '{action}' -> rc {rc}")
 
     def tick(self):
@@ -189,6 +202,8 @@ def main(argv=None):
             rclpy.spin_once(node, timeout_sec=0.1)
     except KeyboardInterrupt:
         node.result = node.result or "interrupted"
+    for t in node.threads:
+        t.join(timeout=25)
     ms = node.ms
     res = {"result": node.result, "clock": "simulation (Gazebo /clock)", "phases_s": node.phases,
            "hold_window_s": ms.hold_window, "hold_s": args.hold, "alt_m": args.alt,

@@ -146,8 +146,15 @@ def report_run(run_dir):
         if len(refs) != 1:
             raise ValueError(f"the EKF origin changes inside the hold ({len(refs)} origins)")
         world = (gt["ref_lat"][-1], gt["ref_lon"][-1], gt["ref_alt"][-1])
-        ned = gte.truth_ned_in_ekf_frame(ned, world, tuple(refs[0]))
-        rep["frame"] = "EKF global origin (truth moved into it)"
+        moved = gte.truth_ned_in_ekf_frame(ned, world, tuple(refs[0]))
+        # horizontally the EKF's frame hangs on its GPS origin; vertically,
+        # with vision as the height reference (EKF2_HGT_REF 3), it follows
+        # the vision frame (the world's NED), not ref_alt (seen 2026-12-26:
+        # 0.23 m off with the GPS shift applied)
+        hgt_vision = (rep.get("params") or {}).get("EKF2_HGT_REF") == 3
+        ned = np.c_[moved[:, :2], ned[:, 2] if hgt_vision else moved[:, 2]]
+        rep["frame"] = ("EKF global origin (truth moved into it horizontally"
+                        + (", height in the vision frame)" if hgt_vision else " and vertically)"))
     else:
         rep["frame"] = "no EKF global origin: local frame = vision frame = world NED"
     h = gte.horizontal_error(te[w], np.c_[est["x"][w], est["y"][w]], tg, ned[:, :2], max_gap_s=0.1)
