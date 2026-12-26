@@ -4,12 +4,12 @@
 # kind=cmake: url=<git url> commit=<full 40-hex commit>
 #             apt=<comma-separated Ubuntu packages it needs>
 #             cmake=<comma-separated extra CMake arguments>
+#             prefix=<dir>: install into third_party/opt/<dir>, not the
+#             shared third_party/install/ (a plain directory name)
 # kind=orbslam3: like cmake (url, commit, apt, cmake), but replays ORB-SLAM3's
 #             build.sh, which builds into its own source tree (no install).
 # kind=pip:   requirements=<file next to this lock, every package ==pinned>
 #             venv=<dir>: its own venv in third_party/opt/<dir> (default .venv)
-#             prefix=<dir>: install into third_party/opt/<dir>, not the
-#             shared third_party/install/ (a plain directory name)
 # kind=source: url=, commit= as for cmake; fetched (and patched) only, never
 #             built here. submodules=recursive: every submodule at the
 #             commit the superproject records.
@@ -47,8 +47,8 @@
 #   records: built in its own tree by scripts/build_px4_sitl.sh, not here.
 #   Its Python build tools: requirements-px4.in (PX4's own list) pinned in
 #   requirements-px4-lock.txt, in a venv of their own (third_party/opt/px4-venv).
-#   px4_msgs: head of branch release/1.17 (86d8239e, 2026-12-26); built with
-#   the ROS 2 packages (scripts/build_ros2_pkgs.sh).
+#   px4_msgs: head of branch release/1.17 (86d8239e, 2026-12-26); built by
+#   scripts/build_px4_msgs.sh.
 #   Micro-XRCE-DDS-Agent v2.4.3 (lightweight tag -> 73622810): the version
 #   PX4 v1.17.0's docs/en/middleware/uxrce_dds.md gives for ROS 2 Jazzy (the
 #   PX4 client is v2.x, not compatible with Agent v3). Its default superbuild

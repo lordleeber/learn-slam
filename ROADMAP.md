@@ -306,7 +306,7 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 
 **驗收狀態（2026-12-26，雲端容器、沒有 GPU，`789f3d9`，詳見 `docs/baseline.md` step-4 段）**
 - [x] 連續 3 次自動完成並退出，`pgrep` 無殘留（3/3）。
-- [x] GPS 模式水平誤差記成基線：中位數 0.45 / 0.45 / 0.45 m、最大 1.34 / 1.30 / 1.36 m（起飛到開始降落）。誤差和速度的相關係數 0.97：估計比真值早約 0.12 s，挪掉後中位數 0.06～0.09 m；原因排 step-5（G8）。
+- [x] GPS 模式水平誤差記成基線：中位數 0.63 / 0.61 / 0.65 m、最大 1.34 / 1.30 / 1.36 m（離地到開始降落）。誤差和速度的相關係數 0.96：估計比真值早約 0.12 s，挪掉後中位數 0.11～0.14 m；原因排 step-5（G8）。
 - [x] 雙目 20.0 Hz、IMU 200.0 Hz（Gazebo 時間），時間戳嚴格遞增；影像 stamp 比錄到時的 `/clock` 晚約 50 ms、IMU 約 1 ms。
 
 ### step-5：完美視覺：`gz_x500_vision` 真值走 EKF2 外部視覺，關 GPS 定點
@@ -318,7 +318,7 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 - [ ] `scripts/px4_params_ev.sh`：設定 `EKF2_EV_CTRL`、`EKF2_HGT_REF`、`EKF2_GPS_CTRL`、`EKF2_EV_DELAY`、`EKF2_EV_NOISE_MD`，每個值附原因（G9）；參數檔入庫
 - [ ] 兩種關 GPS 方式各做一次並寫明差異：開機就 `EKF2_GPS_CTRL=0`；飛行中用 `failure gps off`（v1.17.0 有這個指令，啟用條件從原始碼確認後寫進腳本）（G12）
 - [ ] `scripts/run_sitl_perfect_ev_hold.sh`：起飛、進 Position 模式、定點 60 秒、降落、自我終結
-- [ ] （step-4 實測排過來）查 PX4 估計比 GZBridge 真值早約 0.12 s 的原因（step-4 GPS 誤差和速度的相關係數 0.97）：真值與感測器在 GZBridge 怎麼蓋時間戳，外部視覺的時間戳要怎麼填才不會帶進同樣的偏差（G8）
+- [ ] （step-4 實測排過來）查 PX4 估計比 GZBridge 真值早約 0.12 s 的原因（step-4 GPS 誤差和速度的相關係數 0.96）：真值與感測器在 GZBridge 怎麼蓋時間戳，外部視覺的時間戳要怎麼填才不會帶進同樣的偏差（G8）
 
 **驗收標準**
 - 從 PX4 端讀出 `estimator_status_flags.cs_ev_pos`（與所設定的 `cs_ev_vel`／`cs_ev_hgt`／`cs_ev_yaw`）為真，GPS 融合旗標為假；不從 ROS 端推論。

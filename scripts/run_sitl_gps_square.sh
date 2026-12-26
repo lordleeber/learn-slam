@@ -55,14 +55,22 @@ done
 case $SIM in gz|sih) ;; *) usage "--sim must be gz or sih" ;; esac
 [[ $RUNS =~ ^[1-9][0-9]*$ ]] || usage "--runs must be a positive integer"
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || usage "--timeout must be a positive integer (s)"
+# plain positive decimals: they go into meta.json as JSON numbers
+for v in "--side:$SIDE" "--alt:$ALT"; do
+    [[ ${v#*:} =~ ^([1-9][0-9]*|0)(\.[0-9]+)?$ && ${v#*:} != 0 ]] || usage "${v%%:*} must be a positive number (m)"
+done
 
 if [[ -d $OUT ]] && [[ -n $(find "$OUT" -mindepth 2 -maxdepth 2 -name run.json -print -quit) ]]; then
     die "$OUT already holds an earlier batch; give a new --out"
 fi
-# shellcheck source=px4_env.sh
-source "$REPO/scripts/px4_env.sh"
+# PX4 and the agent first (px4_env.sh keeps these if set): its own error
+# about px4_msgs would hide the hint for a missing PX4 build
+export PX4_BUILD=${PX4_BUILD:-$REPO/third_party/src/px4/build/px4_sitl_default}
+export XRCE_AGENT=${XRCE_AGENT:-$REPO/third_party/opt/xrce_agent/bin/MicroXRCEAgent}
 [[ -x $PX4_BUILD/bin/px4 ]] || die "no PX4 SITL at $PX4_BUILD/bin/px4; run scripts/build_px4_sitl.sh"
 [[ -x $XRCE_AGENT ]] || die "no MicroXRCEAgent at $XRCE_AGENT; run scripts/setup_third_party.sh xrce_agent"
+# shellcheck source=px4_env.sh
+source "$REPO/scripts/px4_env.sh" || die "the PX4 environment did not load (see above)"
 if [[ $SIM == gz ]]; then
     command -v gz >/dev/null 2>&1 || die "Gazebo Harmonic (gz) is not installed (scripts/px4-gz.apt); --sim gz needs it"
     [[ -e $PX4_BUILD/bin/px4-gz_bridge ]] || die "PX4 was built without the Gazebo bridge; run scripts/build_px4_sitl.sh --require-gz"
@@ -156,12 +164,16 @@ start_sim_gz() {  # dir port dom -> sets SIM_PGS; returns 1 if the world never c
     ( exec setsid env "${genv[@]}" gz sim -s -r --headless-rendering -v 2 "$PX4_GZ_WORLDS/$GZ_WORLD.sdf" \
         > "$d/gz.log" 2>&1 ) &
     SIM_PGS=("$!")
+    # read the whole list first: `gz topic -l | grep -q` under pipefail can
+    # fail with SIGPIPE although the topic is there (self-review)
+    local up=no topics
     for i in $(seq 1 120); do
-        if env "${genv[@]}" gz topic -l 2>/dev/null | grep -q "^/world/$GZ_WORLD/clock"; then break; fi
+        topics=$(env "${genv[@]}" gz topic -l 2>/dev/null || true)
+        if grep -q "^/world/$GZ_WORLD/clock" <<< "$topics"; then up=yes; break; fi
         if gone "${SIM_PGS[0]}"; then return 1; fi
         sleep 0.5
     done
-    ((i < 120)) || return 1
+    [[ $up == yes ]] || return 1
     mkdir -p "$d/px4"
     ( cd "$d/px4" && exec setsid env "${genv[@]}" ROS_DOMAIN_ID="$dom" PX4_UXRCE_DDS_PORT="$port" \
         PX4_GZ_STANDALONE=1 PX4_GZ_WORLD="$GZ_WORLD" PX4_SYS_AUTOSTART=4090 HEADLESS=1 \
@@ -173,12 +185,13 @@ start_sim_gz() {  # dir port dom -> sets SIM_PGS; returns 1 if the world never c
     # connection to the GCS"). An env PX4_PARAM_NAV_DLL_ACT=0 does not help:
     # rcS applies it before the airframe, and 0 is the parameter's built-in
     # default, so the airframe's set-default 2 wins. Set it once PX4 is up.
+    up=no
     for i in $(seq 1 120); do
-        if grep -q "Startup script returned successfully" "$d/px4.log" 2>/dev/null; then break; fi
+        if grep -q "Startup script returned successfully" "$d/px4.log" 2>/dev/null; then up=yes; break; fi
         if gone "${SIM_PGS[1]}"; then return 1; fi
         sleep 0.5
     done
-    ((i < 120)) || return 1
+    [[ $up == yes ]] || return 1
     (cd "$d/px4" && "$PX4_BUILD/bin/px4-param" set NAV_DLL_ACT 0) >> "$d/px4_param.log" 2>&1 || return 1
     ( exec setsid env "${genv[@]}" ROS_DOMAIN_ID="$dom" ROS_LOG_DIR="$d/roslog" \
         ros2 run ros_gz_bridge parameter_bridge "${GZ_BRIDGE_TOPICS[@]}" > "$d/bridge.log" 2>&1 ) &
@@ -258,12 +271,17 @@ run_one() {  # i
 
 for i in $(seq 1 "$RUNS"); do run_one "$i"; done
 
-# this batch's own programs still running: anything with this batch's
-# output directory in its arguments or working in it (PX4 runs in <run>/px4)
+# this batch's own programs still running: anything with one of this
+# batch's run directories in its arguments (not "<out>/" alone: with --out
+# given with a trailing slash that is this script's own command line), or
+# PX4 working in one
 left=${LEFT[*]:-}
 ere_quote() { printf '%s' "$1" | sed 's/[][\.*^$+?(){}|/]/\\&/g'; }
-own="$(ere_quote "$OUT")/"
-if pgrep -f -- "$own" >/dev/null 2>&1; then left+=" $(pgrep -af -- "$own" | cut -c1-200)"; fi
+own="$(ere_quote "$OUT")/run[0-9]+/"
+for p in $(pgrep -f -- "$own" || true); do
+    [[ $p == "$$" ]] && continue
+    left+=" $(ps -o args= -p "$p" 2>/dev/null | cut -c1-200)"
+done
 for p in $(pgrep -f -- "$(ere_quote "$PX4_BUILD")/bin/px4" || true); do
     case $(readlink "/proc/$p/cwd" 2>/dev/null) in "$OUT"/*) left+=" px4 pid $p" ;; esac
 done

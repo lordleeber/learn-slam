@@ -441,7 +441,11 @@ $bad
 }
 
 submodules_missing() {  # src -> 0 if any submodule is not initialised
-    git -C "$1" submodule status --recursive | grep -q '^-'
+    # read all of it first: `| grep -q` under pipefail fails with SIGPIPE
+    # (141) when grep stops early and git still writes (self-review)
+    local st
+    st=$(git -C "$1" submodule status --recursive)
+    grep -q '^-' <<< "$st"
 }
 
 do_source() {

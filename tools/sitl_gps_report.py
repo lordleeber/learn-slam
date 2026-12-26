@@ -3,8 +3,8 @@
 
 ROADMAP step-4 acceptance, per run (bags from --sim gz):
 - PX4's horizontal error against the Gazebo truth in GPS mode (median,
-  max), over the flight: from the switch to offboard (take-off) to the
-  switch to AUTO_LAND, from vehicle_status in PX4's own log (ULog). Estimate
+  max), over the flight: from lift-off (after the switch to offboard) to
+  the switch to AUTO_LAND, from vehicle_status in PX4's own log (ULog). Estimate
   and truth both from that ULog: vehicle_local_position and
   vehicle_local_position_groundtruth (GZBridge's copy of the Gazebo pose,
   NED around the world origin given as its ref_lat/lon/alt), on PX4's own
@@ -27,7 +27,13 @@ included) and the ULog with pyulog's ulog2csv from the px4py venv. Writes
 <batch>/report.json with every run and the per-run figures.
 
 Usage: tools/sitl_gps_report.py <batch dir> [--world-origin lat,lon,alt]
-  (default: meta.json's world_origin)
+  --world-origin (default: meta.json's world_origin) is the origin of the
+  bag's truth (/model/<name>/pose, ENU) and so only moves the second, bag
+  figure; the ULog figure uses the origin GZBridge wrote with its truth
+  (vehicle_local_position_groundtruth.ref_lat/lon/alt).
+The flight window starts at the later of the switch to OFFBOARD and the
+truth being 0.5 m above where it started (OFFBOARD comes before the arming
+and the spin-up), and ends at the switch to AUTO_LAND.
 """
 import argparse
 import importlib.util
@@ -85,6 +91,16 @@ def flight_window_from_status(t, nav_state):
     return float(t[off[0]]), float(t[land[0]])
 
 
+def liftoff_time(t_truth, z_truth_ned, after, up_m=0.5):
+    """First truth time at or after `after` with the vehicle up_m above where
+    the truth started (NED: up is -z); `after` if it is already up then."""
+    t, z = np.asarray(t_truth, float), np.asarray(z_truth_ned, float)
+    up = np.flatnonzero((t >= after) & (z <= z[0] - up_m))
+    if len(up) == 0:
+        raise ValueError("the truth never leaves the ground")
+    return float(max(after, t[up[0]]))
+
+
 PX4_VENV = Path(__file__).resolve().parent.parent / "third_party" / "opt" / "px4-venv"
 
 
@@ -105,6 +121,8 @@ def read_ulog(ulg, tmp):
 def ulog_gps_error(ulg, tmp):
     est, gt, st = read_ulog(ulg, tmp)
     t0, t1 = flight_window_from_status(st["timestamp"] * 1e-6, st["nav_state"])
+    # OFFBOARD comes before the arming and the spin-up: start at lift-off
+    t0 = liftoff_time(gt["timestamp"] * 1e-6, gt["z"], after=t0)
     te = est["timestamp"] * 1e-6
     w = (te >= t0) & (te <= t1) & (est["xy_valid"] > 0) & (est["z_valid"] > 0)
     refs = np.unique(np.c_[est["ref_lat"][w], est["ref_lon"][w], est["ref_alt"][w]], axis=0)
@@ -186,8 +204,12 @@ def report_run(run_dir, world):
         # the bag's figure: estimate and truth aligned by recording time, over
         # the flight as the bag's own vehicle_status shows it (recording time)
         r0, r1 = flight_window_from_status(st["recv"], st["stamp"])
-        ne = gte.truth_in_ekf_frame(truth[:, 1:4], world, tuple(est[0, 4:7]))
+        r0 = liftoff_time(truth[:, 0], -truth[:, 3], after=r0)   # ENU z up -> NED
         we = (est[:, 0] >= r0) & (est[:, 0] <= r1)
+        refs = np.unique(est[we, 4:7], axis=0)
+        if len(refs) != 1:
+            raise ValueError(f"the EKF origin changes inside the flight ({len(refs)} origins, bag)")
+        ne = gte.truth_in_ekf_frame(truth[:, 1:4], world, tuple(refs[0]))
         h = gte.horizontal_error(est[we, 0], est[we, 1:3], truth[:, 0], ne[:, :2], max_gap_s=0.2)
         rep["gps_error_bag_recv_aligned"] = {"horizontal": gte.stats(h["errors"]), "dropped": h["dropped"],
                                              "flight_wall_s": float(r1 - r0)}

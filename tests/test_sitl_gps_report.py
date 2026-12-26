@@ -70,3 +70,13 @@ def test_flight_window_is_offboard_to_auto_land_in_vehicle_status():
         s.flight_window_from_status(t, np.array([4, 4, 14, 14, 14, 14, 14]))
     with pytest.raises(ValueError):
         s.flight_window_from_status(t, np.full(7, 4))
+
+
+def test_flight_starts_when_the_truth_is_half_a_metre_up():
+    # self-review: OFFBOARD comes before the arming and the spin-up; ground
+    # samples (error ~2 cm) would pull the median down. The flight starts at
+    # the later of OFFBOARD and the truth 0.5 m above where it started (NED).
+    tg = np.arange(0.0, 10.0, 0.5)
+    zg = np.where(tg < 4.0, -0.01, -0.01 - (tg - 4.0))      # leaves the ground at 4 s
+    assert s.liftoff_time(tg, zg, after=3.0) == 4.5
+    assert s.liftoff_time(tg, zg, after=6.0) == 6.0

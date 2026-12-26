@@ -12,7 +12,7 @@
 | 1 | repo 骨架、環境盤點、評估工具基線 | 完成。基線記錄在雲端容器（Ubuntu 24.04、4 核、15.7 GiB RAM、**無 GPU**）實測的數據 |
 | 2 | ORB-SLAM3 重建腳本與 EuRoC 離線基線 | 完成。同一台雲端容器實測：四種模式 × MH_01_easy、V1_02_medium，各 5 次 |
 | 3 | EuRoC ROS 2 bag 與 Jazzy wrapper 基線 | 完成。同一台雲端容器實測 40 次；驗收標準依實測改寫過兩條（見 ROADMAP step-3） |
-| 4 | PX4 v1.17.0 SITL ＋ Gazebo Harmonic，自建雙目＋IMU 機體，GPS 飛行基線 | 完成。同一台雲端容器（沒有 GPU，軟體算圖）連飛 3 次；GPS 水平誤差中位數 0.45 m、最大 1.36 m |
+| 4 | PX4 v1.17.0 SITL ＋ Gazebo Harmonic，自建雙目＋IMU 機體，GPS 飛行基線 | 完成。同一台雲端容器（沒有 GPU，軟體算圖）連飛 3 次；GPS 水平誤差中位數 0.61～0.65 m、最大 1.36 m |
 | 4–20 | 見 ROADMAP §6 | 未開始 |
 
 step-1 已驗證與未驗證的部分：
@@ -50,7 +50,7 @@ step-4 已驗證與未驗證的部分：
 |---|---|
 | PX4 v1.17.0、px4_msgs、XRCE agent、ros_gz 照鎖定檔重建（`setup_third_party.sh`、`build_px4_sitl.sh`、`build_px4_msgs.sh`、`build_ros_gz.sh`） | 雲端容器在新 clone 上從零重建過（時間在 `docs/baseline.md` step-4 段） |
 | Gazebo Harmonic（apt，`scripts/px4-gz.apt`） | 照 PX4 `ubuntu.sh` 裝；沒有 GPU，相機是軟體算圖，即時倍率約 0.45 |
-| `scripts/run_sitl_gps_square.sh`（自動起飛、20 m 方形、降落、錄 bag、自我終結） | Gazebo 連跑 3 次都成功，沒有殘留；GPS 水平誤差中位數 0.45 m、最大 1.36 m |
+| `scripts/run_sitl_gps_square.sh`（自動起飛、20 m 方形、降落、錄 bag、自我終結） | Gazebo 連跑 3 次都成功，沒有殘留；GPS 水平誤差中位數 0.61～0.65 m、最大 1.36 m |
 | 估計比 Gazebo 真值早約 0.12 s | 量到了，原因沒查（step-5） |
 | 工作站與 GPU 上的數字 | 還沒量 |
 

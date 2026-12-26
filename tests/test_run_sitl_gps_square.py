@@ -41,15 +41,20 @@ def go(*args, env=None, timeout=60):
 
 
 @pytest.mark.parametrize("args", [["--sim", "unity"], ["--runs", "0"], ["--bogus"],
-                                  ["--timeout"]])
+                                  ["--timeout"], ["--side", "20m"], ["--alt", "-5"],
+                                  ["--alt", "five"]])
 def test_usage_errors(args, tmp_path):
     r = go(*args, "--out", str(tmp_path / "o"))
     assert r.returncode == 2, r.stdout + r.stderr
 
 
 def test_missing_px4_build_fails_with_hint(tmp_path):
+    # self-review: checked before px4_env.sh, so the hint is right also on a
+    # machine without px4_msgs or ROS 2 (where px4_env.sh would stop first)
     r = go("--sim", "sih", "--out", str(tmp_path / "o"),
-           env={"PX4_BUILD": str(tmp_path / "no-build")})
+           env={"PX4_BUILD": str(tmp_path / "no-build"),
+                "LEARN_SLAM_PX4_MSGS": str(tmp_path / "no-msgs"),
+                "LEARN_SLAM_ROS2": str(tmp_path / "no-ros")})
     assert r.returncode == 1
     assert "build_px4_sitl.sh" in r.stderr
 
@@ -69,7 +74,9 @@ def own_leftovers(out):
 @pytest.mark.skipif(not have_sitl, reason="needs PX4 SITL, the XRCE agent and px4_msgs built")
 def test_sih_run_flies_records_and_leaves_nothing(tmp_path):
     out = tmp_path / "o"
-    r = go("--sim", "sih", "--runs", "1", "--out", str(out), "--timeout", "240", timeout=400)
+    # self-review: a trailing slash put "<out>/" in the script's own command
+    # line, and the leftover check (pgrep -f "<out>/") found the script itself
+    r = go("--sim", "sih", "--runs", "1", "--out", str(out) + "/", "--timeout", "240", timeout=400)
     assert r.returncode == 0, r.stdout + r.stderr
     rj = json.loads((out / "run1" / "run.json").read_text())
     assert rj["status"] == "ok", rj
