@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step 4：PX4 v1.17.0 SITL ＋ Gazebo Harmonic，雙目＋IMU 機體，GPS 飛行基線</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* learn-slam book — shared styles (every chapter inlines this same file).
+   Dark only, desktop, 1080px. Palette after a metro map: each line colour is
+   one kind of actor, fixed for the whole book (see the legend on index.html). */
+:root{
+  color-scheme:dark;
+  --bg:#0e1116; --panel:#161b23; --panel2:#1c2330; --rule:#2a3342;
+  --ink:#e8ecf2; --muted:#9aa6b8; --dim:#6b778a;
+  --ours:#4d8dff;     /* our scripts and tools (blue line)          */
+  --third:#ffb400;    /* third-party programs: evo, CMake, git, curl */
+  --sys:#19c27a;      /* the machine: OS, apt packages, GPU driver   */
+  --ext:#ff5147;      /* outside sources: GitHub, ETH, PyPI          */
+  --ok:#19c27a; --bad:#ff5147; --key:#ffcf5c;
+  --mono:"JetBrains Mono","Noto Sans Mono",ui-monospace,monospace;
+  --sans:"Figtree","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.7 var(--sans);overflow-x:clip}
+.wrap{max-width:67.5rem;margin:0 auto;padding:0 1.25rem}
+a{color:#8fb6ff;text-underline-offset:3px}
+h1,h2,h3,h4{line-height:1.2;margin:2.2em 0 .6em}
+h1{font-size:46px;font-weight:800;line-height:1.05;margin:.3em 0 .4em}
+h2{font-size:30px;font-weight:800;padding-top:.6em;border-top:1px solid var(--rule)}
+h3{font-size:21px;font-weight:700}
+h4{font-size:17px;font-weight:700;color:var(--muted);margin-top:1.6em}
+p,li{margin:.5em 0}
+code{font-family:var(--mono);font-size:.88em;background:var(--panel2);padding:.08em .35em;border-radius:4px;overflow-wrap:anywhere}
+strong.ok{color:var(--ok)} strong.bad{color:var(--bad)} strong.key{color:var(--key)}
+
+/* top and bottom navigation */
+nav.book{display:flex;justify-content:space-between;gap:1rem;padding:14px 0;font-size:15px;border-bottom:1px solid var(--rule)}
+nav.book.bottom{border-bottom:0;border-top:1px solid var(--rule);margin-top:3rem}
+nav.book .off{color:var(--dim)}
+
+/* chapter head */
+.badge{display:inline-block;background:var(--ours);color:#fff;font-weight:800;font-size:14px;padding:3px 12px;border-radius:999px;margin-top:2.2rem}
+.lede{font-size:19px;color:#cfd6e2}
+.guide{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:1.4rem 0}
+.guide div{background:var(--panel);border-radius:10px;padding:14px 16px}
+.guide b{display:block;color:var(--muted);font-size:14px;font-weight:600;margin-bottom:4px}
+
+/* tables */
+.tw{overflow-x:auto;margin:1rem 0}
+table{border-collapse:collapse;width:100%;font-size:15.5px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--rule)}
+th{color:var(--muted);font-weight:600;font-size:14px}
+td.new{color:var(--ours);font-weight:700}
+
+/* boxes */
+.box{background:var(--panel);border-left:4px solid var(--ours);border-radius:0 10px 10px 0;padding:12px 18px;margin:1.2rem 0}
+.box.warn{border-left-color:var(--third)}
+.box.sim{border-left-color:var(--ext)}
+.box > b:first-child{display:block;margin-bottom:2px}
+
+/* command blocks vs output blocks: two different looks, one marker each */
+.cmd,.out{margin:1rem 0;border-radius:10px;overflow:hidden}
+.cmd .lab,.out .lab{font-size:13px;padding:5px 14px;color:var(--muted)}
+.cmd{background:#101a2c;border-left:4px solid var(--ours)}
+.cmd .lab::before{content:"貼上執行 · "; color:var(--ours);font-weight:700}
+.out{background:#0b0d11;border:1px solid var(--rule)}
+.out .lab::before{content:"輸出 · ";color:var(--third);font-weight:700}
+pre{margin:0;padding:12px 16px;overflow-x:auto;font:14px/1.55 var(--mono);color:#dfe5ee}
+.out pre{color:#c9d1dc}
+.n{display:inline-block;min-width:1.45em;height:1.45em;line-height:1.45em;text-align:center;border-radius:50%;background:var(--third);color:#111;font:700 12px var(--sans);margin-left:.4em}
+
+/* source excerpts */
+figure.code{margin:1.2rem 0;background:#0b0d11;border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+figure.code figcaption{font-size:13.5px;color:var(--muted);padding:6px 14px;border-bottom:1px solid var(--rule)}
+figure.code pre{padding:10px 0}
+figure.code .l{display:block;padding:0 16px 0 0}
+figure.code .l::before{content:attr(data-n);display:inline-block;width:3.4em;padding-right:1em;text-align:right;color:var(--dim);user-select:none}
+figure.code .l.hl{background:#1f2a3d;box-shadow:inset 3px 0 0 var(--ours)}
+figure.code .c{color:#7d8aa0}
+
+/* figures */
+figure.fig{margin:1.6rem 0;background:var(--panel);border-radius:12px;padding:14px;overflow-x:auto}
+figure.fig svg{width:100%;height:auto;display:block}
+figure.fig figcaption{font-size:14.5px;color:var(--muted);margin-top:8px}
+.s-box{fill:var(--panel2);stroke:var(--rule);stroke-width:1.5}
+.s-lbl{fill:var(--ink);font:13px var(--sans)}
+.s-sm{fill:var(--muted);font:11.5px var(--sans)}
+.s-mono{fill:var(--muted);font:11.5px var(--mono);font-variant-ligatures:none}
+.s-key{fill:var(--key);font:12.5px var(--mono);font-variant-ligatures:none}
+.s-ours{stroke:var(--ours)} .s-third{stroke:var(--third)} .s-sys{stroke:var(--sys)} .s-ext{stroke:var(--ext)}
+svg a{cursor:pointer} svg a:hover .s-box{stroke:var(--ink)}
+
+/* legend */
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14.5px;margin:.8rem 0}
+.legend span::before{content:"";display:inline-block;width:22px;height:5px;border-radius:3px;margin-right:7px;vertical-align:middle;background:var(--c)}
+
+/* common-mistakes grid */
+.mistakes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:1.2rem 0}
+.mistakes div{background:var(--panel);border-radius:10px;padding:14px 16px;font-size:15.5px}
+.mistakes h4{margin:0 0 6px;color:var(--ink);font-size:16px}
+.mistakes p{margin:.3em 0}
+.mistakes p b{color:var(--muted);font-weight:600}
+
+details{background:var(--panel);border-radius:10px;padding:10px 16px;margin:.6rem 0}
+summary{cursor:pointer;font-weight:600}
+
+/* index page */
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.card{display:block;background:var(--panel);border-radius:12px;padding:16px 18px;text-decoration:none;color:var(--ink);border-left:5px solid var(--ours)}
+.card.off{border-left-color:var(--rule);color:var(--dim)}
+.card b{display:block;font-size:18px;margin-bottom:4px}
+
+.legend{display:flex;flex-wrap:wrap;gap:18px;font-size:14px;color:var(--muted);margin:.4rem 0 1rem}
+.legend span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;border:2px solid var(--c)}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:1rem 0}
+.pair > div{background:var(--panel);border-radius:10px;padding:12px 16px}
+.pair h4{margin:.2em 0 .4em;color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step03.html">← Step 3</a><span class="off">Step 5（還沒寫）→</span></nav>
+
+<span class="badge">Step 4</span>
+<h1>PX4 v1.17.0 SITL ＋ Gazebo Harmonic：一架有雙目＋IMU 的模擬四軸，先用 GPS 飛出基線</h1>
+<p class="lede">前三步都在 EuRoC 資料集上。這一步離開資料集：在 <strong class="key">PX4 v1.17.0 的軟體模擬（SITL）＋ Gazebo Harmonic</strong> 裡建一架帶雙目相機與 IMU 的四軸，讓它<strong class="key">自己</strong>起飛、飛 20 m 的方形、降落，同時把相機、IMU、PX4 的狀態與 Gazebo 的真值錄下來。之後每一步的 SLAM 都要和這次「用 GPS 飛」的結果比。</p>
+
+<h3>這一章動到的檔案</h3>
+<div class="tw"><table>
+<tr><th>小節</th><th>檔案</th><th>做什麼</th></tr>
+<tr><td><a href="#s3">§3</a></td><td>scripts/third_party.lock、scripts/setup_third_party.sh</td><td>新的元件種類 <code>kind=source</code>（只抓、不建，含子模組）；pip 的 <code>venv=</code>、cmake 的 <code>prefix=</code></td></tr>
+<tr><td><a href="#s3">§3</a></td><td class="new">scripts/px4-gz.apt、requirements-px4.in、requirements-px4-lock.txt</td><td>Gazebo Harmonic 與模擬要的 apt 套件；PX4 編譯用的 Python 工具（釘版本）</td></tr>
+<tr><td><a href="#s3">§3</a></td><td class="new">scripts/build_px4_sitl.sh、build_px4_msgs.sh、build_ros_gz.sh、px4_env.sh</td><td>編 PX4 SITL、px4_msgs、ros_gz；載入這一步的環境</td></tr>
+<tr><td><a href="#s4">§4</a></td><td class="new">sim/models/x500_stereo/、patches/px4/0001</td><td>自建機體（x500＋雙目＋自己的 IMU）與對應的 airframe 4090</td></tr>
+<tr><td><a href="#s5">§5</a></td><td class="new">tools/px4_square_mission.py、tools/px4_square_flight.py</td><td>自動飛方形：純 Python 的飛行邏輯，與把它接到 PX4 的 ROS 2 節點</td></tr>
+<tr><td><a href="#s6">§6</a></td><td class="new">scripts/run_sitl_gps_square.sh</td><td>起 agent、Gazebo、PX4、bridge、錄 bag、飛、收尾，連跑 N 次</td></tr>
+<tr><td><a href="#s7">§7</a></td><td class="new">tools/gps_truth_error.py、tools/sitl_gps_report.py</td><td>GPS 誤差（座標系換算）、感測器頻率與時間戳</td></tr>
+<tr><td>—</td><td>ROADMAP.md、docs/baseline.md、README.md、CLAUDE.md、tests/</td><td>打勾、基線與踩坑、進度、環境慣例、pytest</td></tr>
+</table></div>
+
+<div class="guide">
+<div><b>一句話</b>沒有 GPU 也能跑：PX4 自己飛完方形，GPS 模式的水平誤差中位數 0.45 m，而且<b>誤差幾乎都來自估計和真值之間約 0.12 秒的時間差</b>。</div>
+<div><b>這一章的互動雙方</b>Gazebo（物理與感測器）⇄ PX4（飛控）⇄ uXRCE-DDS agent ⇄ ROS 2（我們的飛行節點、ros_gz bridge、bag 錄影）。</div>
+<div><b>這一步不做</b>不接 SLAM；不關 GPS（step-5）；不查那 0.12 秒從哪來（step-5）；沒有在有 GPU 的工作站上量。</div>
+</div>
+
+<div class="box"><b>先認識幾個名詞</b>
+<div class="tw"><table>
+<tr><th>名詞</th><th>是什麼</th><th>這一章為什麼碰到它</th></tr>
+<tr><td>SITL</td><td>Software In The Loop：飛控程式（PX4）跑在電腦上，感測器與馬達接到模擬器</td><td>這一章的 PX4 全部是 SITL</td></tr>
+<tr><td>Gazebo Harmonic、gz-transport</td><td>模擬器與它自己的訊息系統（不是 ROS）；topic 名像 <code>/world/default/clock</code></td><td>相機、IMU、真值都先出現在 gz-transport 上（§4）</td></tr>
+<tr><td>GZBridge</td><td>PX4 裡接 Gazebo 的模組：把 Gazebo 的 IMU、GPS、氣壓計送進 PX4，把馬達指令送回去；也把 Gazebo 的位姿當「真值」寫進 PX4 的紀錄</td><td>§7 的真值就是它寫的</td></tr>
+<tr><td>uXRCE-DDS、agent、px4_msgs</td><td>PX4 和 ROS 2 之間的橋：PX4 裡的 client 經 UDP 連到電腦上的 agent，agent 在 DDS 上發成 ROS 2 topic；型別在 px4_msgs</td><td>飛行節點靠它讀狀態、送指令（§5）</td></tr>
+<tr><td>ros_gz bridge</td><td>把 gz-transport 的 topic 轉成 ROS 2 topic</td><td>相機、IMU、真值要進 bag（§6）</td></tr>
+<tr><td>offboard 模式</td><td>PX4 聽外部電腦給的位置設定點飛；要先持續送設定點才切得進去，停送就會觸發保護</td><td>自動飛方形用它（§5）</td></tr>
+<tr><td>lockstep、ULog</td><td>SITL 裡 PX4 的時鐘跟著模擬器走（模擬器慢，PX4 也慢）；ULog 是 PX4 自己的紀錄檔</td><td>GPS 誤差要用 PX4 自己的時鐘量（§7）</td></tr>
+</table></div></div>
+
+<div class="box"><b>這一章停在哪個版本</b>還沒合併：章裡的節錄取自 <code>step-4</code> 分支。合併後會改成釘在合併 commit。</div>
+
+<div class="box warn"><b>這一章的數字是在哪台機器量的</b>和 step-3 同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、15.7 GiB RAM、<b>沒有 GPU</b>）。ROADMAP 原本說 Gazebo 要在有 GPU 的工作站跑；poyi 決定先記錄這台的數字。相機畫面全部是 CPU 的軟體算圖，模擬只跑到真實時間的 0.42～0.48 倍。</div>
+
+<h2 id="s1">1. 為什麼需要這一步</h2>
+<p>最終的鏈路是「Gazebo 雙目＋IMU → SLAM → PX4 EKF2 外部視覺」。在接 SLAM 之前，要先有三樣東西：一架真的帶雙目＋IMU 的模擬機、一套能自己飛完一趟並收尾的腳本、以及「用 GPS 飛時 PX4 自己估得多準」的數字。之後關掉 GPS、換成 SLAM，好壞都和這個數字比（ROADMAP 規則 5：先量現狀）。</p>
+
+<h2 id="s2">2. 全景：一趟飛行裡誰跟誰說話</h2>
+<div class="tw"><table>
+<tr><th>程序（各自一個 process group）</th><th>收什麼</th><th>發什麼</th></tr>
+<tr><td><code>gz sim -s -r --headless-rendering</code></td><td>PX4 的馬達指令</td><td>相機、IMU、GPS、氣壓計、真值位姿、<code>/clock</code>（gz-transport）</td></tr>
+<tr><td>PX4（airframe 4090）</td><td>GZBridge 送來的感測器；agent 轉來的設定點與指令</td><td>馬達指令；<code>/fmu/out/*</code>（經 uXRCE-DDS）；ULog</td></tr>
+<tr><td>MicroXRCEAgent</td><td>PX4 的 client（UDP）</td><td>ROS 2 的 <code>/fmu/out/*</code>；把 <code>/fmu/in/*</code> 轉給 PX4</td></tr>
+<tr><td>ros_gz <code>parameter_bridge</code></td><td>gz-transport 的相機、IMU、真值、時鐘</td><td>同名的 ROS 2 topic</td></tr>
+<tr><td><code>tools/px4_square_flight.py</code></td><td>位置、狀態、是否落地</td><td>offboard 心跳、位置設定點、切模式／解鎖／降落指令</td></tr>
+<tr><td><code>ros2 bag record</code></td><td>上面全部要留的 topic</td><td>MCAP 檔（給 step-16 離線重播）</td></tr>
+</table></div>
+
+<h2 id="s3">3. 第三方：PX4、Gazebo、px4_msgs、agent、ros_gz</h2>
+<p>和前幾步一樣，所有第三方都由 <code>scripts/setup_third_party.sh</code> 照 <code>scripts/third_party.lock</code> 重建，不放進 repo。PX4 有兩個新需求：它有 39 個 git 子模組，而且它不是「cmake install」的東西，要在它自己的樹裡用 <code>make</code> 編。所以多了一種元件 <code>kind=source</code>：只抓到釘住的 commit（含子模組）、套 patch，不建。</p>
+<figure class="code" data-src="scripts/setup_third_party.sh" data-rev="WORKTREE"><figcaption><code>scripts/setup_third_party.sh:447–485</code>（工作目錄）— 只抓、套 patch；子模組不在記錄的 commit 就停</figcaption><pre data-start="447" data-hl="452,468,476,478"><code>do_source() {
+    local name=$1 url=${F[$1.url]} commit=${F[$1.commit]} sub=${F[$1.submodules]:-}
+    local src=$TP/src/$name stamp=$TP/stamps/$name missing=no
+    fetch_source "$name" "$url" "$commit" "$src"
+    if [[ $sub == recursive ]]; then
+        check_submodules_pinned "$name" "$src"
+        if submodules_missing "$src"; then missing=yes; fi
+    fi
+    apply_patches "$name" "$src"
+    local -a used=("${USED_PATCHES[@]}")
+    check_tree_matches_patches "$name" "$src" "${used[@]}"
+    local want p
+    want=$(
+        echo "name=$name"
+        echo "kind=source"
+        echo "commit=$commit"
+        echo "submodules=$sub"
+        for p in "${used[@]}"; do echo "patch=$(basename "$p") $(sha256_of &lt; "$p")"; done
+        echo "tree=$(git -C "$src" diff HEAD --binary | sha256_of)"
+    )
+    if [[ $missing == no ]] &amp;&amp; [[ -f $stamp ]] &amp;&amp; [[ $(cat "$stamp") == "$want" ]]; then
+        echo "[skip] $name: source at ${commit:0:12}${sub:+ with submodules}, stamp matches"
+        return 0
+    fi
+    echo "[build] $name: source @ ${commit:0:12}${sub:+ with submodules}"
+    rm -f -- "$stamp"
+    if [[ $sub == recursive ]]; then
+        # --depth 1 fetches just the recorded commits; a server that refuses
+        # a shallow fetch by hash gets a second, full try
+        git -C "$src" submodule update -q --init --recursive --depth 1 --jobs "$JOBS" \
+            || git -C "$src" submodule update -q --init --recursive --jobs "$JOBS"
+        check_submodules_pinned "$name" "$src"
+        if submodules_missing "$src"; then
+            die "$name: some submodules are still not initialised in $src"
+        fi
+    fi
+    printf '%s\n' "$want" &gt; "$stamp.tmp"
+    mv "$stamp.tmp" "$stamp"
+}
+</code></pre></figure>
+<p>子模組被人手動移到別的 commit，等於改了原始碼：腳本停下來，請你把改動存成 patch。</p>
+<figure class="code" data-src="scripts/setup_third_party.sh" data-rev="WORKTREE"><figcaption><code>scripts/setup_third_party.sh:433–441</code>（工作目錄）— git 自己給每個子模組 $sha1（記錄的 commit）</figcaption><pre data-start="433" data-hl="436"><code>check_submodules_pinned() {  # name src
+    local name=$1 src=$2 bad
+    # git sets $displaypath and $sha1 (the recorded commit) per submodule
+    bad=$(git -C "$src" submodule foreach --quiet --recursive \
+        'h=$(git rev-parse HEAD); if [ "$h" != "$sha1" ]; then echo "  $displaypath is at $h, the superproject records $sha1"; fi')
+    [[ -z $bad ]] || die "$name: submodules moved away from the commits $src records:
+$bad
+  Keep any local change as a patch, then: git -C $src submodule update --init --recursive"
+}
+</code></pre></figure>
+
+<div class="tw"><table>
+<tr><th>元件</th><th>版本</th><th>怎麼建</th></tr>
+<tr><td>PX4-Autopilot</td><td>v1.17.0（<code>d6f12ad1</code>）＋39 個子模組</td><td><code>scripts/build_px4_sitl.sh</code>：<code>make px4_sitl_default</code>，這台 1 分 7 秒</td></tr>
+<tr><td>PX4 的 Python 工具</td><td>PX4 自己的 requirements.txt，凍結成 51 個</td><td>自己一個 venv（<code>venv=px4-venv</code>），不混進 evo 的 <code>.venv</code></td></tr>
+<tr><td>Gazebo Harmonic</td><td>gz-sim 8.16.0（apt）</td><td>照 PX4 <code>ubuntu.sh</code> 從 packages.osrfoundation.org 裝（<code>scripts/px4-gz.apt</code>）</td></tr>
+<tr><td>px4_msgs</td><td><code>release/1.17</code>（<code>86d8239e</code>）</td><td><code>scripts/build_px4_msgs.sh</code>，純 CMake，約 4 分鐘</td></tr>
+<tr><td>Micro-XRCE-DDS-Agent</td><td>v2.4.3（PX4 文件給 Jazzy 的版本）</td><td><code>kind=cmake prefix=xrce_agent</code>：它自帶的 Fast DDS 裝在自己的資料夾，蓋不到 ROS 2 的</td></tr>
+<tr><td>ros_gz</td><td>1.0.25 ＋ 8 個它要的套件（Jazzy 發行的版本）</td><td><code>scripts/build_ros_gz.sh</code>：ROS 2 的二進位包裡沒有它，照順序用純 CMake 編</td></tr>
+</table></div>
+<p>PX4 編 SITL 時會檢查有沒有 Gazebo；找不到時<b>不報錯</b>，只是不編 Gazebo bridge，等到起飛時 gz 的 airframe 才失敗。所以 <code>build_px4_sitl.sh --require-gz</code> 編完檢查那個模組在不在：</p>
+<figure class="code" data-src="scripts/build_px4_sitl.sh" data-rev="WORKTREE"><figcaption><code>scripts/build_px4_sitl.sh:42–50</code>（工作目錄）— 用 px4py venv 的 Python 編；沒有 gz bridge 就停</figcaption><pre data-start="42" data-hl="42,45,46"><code>PATH=$VENV/bin:$PATH make -C "$PX4" -j "$JOBS" px4_sitl_default
+out=$PX4/build/px4_sitl_default/bin
+[[ -x $out/px4 ]] || die "make finished but $out/px4 is missing"
+if [[ $REQUIRE_GZ == yes &amp;&amp; ! -e $out/px4-gz_bridge ]]; then
+    die "$out/px4-gz_bridge was not built: PX4's CMake did not find Gazebo Harmonic
+  (gz-transport13, gz-sim8). Install Gazebo Harmonic, then delete
+  $PX4/build/px4_sitl_default and run this again."
+fi
+echo "built: $out/px4"
+</code></pre></figure>
+
+<h2 id="s4">4. 自建機體：x500＋雙目＋自己的 IMU（G10、G13、G14）</h2>
+<p>PX4 v1.17.0 沒有原始雙目＋IMU 的機體（G14）。<code>gz_x500_vision</code> 有一個 OdometryPublisher 會把 Gazebo 的真值直接送進 PX4 的外部視覺（G13），之後接自己的 SLAM 時會搶同一個 topic，所以不用它，自己在 x500 上加：</p>
+<div class="tw"><table>
+<tr><th>部件</th><th>設定</th><th>為什麼</th></tr>
+<tr><td>雙目</td><td>左右兩顆灰階 640×480、20 Hz、水平視角 90°，<b>基線 0.12 m</b>，同一朝向；影像雜訊 stddev 0.007</td><td>接近 EuRoC（752×480、20 Hz、0.11 m），前三步的經驗可以直接比</td></tr>
+<tr><td>SLAM 用的 IMU</td><td>200 Hz，雜訊用 EuRoC ADIS16448 的標定值，<b>白雜訊＋會漂的偏差</b></td><td>模擬的 IMU 太乾淨會讓 VIO 看起來比實際好（G10）</td></tr>
+<tr><td>PX4 自己的 IMU</td><td>x500 原本的 250 Hz，只有白雜訊、沒有偏差</td><td>不動它：飛控那邊和所有 x500 機體一樣</td></tr>
+<tr><td>真值</td><td>PosePublisher 發 <code>/model/x500_stereo_0/pose</code>，100 Hz</td><td>只給基線比對用，不進 PX4</td></tr>
+</table></div>
+<figure class="code" data-src="sim/models/x500_stereo/model.sdf" data-rev="WORKTREE"><figcaption><code>sim/models/x500_stereo/model.sdf:13–22</code>（工作目錄）— 模型檔頭：IMU 雜訊怎麼換算成 Gazebo 的參數</figcaption><pre data-start="13" data-hl="17,19"><code>  vio_imu (G10): 200 Hz on stereo_link, noise from EuRoC's ADIS16448
+  calibration (Kalibr imu config): gyro noise density 1.6968e-4 rad/s/sqrt(Hz),
+  random walk 1.9393e-5 rad/s^2/sqrt(Hz); accel 2.0e-3 m/s^2/sqrt(Hz),
+  3.0e-3 m/s^3/sqrt(Hz). Gazebo takes a per-sample stddev (density x
+  sqrt(rate)) and a Gauss-Markov bias (stddev, correlation time); a random
+  walk sigma_rw over tau = 1000 s is approximated by bias stddev
+  sigma_rw x sqrt(tau/2).
+  gyro: stddev 0.00239964 rad/s, bias stddev 0.000433641 rad/s
+  accel: stddev 0.0282843 m/s^2, bias stddev 0.067082 m/s^2
+  PX4 itself keeps flying on x500_base's imu_sensor (250 Hz, IIM42653 white
+</code></pre></figure>
+<p>Gazebo 的雜訊模型要的是「每一筆的標準差」與「Gauss-Markov 偏差」，EuRoC 給的是「雜訊密度」與「隨機漫步」：每筆標準差＝密度×√頻率；隨機漫步用一個很長的相關時間（1000 s）近似，偏差標準差≈σ<sub>rw</sub>·√(τ/2)。</p>
+<p>PX4 要用 <code>PX4_SYS_AUTOSTART</code> 選 airframe。新機體和 x500 同一個身體、同一組參數，所以 airframe 只設模型名，再沿用 x500 的那一份（上游 <code>4002_gz_x500_depth</code> 也是這樣寫）。它是 PX4 原始碼裡的新檔案，所以照慣例存成 patch：</p>
+<figure class="code" data-src="patches/px4/0001-airframe-4090-gz-x500-stereo.patch" data-rev="WORKTREE"><figcaption><code>patches/px4/0001-airframe-4090-gz-x500-stereo.patch:22–24</code>（工作目錄）— 先設模型名再 source 4001：4001 自己的 := 就不會蓋掉它</figcaption><pre data-start="22" data-hl="22"><code>+PX4_SIM_MODEL=${PX4_SIM_MODEL:=x500_stereo}
++
++. ${R}etc/init.d-posix/airframes/4001_gz_x500
+</code></pre></figure>
+
+<h2 id="s5">5. 自動飛方形：offboard</h2>
+<p>飛行邏輯寫成一個不依賴 ROS 的狀態機，好測；ROS 2 節點只負責把 PX4 的訊息餵進去、把它的輸出送出去。</p>
+<div class="tw"><table>
+<tr><th>階段</th><th>做什麼</th><th>何時離開</th></tr>
+<tr><td>wait</td><td>什麼都不送</td><td>位置有效、預飛檢查過</td></tr>
+<tr><td>prestream</td><td>在原地送 1 秒設定點（offboard 要先有設定點才切得進去），然後每秒重送「切 offboard」與「解鎖」</td><td>狀態顯示 OFFBOARD 且已解鎖</td></tr>
+<tr><td>takeoff</td><td>設定點在原點上方 5 m</td><td>到達 0.5 m 內、速度低於 0.3 m/s、維持 2 秒</td></tr>
+<tr><td>square</td><td>依序四個角（邊長 20 m）</td><td>每個角到達 0.5 m 內就換下一個</td></tr>
+<tr><td>land</td><td>停送設定點，每秒重送 NAV_LAND 直到 PX4 接手</td><td>落地且 PX4 自己解除武裝 → 結束</td></tr>
+</table></div>
+<figure class="code" data-src="tools/px4_square_mission.py" data-rev="WORKTREE"><figcaption><code>tools/px4_square_mission.py:129–138</code>（工作目錄）— 切模式與解鎖：指令可能丟，重送但不超過每秒一次</figcaption><pre data-start="129" data-hl="134,135,136,137"><code>        if self.phase == "prestream":
+            out = Output("prestream", Setpoint(self.home))
+            if s.nav_state == NAV_OFFBOARD and s.arming_state == ARMED:
+                self.phase = "takeoff"
+            elif now - self.stream_t0 &gt;= self.prestream_s:
+                if s.nav_state != NAV_OFFBOARD and self._due(now, CMD_DO_SET_MODE):
+                    out.commands.append(Command(CMD_DO_SET_MODE, 1.0, float(PX4_MODE_OFFBOARD)))
+                if s.arming_state != ARMED and self._due(now, CMD_ARM_DISARM):
+                    out.commands.append(Command(CMD_ARM_DISARM, 1.0))
+                return out
+</code></pre></figure>
+<p>PX4 v1.17 有兩個和 ROADMAP 寫法不一樣的地方。第一，訊息版本大於 0 的 topic 名會加上 <code>_v&lt;版本&gt;</code>：</p>
+<div class="out"><div class="lab">雲端容器上實跑：PX4 啟動時 uXRCE-DDS client 的 log（第 1 次，節錄這四行）</div><pre>INFO  [uxrce_dds_client] successfully created rt/fmu/out/vehicle_land_detected data writer, topic id: 277
+INFO  [uxrce_dds_client] successfully created rt/fmu/out/vehicle_local_position_v1 data writer, topic id: 278
+INFO  [uxrce_dds_client] successfully created rt/fmu/out/vehicle_odometry data writer, topic id: 283
+INFO  [uxrce_dds_client] successfully created rt/fmu/out/vehicle_status_v1 data writer, topic id: 288</pre></div>
+<p>ROADMAP 寫的 <code>/fmu/out/vehicle_local_position</code> 實際是 <code>/fmu/out/vehicle_local_position_v1</code>。節點照每個訊息型別自己的 <code>MESSAGE_VERSION</code> 組名字，不寫死。第二，PX4 寫入端的 QoS 是 BEST_EFFORT＋TRANSIENT_LOCAL、讀取端是 BEST_EFFORT＋VOLATILE（<code>uxrce_dds_client/utilities.hpp</code>）；節點兩邊都用 BEST_EFFORT＋VOLATILE，和兩者都相容（step-3 §7 的規則）。</p>
+
+<h2 id="s6">6. 一鍵飛一趟：run_sitl_gps_square.sh</h2>
+<p>每一趟用自己的 <code>ROS_DOMAIN_ID</code>、自己的 UDP port、全新的 PX4 工作目錄，Gazebo 的訊息也用自己的 <code>GZ_PARTITION</code>，連跑好幾趟也不會互相干擾。</p>
+<figure class="code" data-src="scripts/run_sitl_gps_square.sh" data-rev="WORKTREE"><figcaption><code>scripts/run_sitl_gps_square.sh:151–186</code>（工作目錄）— Gazebo、PX4、bridge 的啟動順序</figcaption><pre data-start="151" data-hl="156,167,182"><code>start_sim_gz() {  # dir port dom -&gt; sets SIM_PGS; returns 1 if the world never came up
+    local d=$1 port=$2 dom=$3 i
+    local -a genv=(GZ_IP=127.0.0.1 GZ_PARTITION="learnslam_$$_$RUN_NO"
+        PX4_GZ_MODELS="$REPO/sim/models" GZ_SIM_RESOURCE_PATH="$REPO/sim/models:$PX4_GZ_MODELS:$PX4_GZ_WORLDS"
+        GZ_SIM_SYSTEM_PLUGIN_PATH="$PX4_GZ_PLUGINS" GZ_SIM_SERVER_CONFIG_PATH="$PX4_GZ_SERVER_CONFIG")
+    ( exec setsid env "${genv[@]}" gz sim -s -r --headless-rendering -v 2 "$PX4_GZ_WORLDS/$GZ_WORLD.sdf" \
+        &gt; "$d/gz.log" 2&gt;&amp;1 ) &amp;
+    SIM_PGS=("$!")
+    for i in $(seq 1 120); do
+        if env "${genv[@]}" gz topic -l 2&gt;/dev/null | grep -q "^/world/$GZ_WORLD/clock"; then break; fi
+        if gone "${SIM_PGS[0]}"; then return 1; fi
+        sleep 0.5
+    done
+    ((i &lt; 120)) || return 1
+    mkdir -p "$d/px4"
+    ( cd "$d/px4" &amp;&amp; exec setsid env "${genv[@]}" ROS_DOMAIN_ID="$dom" PX4_UXRCE_DDS_PORT="$port" \
+        PX4_GZ_STANDALONE=1 PX4_GZ_WORLD="$GZ_WORLD" PX4_SYS_AUTOSTART=4090 HEADLESS=1 \
+        PX4_HOME_LAT="$HOME_LAT" PX4_HOME_LON="$HOME_LON" PX4_HOME_ALT="$HOME_ALT" \
+        "$PX4_BUILD/bin/px4" "$PX4_BUILD/etc" -s etc/init.d-posix/rcS -d &gt; "$d/px4.log" 2&gt;&amp;1 ) &amp;
+    SIM_PGS+=("$!")
+    # No ground station here: x500's airframe sets NAV_DLL_ACT 2 (data-link
+    # loss -&gt; RTL) with param set-default, so PX4 refuses to arm ("No
+    # connection to the GCS"). An env PX4_PARAM_NAV_DLL_ACT=0 does not help:
+    # rcS applies it before the airframe, and 0 is the parameter's built-in
+    # default, so the airframe's set-default 2 wins. Set it once PX4 is up.
+    for i in $(seq 1 120); do
+        if grep -q "Startup script returned successfully" "$d/px4.log" 2&gt;/dev/null; then break; fi
+        if gone "${SIM_PGS[1]}"; then return 1; fi
+        sleep 0.5
+    done
+    ((i &lt; 120)) || return 1
+    (cd "$d/px4" &amp;&amp; "$PX4_BUILD/bin/px4-param" set NAV_DLL_ACT 0) &gt;&gt; "$d/px4_param.log" 2&gt;&amp;1 || return 1
+    ( exec setsid env "${genv[@]}" ROS_DOMAIN_ID="$dom" ROS_LOG_DIR="$d/roslog" \
+        ros2 run ros_gz_bridge parameter_bridge "${GZ_BRIDGE_TOPICS[@]}" &gt; "$d/bridge.log" 2&gt;&amp;1 ) &amp;
+    SIM_PGS+=("$!")
+}
+</code></pre></figure>
+<p>為什麼世界由腳本自己起、不讓 PX4 起：沒有螢幕的機器上，相機要靠 EGL 的 <code>--headless-rendering</code> 才出得了畫面，而 PX4 的 <code>px4-rc.gzsim</code> 起世界時不帶這個參數。</p>
+<p>為什麼起來之後還要 <code>px4-param set NAV_DLL_ACT 0</code>：x500 的 airframe 設「和地面站斷線就返航」，沒有地面站時 PX4 不給解鎖：</p>
+<div class="out"><div class="lab">雲端容器上實跑：第一次試飛的 px4.log，節錄這幾行</div><pre>WARN  [health_and_arming_checks] Preflight Fail: No connection to the GCS
+WARN  [health_and_arming_checks] Preflight Fail: No connection to the GCS
+WARN  [health_and_arming_checks] Preflight Fail: No connection to the GCS</pre></div>
+<p>直覺的做法是環境變數 <code>PX4_PARAM_NAV_DLL_ACT=0</code>，但沒用：rcS 在 airframe <b>之前</b>套用環境變數，0 又正好是這個參數的預設值；airframe 接著 <code>param set-default NAV_DLL_ACT 2</code> 改了預設，結果還是 2。所以等 PX4 起來之後再設：</p>
+<div class="out"><div class="lab">雲端容器上實跑：驗收批次第 1 次的 px4_param.log，原樣貼上</div><pre>  NAV_DLL_ACT: curr: 2 -&gt; new: 0</pre></div>
+<p>飛完之後依序對錄影、PX4、agent 送 SIGINT（錄影先停，它收到 SIGINT 才把 bag 的索引寫完），每個 process group 都要消失，最後用 pgrep 確認沒有殘留。驗收批次：</p>
+<div class="out"><div class="lab">雲端容器上實跑：scripts/run_sitl_gps_square.sh（Gazebo，3 次），原樣貼上（拿掉 ROS 啟動時一行 RTI Connext 的警告）</div><pre>[run] 1/3 (--sim gz, ROS_DOMAIN_ID 70, uXRCE-DDS port 9157)
+  status ok (93 s)
+[run] 2/3 (--sim gz, ROS_DOMAIN_ID 71, uXRCE-DDS port 9158)
+  status ok (99 s)
+[run] 3/3 (--sim gz, ROS_DOMAIN_ID 72, uXRCE-DDS port 9159)
+  status ok (105 s)
+pgrep: no process left behind
+done: /root/work/learn-slam/out/sitl_gps_square</pre></div>
+
+<h2 id="s7">7. 量：GPS 誤差、感測器頻率、時間戳</h2>
+<h3>真值和估計要在同一個座標系、同一個時鐘</h3>
+<p>Gazebo 的世界是 ENU（x 東、y 北、z 上），原點在世界設定的經緯度；PX4 的 <code>vehicle_local_position</code> 是 NED（x 北、y 東、z 下），原點是 EKF 自己用頭幾筆 GPS 定的，<b>不是</b>世界原點。所以真值要先轉成 NED，再用 PX4 自己的投影（球面的方位等距投影，半徑 6371000 m）搬到 EKF 原點：</p>
+<figure class="code" data-src="tools/gps_truth_error.py" data-rev="WORKTREE"><figcaption><code>tools/gps_truth_error.py:50–58</code>（工作目錄）— 世界原點在 EKF 座標裡的位置</figcaption><pre data-start="50" data-hl="56,58"><code>def truth_ned_in_ekf_frame(ned, world, ekf_ref):
+    """Truth in NED around the world origin (N,3) -&gt; NED in the EKF's frame.
+    world, ekf_ref: (lat, lon, alt) of the world origin / the EKF origin.
+    (PX4's ULog topic vehicle_local_position_groundtruth is such a NED
+    truth: GZBridge's Gazebo pose, with the world origin as ref_lat/lon/alt.)"""
+    ned = np.asarray(ned, float).reshape(-1, 3)
+    on, oe = project(ekf_ref[0], ekf_ref[1], world[0], world[1])
+    # world origin in the EKF frame: (on, oe), and world_alt - ref_alt up
+    return ned + np.array([on, oe, -(world[2] - ekf_ref[2])])
+</code></pre></figure>
+<p>時鐘是第二個坑。PX4 經 uXRCE-DDS 送出來的時間戳被換算成 agent 那台電腦的時鐘，而模擬比真實時間慢時，兩者會越差越遠：三次飛行各一百秒上下，差距從 0 漂到 −7.9～−8.7 秒；一開始還有一筆沒換算到。所以 GPS 誤差改用 PX4 <b>自己的紀錄檔</b>（ULog）：裡面的估計和 GZBridge 寫的真值都用 PX4 的 lockstep 時鐘，也就是 Gazebo 的時間。bag 裡的真值與估計用「錄到的時間」對齊，再算一次當對照。</p>
+
+<h3>結果</h3>
+<div class="tw"><table>
+<tr><th>次</th><th>即時倍率</th><th>水平誤差中位數</th><th>水平最大</th><th>垂直中位數</th><th>bag 算法 中位數 / 最大</th></tr>
+<tr><td>1</td><td>0.48</td><td><b>0.45 m</b></td><td><b>1.34 m</b></td><td>0.08 m</td><td>0.45 / 1.38 m</td></tr>
+<tr><td>2</td><td>0.45</td><td><b>0.45 m</b></td><td><b>1.30 m</b></td><td>0.07 m</td><td>0.43 / 1.34 m</td></tr>
+<tr><td>3</td><td>0.42</td><td><b>0.45 m</b></td><td><b>1.36 m</b></td><td>0.05 m</td><td>0.45 / 1.38 m</td></tr>
+</table></div>
+<figure>
+<svg viewBox="0 0 480 440" width="100%" style="max-width:480px" role="img" aria-label="俯視圖：Gazebo 真值與 PX4 估計的 20 公尺方形，兩條線幾乎重疊">
+<line x1="77.8" y1="50" x2="77.8" y2="390" stroke="var(--rule)"/>
+<line x1="50" y1="365.1" x2="430" y2="365.1" stroke="var(--rule)"/>
+<text class="s-mono" x="77.8" y="408" text-anchor="middle">0</text>
+<text class="s-mono" x="44" y="369.1" text-anchor="end">0</text>
+<line x1="159.7" y1="50" x2="159.7" y2="390" stroke="var(--rule)"/>
+<line x1="50" y1="291.9" x2="430" y2="291.9" stroke="var(--rule)"/>
+<text class="s-mono" x="159.7" y="408" text-anchor="middle">5</text>
+<text class="s-mono" x="44" y="295.9" text-anchor="end">5</text>
+<line x1="241.6" y1="50" x2="241.6" y2="390" stroke="var(--rule)"/>
+<line x1="50" y1="218.6" x2="430" y2="218.6" stroke="var(--rule)"/>
+<text class="s-mono" x="241.6" y="408" text-anchor="middle">10</text>
+<text class="s-mono" x="44" y="222.6" text-anchor="end">10</text>
+<line x1="323.4" y1="50" x2="323.4" y2="390" stroke="var(--rule)"/>
+<line x1="50" y1="145.4" x2="430" y2="145.4" stroke="var(--rule)"/>
+<text class="s-mono" x="323.4" y="408" text-anchor="middle">15</text>
+<text class="s-mono" x="44" y="149.4" text-anchor="end">15</text>
+<line x1="405.3" y1="50" x2="405.3" y2="390" stroke="var(--rule)"/>
+<line x1="50" y1="72.1" x2="430" y2="72.1" stroke="var(--rule)"/>
+<text class="s-mono" x="405.3" y="408" text-anchor="middle">20</text>
+<text class="s-mono" x="44" y="76.1" text-anchor="end">20</text>
+<text class="s-sm" x="240.0" y="432" text-anchor="middle">東 [m]（EKF 原點）</text>
+<text class="s-sm" x="12" y="36">北 [m]</text>
+<polyline points="77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.8,364.9 77.7,364.9 77.7,364.9 77.7,364.9 77.7,364.9 77.7,364.9 77.7,364.9 77.7,364.9 77.7,364.9 77.6,364.9 77.6,364.9 77.6,364.8 77.6,364.8 77.6,364.8 77.6,364.8 77.5,364.8 77.5,364.8 77.5,364.8 77.5,364.8 77.4,364.8 77.4,364.8 77.4,364.8 77.4,364.8 77.4,364.8 77.3,364.7 77.3,364.7 77.3,364.7 77.3,364.7 77.2,364.7 77.2,364.7 77.2,364.7 77.2,364.7 77.1,364.7 77.1,364.7 77.1,364.7 77.1,364.7 77.1,364.7 77.0,364.7 77.0,364.7 77.0,364.7 77.0,364.8 76.9,364.8 76.9,364.8 76.9,364.8 76.9,364.8 76.9,364.8 76.8,364.8 76.8,364.8 76.8,364.8 76.8,364.8 76.8,364.8 76.8,364.8 76.7,364.8 76.7,364.8 76.7,364.8 76.7,364.9 76.7,364.9 76.6,364.9 76.6,364.9 76.6,364.9 76.6,364.9 76.6,364.9 76.6,364.9 76.6,364.9 76.5,364.9 76.5,364.9 76.5,365.0 76.5,365.0 76.5,365.0 76.5,365.0 76.5,365.0 76.5,365.0 76.4,365.0 76.4,365.0 76.4,365.0 76.4,365.0 76.4,365.0 76.4,365.0 76.4,365.0 76.4,365.0 76.4,365.0 76.4,365.0 76.4,365.1 76.4,365.1 76.4,365.1 76.4,365.1 76.4,365.1 76.4,365.1 76.4,365.1 76.4,365.1 76.4,365.1 76.4,365.1 76.4,365.1 76.4,365.1 76.4,365.1 76.4,365.0 76.4,365.0 76.4,365.0 76.4,365.0 76.4,365.0 76.4,365.0 76.4,365.0 76.4,365.0 76.4,365.0 76.4,365.0 76.4,365.0 76.4,365.0 76.4,365.0 76.4,365.0 76.4,365.0 76.4,364.9 76.4,364.9 76.5,364.9 76.5,364.9 76.5,364.9 76.5,364.9 76.5,364.9 76.5,364.9 76.5,364.9 76.5,364.8 76.5,364.8 76.5,364.8 76.5,364.8 76.5,364.8 76.5,364.8 76.5,364.8 76.5,364.8 76.5,364.7 76.5,364.7 76.5,364.7 76.5,364.7 76.5,364.7 76.5,364.7 76.6,364.7 76.6,364.7 76.6,364.6 76.6,364.6 76.6,364.6 76.6,364.6 76.6,364.6 76.6,364.6 76.6,364.6 76.6,364.6 76.6,364.6 76.6,364.6 76.6,364.5 76.6,364.5 76.7,364.5 76.7,364.5 76.7,364.5 76.7,364.5 76.7,364.5 76.7,364.5 76.7,364.5 76.7,364.5 76.7,364.5 76.8,364.5 76.8,364.5 76.8,364.5 76.8,364.5 76.8,364.5 76.8,364.5 76.8,364.5 76.9,364.5 76.9,364.5 76.9,364.5 76.9,364.5 76.9,364.5 77.0,364.5 77.0,364.5 77.0,364.5 77.0,364.5 77.0,364.5 77.0,364.5 77.1,364.5 77.1,364.5 77.1,364.5 77.1,364.6 77.2,364.6 77.2,364.6 77.2,364.6 77.2,364.6 77.2,364.6 77.3,364.6 77.3,364.6 77.3,364.6 77.3,364.6 77.4,364.7 77.4,364.7 77.4,364.7 77.4,364.7 77.4,364.7 77.5,364.7 77.5,364.7 77.5,364.7 77.5,364.7 77.5,364.8 77.6,364.8 77.6,364.8 77.6,364.8 77.6,364.8 77.6,364.8 77.7,364.9 77.7,365.0 77.7,365.2 77.8,365.3 77.8,365.5 77.8,365.7 77.9,365.9 77.9,365.9 77.9,366.0 77.9,366.0 77.9,365.9 77.9,365.8 77.9,365.6 77.8,365.3 77.8,365.0 77.8,364.6 77.7,364.2 77.7,363.7 77.6,363.1 77.6,362.5 77.5,361.8 77.4,361.0 77.3,360.2 77.2,359.3 77.1,358.3 77.0,357.2 76.8,356.1 76.7,354.9 76.6,353.7 76.4,352.4 76.3,351.0 76.1,349.5 75.9,348.0 75.7,346.4 75.6,344.7 75.4,342.9 75.2,341.1 75.0,339.2 74.8,337.2 74.6,335.2 74.5,333.1 74.3,330.9 74.1,328.6 73.9,326.3 73.8,323.9 73.6,321.5 73.5,319.0 73.3,315.9 73.2,313.7 73.0,311.0 72.9,308.3 72.8,305.5 72.7,302.6 72.6,299.7 72.5,296.7 72.4,293.7 72.3,290.7 72.2,287.6 72.2,284.4 72.1,281.3 72.0,278.0 72.0,274.8 71.9,271.5 71.9,268.2 71.9,264.8 71.8,261.5 71.8,258.1 71.8,254.6 71.8,251.1 71.8,247.6 71.8,244.1 71.8,240.5 71.8,236.9 71.8,233.3 71.8,229.7 71.8,226.1 71.8,222.5 71.9,218.8 71.9,215.2 71.9,211.6 72.0,208.0 72.0,204.4 72.1,200.8 72.1,197.3 72.2,193.8 72.3,190.4 72.3,186.9 72.4,183.6 72.5,180.2 72.5,176.9 72.6,173.7 72.7,170.5 72.8,167.4 72.9,164.3 73.0,161.2 73.1,158.3 73.2,155.3 73.3,152.5 73.4,149.7 73.5,146.9 73.6,144.2 73.7,141.5 73.8,139.0 73.9,136.4 74.0,134.0 74.1,131.5 74.2,129.2 74.3,126.9 74.5,124.7 74.6,122.5 74.7,120.4 74.8,118.3 74.9,116.3 75.1,114.3 75.2,112.4 75.3,110.6 75.4,108.8 75.5,107.1 75.7,105.4 75.8,103.8 75.9,102.2 76.1,100.7 76.2,99.2 76.3,97.8 76.4,96.5 76.6,95.2 76.7,93.9 76.8,92.7 76.9,91.5 77.1,90.4 77.2,89.3 77.3,88.3 77.5,87.3 77.6,86.3 77.7,85.4 77.8,84.5 78.0,83.7 78.1,82.9 78.0,82.2 77.9,81.5 77.8,80.9 77.8,80.3 77.7,79.7 77.7,79.2 77.8,78.7 77.9,78.3 78.1,77.8 78.3,77.4 78.7,77.0 79.1,76.5 79.6,76.1 80.1,75.7 80.7,75.3 81.4,74.9 82.2,74.5 83.0,74.1 83.9,73.8 84.9,73.4 85.9,73.0 87.0,72.6 88.2,72.3 89.5,71.9 90.8,71.5 92.3,71.2 93.8,70.9 95.3,70.5 97.0,70.2 98.7,69.8 100.5,69.5 102.4,69.2 104.3,68.9 106.3,68.6 108.5,68.3 110.7,68.0 112.9,67.7 115.3,67.5 117.7,67.2 120.2,67.0 122.8,66.7 125.5,66.5 128.2,66.3 131.0,66.1 133.9,65.9 136.8,65.7 139.8,65.6 142.9,65.4 146.0,65.3 149.2,65.2 152.4,65.1 155.7,65.0 159.1,64.9 162.5,64.8 165.9,64.8 169.4,64.7 173.0,64.7 176.5,64.7 180.2,64.6 183.8,64.7 187.5,64.7 191.3,64.7 195.1,64.7 198.9,64.8 202.7,64.8 206.6,64.9 210.6,65.0 214.5,65.1 218.5,65.2 222.5,65.3 226.6,65.4 230.6,65.5 234.7,65.6 238.7,65.7 242.7,65.9 246.8,66.0 250.8,66.2 254.8,66.3 258.7,66.5 262.7,66.6 266.6,66.8 270.4,66.9 274.2,67.1 278.0,67.3 281.8,67.4 285.5,67.6 289.1,67.7 292.7,67.9 296.2,68.0 299.7,68.2 303.1,68.3 306.5,68.5 309.8,68.6 313.0,68.7 316.2,68.9 319.4,69.0 322.4,69.1 325.4,69.2 328.4,69.4 331.3,69.5 334.1,69.6 336.8,69.7 339.5,69.8 342.2,69.9 344.7,70.0 347.2,70.0 349.7,70.1 352.0,70.2 354.3,70.3 356.9,70.3 358.7,70.4 360.9,70.4 362.9,70.5 364.9,70.5 366.8,70.6 368.7,70.6 370.5,70.6 372.2,70.7 373.9,70.7 375.6,70.7 377.1,70.7 378.7,70.7 380.1,70.7 381.5,70.7 383.1,70.7 384.2,70.7 385.4,70.7 386.6,70.7 387.8,70.7 388.9,70.6 390.1,70.6 390.9,70.6 391.9,70.5 392.8,70.4 393.6,70.2 394.4,70.0 395.1,69.8 395.8,69.6 396.4,69.4 397.0,69.3 397.6,69.2 398.1,69.2 398.6,69.3 399.2,69.4 399.7,69.6 400.2,69.9 400.6,70.2 401.1,70.6 401.6,71.0 402.0,71.5 402.4,72.1 402.9,72.8 403.3,73.5 403.7,74.2 404.1,75.1 404.5,76.0 404.9,77.0 405.2,78.0 405.6,79.2 405.9,80.4 406.3,81.6 406.6,82.9 406.9,84.4 407.2,85.8 407.5,87.4 407.8,89.0 408.1,90.7 408.4,92.4 408.6,94.3 408.9,96.1 409.1,98.1 409.3,100.1 409.5,102.2 409.7,104.4 409.9,106.6 410.1,109.0 410.3,111.3 410.4,113.8 410.6,116.3 410.7,118.8 410.8,121.4 410.9,124.1 411.0,126.9 411.1,129.6 411.1,132.5 411.2,135.4 411.3,138.3 411.3,141.3 411.3,144.4 411.3,147.5 411.3,150.6 411.3,153.8 411.3,157.0 411.3,160.2 411.3,163.5 411.2,166.8 411.2,170.2 411.1,173.6 411.0,177.0 411.0,180.5 410.9,184.0 410.8,187.5 410.7,191.1 410.6,195.3 410.5,198.3 410.4,201.9 410.3,205.6 410.2,209.3 410.0,212.9 409.9,216.6 409.8,220.3 409.7,224.0 409.5,227.6 409.4,231.3 409.3,234.9 409.1,238.5 409.0,242.1 408.9,245.6 408.8,249.1 408.7,252.6 408.6,256.0 408.4,259.4 408.3,262.7 408.2,266.0 408.2,269.2 408.1,272.4 408.0,275.5 407.9,278.6 407.8,281.6 407.8,284.6 407.7,287.5 407.7,290.3 407.6,293.1 407.6,295.9 407.6,298.5 407.5,301.2 407.5,303.7 407.5,306.3 407.5,308.7 407.5,311.1 407.5,313.4 407.5,315.7 407.6,317.9 407.6,320.1 407.6,322.2 407.7,324.2 407.7,326.2 407.8,328.1 407.8,330.0 407.9,331.8 408.0,333.6 408.0,335.3 408.1,337.0 408.2,338.6 408.3,340.1 408.4,341.6 408.5,343.0 408.6,344.4 408.7,345.8 408.8,347.0 408.9,348.3 409.0,349.5 409.1,350.6 409.3,351.7 409.6,352.7 409.9,353.7 410.2,354.6 410.5,355.5 410.8,356.2 411.0,357.0 411.1,357.7 411.2,358.4 411.2,359.1 411.2,359.8 411.0,360.4 410.8,361.0 410.5,361.7 410.2,362.3 409.8,362.8 409.3,363.4 408.7,364.0 408.1,364.5 407.4,365.1 406.6,365.6 405.8,366.1 404.9,366.6 403.9,367.1 402.8,367.6 401.7,368.1 400.5,368.5 399.2,368.9 397.8,369.4 396.4,369.8 394.8,370.2 393.2,370.6 391.6,370.9 389.8,371.3 388.0,371.6 386.1,371.9 384.1,372.3 382.0,372.6 379.9,372.8 377.6,373.1 375.3,373.4 373.0,373.6 370.5,373.8 368.0,374.0 365.4,374.2 362.7,374.4 359.9,374.5 357.1,374.7 354.2,374.8 351.3,374.9 348.3,375.0 345.2,375.1 342.0,375.2 338.3,375.3 335.6,375.3 332.3,375.3 328.9,375.3 325.5,375.4 322.0,375.3 318.5,375.3 315.0,375.3 311.4,375.3 307.7,375.2 303.4,375.1 300.3,375.1 296.5,375.0 292.7,374.9 288.3,374.8 285.0,374.7 281.1,374.6 277.1,374.4 273.1,374.3 269.1,374.2 265.1,374.0 261.0,373.9 256.9,373.7 252.8,373.6 248.7,373.4 244.6,373.2 240.5,373.1 236.4,372.9 232.3,372.7 228.2,372.5 224.2,372.4 220.2,372.2 216.2,372.0 212.3,371.9 208.4,371.7 204.5,371.5 200.7,371.4 196.9,371.2 193.2,371.1 188.9,370.9 185.9,370.8 182.3,370.7 178.8,370.6 175.4,370.5 172.0,370.4 168.7,370.3 165.4,370.2 162.2,370.1 159.0,370.0 155.9,369.9 152.9,369.9 149.9,369.8 147.1,369.8 144.2,369.7 141.4,369.7 138.7,369.7 136.1,369.6 133.5,369.6 131.0,369.6 128.6,369.6 126.2,369.6 123.9,369.6 121.6,369.6 119.5,369.6 117.4,369.7 115.3,369.7 113.3,369.7 111.4,369.8 109.5,369.8 107.7,369.9 106.0,369.9 104.3,370.0 102.7,370.0 101.1,370.1 99.6,370.2 97.9,370.2 96.7,370.3 95.4,370.4 94.1,370.4" fill="none" stroke="var(--third)" stroke-width="5" opacity=".45"/>
+<polyline points="77.7,364.7 77.7,364.7 77.7,364.7 77.7,364.7 77.7,364.7 77.7,364.7 77.7,364.7 77.7,364.7 77.7,364.7 77.7,364.7 77.7,364.7 77.7,364.7 77.7,364.7 77.7,364.7 77.7,364.7 77.8,364.7 77.8,364.7 77.8,364.7 77.8,364.7 77.8,364.7 77.8,364.7 77.8,364.7 77.8,364.7 77.8,364.7 77.8,364.7 77.8,364.7 77.8,364.7 77.8,364.7 77.9,364.7 77.9,364.7 77.9,364.7 77.9,364.7 77.9,364.7 77.9,364.7 77.9,364.7 77.9,364.7 77.9,364.8 77.9,364.8 77.9,364.8 77.9,364.8 77.9,364.8 77.9,364.8 77.9,364.8 77.9,364.8 77.9,364.8 77.9,364.8 78.0,364.8 78.0,364.8 78.0,364.8 78.0,364.8 78.0,364.8 78.0,364.8 78.0,364.8 78.0,364.8 78.0,364.8 78.0,364.8 78.0,364.8 78.0,364.8 78.0,364.8 78.0,364.8 78.0,364.8 78.0,364.8 78.0,364.8 78.0,364.8 78.0,364.8 78.0,364.8 78.0,364.9 78.1,364.9 78.1,364.9 78.1,364.9 78.1,364.9 78.1,364.9 78.1,364.9 78.1,364.9 78.1,364.9 78.1,364.9 78.1,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.2,364.9 78.3,365.0 78.3,365.0 78.3,365.0 78.3,365.0 78.3,365.0 78.3,365.0 78.3,365.0 78.3,365.0 78.3,365.0 78.3,365.0 78.3,365.0 78.3,365.0 78.3,365.0 78.3,365.0 78.3,364.9 78.3,364.9 78.3,364.9 78.3,364.9 78.3,364.9 78.3,364.9 78.3,364.9 78.3,364.8 78.2,364.8 78.2,364.8 78.2,364.8 78.2,364.8 78.2,364.7 78.2,364.7 78.2,364.7 78.2,364.7 78.1,364.7 78.1,364.7 78.1,364.6 78.1,364.6 78.1,364.6 78.0,364.6 78.0,364.6 78.0,364.5 78.0,364.5 78.0,364.5 77.9,364.5 77.9,364.5 77.9,364.5 77.9,364.5 77.8,364.5 77.8,364.5 77.8,364.5 77.8,364.5 77.8,364.5 77.7,364.5 77.7,364.5 77.7,364.5 77.7,364.5 77.6,364.5 77.6,364.5 77.6,364.5 77.6,364.5 77.6,364.5 77.5,364.5 77.5,364.5 77.5,364.5 77.5,364.5 77.4,364.5 77.4,364.5 77.4,364.5 77.4,364.5 77.3,364.5 77.3,364.6 77.3,364.6 77.3,364.6 77.2,364.6 77.2,364.6 77.2,364.6 77.2,364.6 77.1,364.7 77.1,364.7 77.1,364.7 77.1,364.7 77.0,364.7 77.0,364.7 77.0,364.8 77.0,364.8 77.0,364.8 76.9,364.8 76.9,364.8 76.9,364.9 76.9,364.9 76.9,364.9 76.9,364.9 76.9,364.9 76.9,365.0 76.9,365.0 76.9,365.0 76.9,365.0 76.9,365.0 76.9,365.0 76.9,365.1 76.9,365.1 76.9,365.1 76.9,365.1 76.9,365.1 76.9,365.1 76.9,365.1 76.9,365.1 76.9,365.1 76.9,365.1 77.0,365.1 77.0,365.1 77.0,365.1 77.0,365.1 77.0,365.2 77.0,365.2 77.0,365.2 77.0,365.2 77.0,365.2 77.0,365.2 77.0,365.2 77.0,365.2 77.0,365.2 77.0,365.2 77.0,365.1 77.0,365.1 77.0,365.1 77.0,365.1 77.0,365.1 77.0,365.1 77.0,365.1 77.0,365.1 77.0,365.1 77.0,365.1 77.0,365.1 77.0,365.1 77.0,365.1 77.0,365.1 77.0,365.0 77.0,365.0 77.0,365.0 77.0,365.0 77.0,365.0 77.0,365.0 77.0,364.9 77.0,364.9 77.0,364.9 77.0,364.9 77.0,364.9 77.0,364.8 77.0,364.8 77.0,364.8 77.0,364.8 77.0,364.8 76.9,364.7 76.9,364.7 76.9,364.7 76.9,364.7 76.9,364.7 76.9,364.6 76.9,364.6 76.9,364.6 76.9,364.6 76.9,364.6 76.9,364.6 76.9,364.5 76.9,364.5 76.9,364.5 76.9,364.5 76.9,364.5 76.9,364.5 76.9,364.5 76.9,364.5 76.9,364.4 76.9,364.4 76.9,364.4 76.9,364.4 76.9,364.4 76.9,364.4 76.9,364.4 76.9,364.4 76.9,364.4 76.9,364.4 76.9,364.4 76.9,364.4 76.9,364.4 77.0,364.4 77.0,364.4 77.0,364.4 77.0,364.4 77.0,364.4 77.0,364.4 77.0,364.4 77.1,364.4 77.1,364.4 77.1,364.4 77.1,364.4 77.1,364.4 77.1,364.4 77.1,364.4 77.2,364.4 77.2,364.4 77.2,364.4 77.2,364.4 77.2,364.5 77.3,364.5 77.3,364.5 77.3,364.5 77.3,364.5 77.4,364.5 77.4,364.5 77.4,364.6 77.5,364.6 77.5,364.6 77.5,364.6 77.5,364.6 77.6,364.7 77.6,364.7 77.6,364.7 77.7,364.7 77.7,364.7 77.7,364.7 77.7,364.8 77.8,364.8 77.8,364.7 77.8,364.7 77.8,364.6 77.8,364.4 77.8,364.3 77.9,364.1 77.9,363.8 77.9,363.5 77.9,363.1 77.9,362.6 77.9,362.1 77.9,361.6 77.9,361.0 77.8,360.3 77.8,359.5 77.8,358.6 77.7,357.7 77.7,356.7 77.6,355.7 77.6,354.5 77.5,353.3 77.4,352.0 77.3,350.6 77.2,349.1 77.1,347.5 76.9,345.9 76.8,344.2 76.6,342.4 76.4,340.5 76.2,338.5 76.1,336.5 75.9,334.4 75.7,332.2 75.5,329.9 75.3,327.5 75.1,325.1 74.8,322.6 74.6,320.0 74.5,317.4 74.3,314.6 74.1,311.9 73.9,309.0 73.7,306.1 73.6,303.2 73.4,300.1 73.3,297.1 73.1,293.9 73.0,290.8 72.9,287.5 72.8,284.3 72.7,281.0 72.6,277.6 72.5,274.2 72.5,270.8 72.4,267.3 72.4,263.8 72.3,260.3 72.3,256.7 72.3,253.1 72.2,249.5 72.2,245.9 72.2,242.2 72.2,238.5 72.2,234.8 72.2,231.1 72.3,227.4 72.3,223.7 72.3,220.0 72.3,216.2 72.4,212.5 72.4,208.8 72.4,205.1 72.5,201.4 72.5,197.7 72.6,194.1 72.6,190.5 72.7,186.9 72.7,183.3 72.8,179.8 72.9,176.3 72.9,172.8 73.0,169.5 73.1,166.1 73.1,162.8 73.2,159.6 73.3,156.4 73.4,153.3 73.5,150.2 73.6,147.2 73.6,144.3 73.7,141.5 73.8,138.6 73.9,135.9 74.0,133.2 74.1,130.6 74.2,128.1 74.3,125.6 74.4,123.2 74.5,120.9 74.6,118.6 74.7,116.4 74.8,114.3 74.9,112.2 75.0,110.2 75.1,108.3 75.2,106.4 75.3,104.6 75.4,102.9 75.5,101.2 75.6,99.6 75.8,98.0 75.9,96.5 76.0,95.1 76.1,93.7 76.2,92.4 76.3,91.1 76.4,89.9 76.5,88.8 76.6,87.7 76.7,86.6 76.8,85.6 76.9,84.6 77.0,83.7 77.1,82.9 77.2,82.0 77.4,81.3 77.5,80.5 77.6,79.8 77.7,79.2 77.8,78.6 77.9,78.0 78.0,77.4 78.1,76.9 78.2,76.4 78.3,76.0 78.4,75.6 78.6,75.2 78.7,74.9 78.9,74.6 79.2,74.3 79.5,74.1 79.8,73.9 80.2,73.7 80.7,73.5 81.3,73.3 81.9,73.1 82.6,72.9 83.4,72.7 84.2,72.6 85.2,72.4 86.2,72.2 87.3,72.0 88.5,71.8 89.7,71.7 91.1,71.5 92.5,71.3 94.0,71.1 95.6,70.9 97.3,70.7 99.1,70.5 101.0,70.3 103.0,70.1 105.1,69.9 107.2,69.6 109.5,69.4 111.8,69.2 114.2,69.0 116.7,68.8 119.3,68.6 122.0,68.4 124.8,68.2 127.6,68.0 130.6,67.8 133.6,67.6 136.7,67.4 139.8,67.2 143.0,67.1 146.3,66.9 149.7,66.8 153.1,66.6 156.6,66.5 160.1,66.4 163.7,66.2 167.3,66.1 171.0,66.0 174.7,66.0 178.5,65.9 182.3,65.8 186.2,65.8 190.0,65.8 194.0,65.7 197.9,65.7 201.9,65.7 205.9,65.8 210.0,65.8 214.1,65.8 218.1,65.9 222.2,65.9 226.4,66.0 230.5,66.1 234.6,66.2 238.8,66.3 242.9,66.4 247.1,66.5 251.2,66.7 255.3,66.8 259.4,66.9 263.5,67.1 267.6,67.3 271.7,67.4 275.7,67.6 279.6,67.8 283.6,67.9 287.4,68.1 291.3,68.3 295.1,68.5 298.8,68.7 302.5,68.9 306.1,69.1 309.6,69.3 313.1,69.5 316.5,69.6 319.9,69.8 323.2,70.0 326.4,70.2 329.5,70.4 332.6,70.6 335.6,70.7 338.5,70.9 341.4,71.1 344.2,71.2 346.9,71.4 349.5,71.6 352.1,71.7 354.6,71.8 357.0,72.0 359.4,72.1 361.7,72.2 363.9,72.4 366.0,72.5 368.1,72.6 370.1,72.7 372.0,72.8 373.8,72.9 375.6,72.9 377.3,73.0 379.0,73.1 380.5,73.2 382.0,73.2 383.5,73.3 384.9,73.3 386.2,73.3 387.5,73.4 388.7,73.4 389.9,73.4 391.0,73.4 392.0,73.5 393.0,73.5 393.9,73.5 394.8,73.4 395.7,73.4 396.5,73.4 397.2,73.4 397.9,73.4 398.6,73.3 399.2,73.3 399.8,73.3 400.3,73.2 400.8,73.2 401.3,73.1 401.7,73.1 402.0,73.1 402.3,73.2 402.6,73.3 402.9,73.4 403.2,73.6 403.4,73.8 403.6,74.1 403.8,74.5 404.1,74.9 404.3,75.4 404.5,76.0 404.7,76.6 404.9,77.3 405.1,78.0 405.3,78.9 405.5,79.8 405.7,80.8 405.9,81.9 406.1,83.0 406.3,84.2 406.5,85.6 406.7,86.9 406.9,88.4 407.0,90.0 407.2,91.6 407.4,93.3 407.6,95.1 407.8,97.0 407.9,98.9 408.1,101.0 408.3,103.1 408.4,105.2 408.6,107.5 408.7,109.8 408.9,112.3 409.0,114.7 409.1,117.3 409.3,119.9 409.4,122.6 409.5,125.3 409.6,128.2 409.7,131.0 409.7,134.0 409.8,136.9 409.9,140.0 409.9,143.1 410.0,146.2 410.0,149.4 410.0,152.6 410.0,155.9 410.0,159.2 410.0,162.6 410.0,166.0 410.0,169.4 410.0,172.9 409.9,176.4 409.9,179.9 409.8,183.5 409.7,187.1 409.6,190.7 409.6,194.3 409.5,198.0 409.4,201.7 409.2,205.4 409.1,209.1 409.0,212.8 408.9,216.5 408.7,220.2 408.6,224.0 408.5,227.7 408.3,231.4 408.2,235.1 408.0,238.8 407.8,242.5 407.7,246.2 407.5,249.8 407.4,253.4 407.2,257.0 407.0,260.6 406.9,264.0 406.7,267.5 406.6,270.9 406.4,274.3 406.3,277.5 406.1,280.8 406.0,284.0 405.8,287.1 405.7,290.2 405.6,293.2 405.4,296.1 405.3,299.0 405.2,301.8 405.1,304.6 405.0,307.3 404.9,309.9 404.9,312.5 404.8,314.9 404.7,317.4 404.6,319.7 404.6,322.0 404.6,324.2 404.5,326.4 404.5,328.5 404.5,330.5 404.4,332.5 404.4,334.4 404.4,336.2 404.4,338.0 404.4,339.7 404.5,341.3 404.5,342.9 404.5,344.4 404.6,345.9 404.6,347.3 404.6,348.6 404.7,349.9 404.8,351.2 404.8,352.3 404.9,353.5 405.0,354.5 405.1,355.6 405.2,356.5 405.3,357.5 405.4,358.3 405.5,359.2 405.6,360.0 405.7,360.7 405.8,361.4 405.9,362.1 406.0,362.7 406.1,363.2 406.1,363.8 406.1,364.3 406.0,364.7 405.9,365.2 405.7,365.6 405.5,366.0 405.1,366.3 404.7,366.7 404.3,367.1 403.7,367.4 403.1,367.8 402.4,368.1 401.6,368.4 400.8,368.7 399.9,369.0 398.8,369.4 397.7,369.7 396.6,370.0 395.3,370.3 394.0,370.5 392.5,370.8 391.0,371.1 389.4,371.4 387.7,371.6 385.9,371.9 384.1,372.1 382.1,372.4 380.1,372.6 377.9,372.8 375.7,373.0 373.4,373.3 371.0,373.5 368.5,373.6 366.0,373.8 363.3,374.0 360.6,374.1 357.8,374.3 354.9,374.4 351.9,374.5 348.9,374.6 345.8,374.7 342.6,374.8 339.4,374.9 336.1,375.0 332.7,375.0 329.3,375.1 325.8,375.1 322.3,375.1 318.7,375.1 315.0,375.1 311.4,375.1 307.6,375.0 303.9,375.0 300.0,374.9 296.2,374.9 292.3,374.8 288.4,374.7 284.4,374.6 280.4,374.5 276.4,374.4 272.3,374.2 268.3,374.1 264.2,373.9 260.0,373.8 255.9,373.6 251.8,373.4 247.6,373.2 243.5,373.1 239.3,372.9 235.1,372.7 231.0,372.5 226.8,372.3 222.7,372.1 218.5,371.8 214.4,371.6 210.3,371.4 206.3,371.2 202.3,371.0 198.3,370.8 194.3,370.5 190.4,370.3 186.6,370.1 182.8,369.9 179.0,369.7 175.4,369.5 171.7,369.3 168.2,369.1 164.7,368.9 161.2,368.7 157.9,368.5 154.6,368.3 151.3,368.2 148.2,368.0 145.1,367.9 142.1,367.7 139.1,367.6 136.3,367.4 133.5,367.3 130.7,367.2 128.1,367.1 125.5,367.0 123.0,366.9 120.6,366.8 118.3,366.8 116.0,366.7 113.8,366.6 111.6,366.6 109.6,366.5 107.6,366.5 105.7,366.5 103.8,366.5 102.0,366.5 100.3,366.5 98.7,366.5 97.1,366.5 95.6,366.5 94.1,366.5 92.8,366.6 91.4,366.6 90.2,366.6 89.0,366.7 87.8,366.7 86.7,366.8 85.7,366.9 84.7,366.9 83.8,367.0" fill="none" stroke="var(--ours)" stroke-width="1.6"/>
+</svg>
+<figcaption>圖 4.1 — 第 1 次的俯視圖：粗的橘線是 Gazebo 真值，細的藍線是 PX4 的估計（都在 EKF 原點的座標裡，從起飛到開始降落）。產生方式：<code>fig_step04.py</code>（和其他圖一樣放在教學頁的產生器旁，不在 repo 裡）。</figcaption>
+</figure>
+<p>軌跡看起來重疊，誤差卻有半公尺。把誤差和速度畫在一起：</p>
+<figure>
+<svg viewBox="0 0 1000 300" width="100%" role="img" aria-label="水平誤差與真實速度隨時間變化：兩條線形狀幾乎一樣，速度最快時誤差最大">
+<line x1="70" y1="250.0" x2="930" y2="250.0" stroke="var(--rule)"/>
+<text class="s-mono" x="62" y="254.0" text-anchor="end">0</text>
+<line x1="70" y1="176.7" x2="930" y2="176.7" stroke="var(--rule)"/>
+<text class="s-mono" x="62" y="180.7" text-anchor="end">0.5</text>
+<line x1="70" y1="103.3" x2="930" y2="103.3" stroke="var(--rule)"/>
+<text class="s-mono" x="62" y="107.3" text-anchor="end">1</text>
+<line x1="70" y1="30.0" x2="930" y2="30.0" stroke="var(--rule)"/>
+<text class="s-mono" x="62" y="34.0" text-anchor="end">1.5</text>
+<text class="s-mono" x="938" y="254.0" fill="var(--third)">0</text>
+<text class="s-mono" x="938" y="217.3" fill="var(--third)">2</text>
+<text class="s-mono" x="938" y="180.7" fill="var(--third)">4</text>
+<text class="s-mono" x="938" y="144.0" fill="var(--third)">6</text>
+<text class="s-mono" x="938" y="107.3" fill="var(--third)">8</text>
+<text class="s-mono" x="938" y="70.7" fill="var(--third)">10</text>
+<text class="s-mono" x="938" y="34.0" fill="var(--third)">12</text>
+<text class="s-mono" x="70.0" y="270" text-anchor="middle">0</text>
+<text class="s-mono" x="274.7" y="270" text-anchor="middle">5</text>
+<text class="s-mono" x="479.4" y="270" text-anchor="middle">10</text>
+<text class="s-mono" x="684.1" y="270" text-anchor="middle">15</text>
+<text class="s-mono" x="888.7" y="270" text-anchor="middle">20</text>
+<text class="s-sm" x="500.0" y="292" text-anchor="middle">從起飛（切進 OFFBOARD）起算的時間 [Gazebo s]</text>
+<text class="s-sm" x="70" y="18">水平誤差 [m]（藍）</text>
+<text class="s-sm" x="930" y="18" text-anchor="end" fill="var(--third)">真實速度 [m/s]（橘，右軸）</text>
+<polyline points="70.0,250.0 70.7,250.0 71.3,250.0 72.0,250.0 72.6,250.0 73.3,250.0 73.9,250.0 74.6,250.0 75.2,250.0 75.9,250.0 76.5,250.0 77.2,250.0 77.9,250.0 78.5,250.0 79.2,250.0 79.8,250.0 80.5,250.0 81.1,250.0 81.8,250.0 82.4,250.0 83.1,250.0 83.8,250.0 84.4,250.0 85.1,250.0 85.7,250.0 86.4,250.0 87.0,250.0 87.7,250.0 88.3,250.0 89.0,250.0 89.6,250.0 90.3,250.0 91.0,250.0 91.6,250.0 92.3,250.0 92.9,250.0 93.7,250.0 94.2,250.0 94.9,250.0 95.5,250.0 96.2,250.0 96.9,250.0 97.5,250.0 98.2,250.0 98.8,250.0 99.5,250.0 100.1,250.0 100.8,250.0 101.4,250.0 102.1,250.0 102.7,250.0 103.4,250.0 104.1,250.0 104.7,250.0 105.5,250.0 106.0,250.0 106.7,250.0 107.3,250.0 108.0,250.0 108.6,250.0 109.3,250.0 110.0,250.0 110.8,250.0 111.3,250.0 111.9,250.0 112.6,250.0 113.2,250.0 113.9,250.0 114.5,250.0 115.2,250.0 115.8,250.0 116.5,250.0 117.2,250.0 117.8,250.0 118.5,250.0 119.1,250.0 119.8,250.0 120.4,250.0 121.1,250.0 121.7,250.0 122.4,250.0 123.1,250.0 123.7,250.0 124.4,250.0 125.0,250.0 125.8,250.0 126.5,250.0 127.0,250.0 127.6,250.0 128.3,250.0 128.9,250.0 129.6,250.0 130.3,250.0 130.9,250.0 131.6,250.0 132.2,250.0 132.9,250.0 133.5,250.0 134.2,250.0 134.8,250.0 135.5,250.0 136.2,250.0 136.8,250.0 137.5,250.0 138.1,250.0 138.8,250.0 139.4,250.0 140.1,250.0 140.7,250.0 141.4,250.0 142.0,250.0 142.7,250.0 143.4,250.0 144.0,250.0 144.7,250.0 145.3,250.0 146.0,250.0 146.6,250.0 147.3,250.0 147.9,250.0 148.6,250.0 149.3,250.0 149.9,250.0 150.6,250.0 151.2,250.0 151.9,250.0 152.5,250.0 153.2,250.0 153.8,250.0 154.5,250.0 155.1,250.0 155.8,250.0 156.6,250.0 157.1,250.0 157.8,250.0 158.4,250.0 159.1,250.0 159.7,250.0 160.4,250.0 161.0,250.0 161.7,250.0 162.5,250.0 163.0,250.0 163.7,250.0 164.3,250.0 165.0,250.0 165.6,250.0 166.3,250.0 166.9,250.0 167.6,250.0 168.2,250.0 168.9,250.0 169.6,250.0 170.2,250.0 170.9,250.0 171.5,250.0 172.2,250.0 172.8,250.0 173.5,250.0 174.1,250.0 174.8,250.0 175.5,250.0 176.1,250.0 176.8,250.0 177.4,250.0 178.1,250.0 178.7,250.0 179.4,250.0 180.0,250.0 180.7,250.0 181.3,250.0 182.0,250.0 182.7,250.0 183.3,250.0 184.0,250.0 184.6,250.0 185.3,250.0 185.9,250.0 186.6,250.0 187.2,250.0 187.9,250.0 188.6,250.0 189.2,250.0 189.9,250.0 190.5,250.0 191.2,250.0 191.8,250.0 192.5,250.0 193.1,250.0 193.8,250.0 194.4,250.0 195.1,249.9 195.8,249.9 196.4,249.8 197.1,249.8 197.7,249.8 198.4,249.8 199.0,249.9 199.7,249.9 200.3,249.9 201.0,249.9 201.7,250.0 202.3,250.0 203.0,249.9 203.6,249.9 204.3,249.8 204.9,249.8 205.6,249.8 206.2,249.7 206.9,249.7 207.5,249.6 208.2,249.6 208.9,249.5 209.5,249.5 210.2,249.5 210.8,249.4 211.5,249.4 212.1,249.4 212.8,249.3 213.4,249.3 214.1,249.3 214.8,249.2 215.4,249.2 216.1,249.2 216.7,249.1 217.4,249.1 218.0,249.1 218.7,249.1 219.3,249.0 220.0,249.0 220.6,249.0 221.3,249.0 222.0,249.0 222.6,249.0 223.3,248.9 223.9,248.9 224.6,248.9 225.2,248.9 225.9,248.9 226.5,248.9 227.2,248.9 227.9,248.9 228.5,248.9 229.2,248.9 229.8,248.9 230.5,248.9 231.1,248.9 231.8,248.9 232.4,248.9 233.1,248.9 233.7,248.9 234.4,248.9 235.1,248.9 235.7,248.9 236.4,248.9 237.0,248.9 237.7,248.9 238.3,248.9 239.0,248.9 239.6,248.9 240.5,248.9 241.0,248.9 241.6,248.9 242.3,248.9 242.9,248.9 243.6,248.9 244.2,249.0 244.9,249.0 245.5,249.0 246.2,249.0 246.8,249.0 247.5,249.0 248.2,249.0 248.8,249.0 249.5,249.0 250.1,249.0 250.9,249.0 251.4,249.0 252.1,249.0 252.7,249.0 253.4,249.0 254.1,249.0 254.7,249.0 255.4,249.0 256.0,249.0 256.7,249.0 257.3,249.0 258.0,249.1 258.6,249.1 259.3,249.1 259.9,249.1 260.6,249.1 261.3,249.1 261.9,249.1 262.6,249.1 263.2,249.1 263.9,249.1 264.5,249.1 265.2,249.1 265.8,249.1 266.5,249.1 267.2,249.1 267.8,249.1 268.5,249.2 269.1,249.2 269.8,249.2 270.4,249.2 271.1,249.2 271.7,249.2 272.4,249.2 273.0,249.2 273.7,249.3 274.4,249.3 275.0,249.3 275.7,249.3 276.3,249.3 277.0,249.3 277.6,249.4 278.3,249.4 278.9,249.4 279.6,249.4 280.3,249.4 280.9,249.5 281.6,249.5 282.2,249.5 282.9,249.5 283.7,249.6 284.2,249.6 284.8,249.6 285.5,249.6 286.1,249.7 286.8,249.7 287.5,249.7 288.1,249.7 288.8,249.8 289.4,249.8 290.1,249.8 290.7,249.8 291.4,249.9 292.0,249.9 292.7,249.9 293.4,249.9 294.2,250.0 294.7,250.0 295.3,250.0 296.0,250.0 296.6,249.9 297.3,249.9 297.9,249.9 298.6,249.8 299.2,249.8 299.9,249.8 300.6,249.8 301.2,249.8 301.9,249.7 302.5,249.7 303.2,249.7 304.0,249.7 304.5,249.7 305.1,249.7 305.8,249.6 306.5,249.6 307.1,249.6 307.8,249.6 308.4,249.6 309.1,249.6 309.7,249.6 310.4,249.6 311.0,249.5 311.7,249.5 312.3,249.5 313.0,249.5 313.7,249.5 314.3,249.5 315.0,249.5 315.6,249.5 316.3,249.5 316.9,249.5 317.6,249.5 318.2,249.4 318.9,249.4 319.6,249.4 320.2,249.4 320.9,249.4 321.5,249.4 322.2,249.4 322.8,249.4 323.5,249.4 324.1,249.4 324.8,249.4 325.4,249.4 326.1,249.4 326.8,249.4 327.4,249.3 328.1,249.3 328.7,249.3 329.4,249.3 330.0,249.3 330.7,249.3 331.3,249.3 332.0,249.3 332.7,249.3 333.3,249.3 334.0,249.3 334.6,249.3 335.3,249.3 335.9,249.3 336.6,249.3 337.2,249.3 337.9,249.3 338.5,249.3 339.2,249.3 339.9,249.3 340.5,249.3 341.2,249.3 341.8,249.3 342.5,249.3 343.1,249.3 343.8,249.3 344.4,249.3 345.1,249.3 345.8,249.4 346.4,249.4 347.1,249.4 347.7,249.4 348.4,249.4 349.0,249.4 349.7,249.4 350.3,249.4 351.2,249.4 351.6,249.4 352.3,249.4 353.0,249.4 353.6,249.4 354.3,249.4 355.1,249.4 355.6,249.4 356.2,249.4 356.9,249.4 357.5,249.4 358.2,249.4 358.8,249.4 359.5,249.4 360.2,249.4 360.8,249.4 361.5,249.4 362.1,249.4 362.8,249.4 363.4,249.3 364.1,249.3 364.7,249.3 365.4,249.3 366.1,249.3 366.7,249.3 367.4,249.3 368.0,249.3 368.7,249.2 369.5,249.2 370.0,249.2 370.6,249.2 371.3,249.2 371.9,249.1 372.6,249.1 373.3,249.1 373.9,249.1 374.6,249.1 375.2,249.1 375.9,249.0 376.5,249.0 377.2,249.0 377.8,249.0 378.5,249.0 379.2,249.0 379.8,249.0 380.5,249.0 381.1,249.0 381.8,249.0 382.4,248.9 383.1,248.9 383.7,248.9 384.4,248.9 385.0,248.9 385.7,248.9 386.4,248.9 387.0,248.9 387.7,248.9 388.3,248.9 389.0,248.9 389.6,248.8 390.3,248.8 390.9,248.8 391.6,248.8 392.4,248.8 392.9,248.8 393.6,248.8 394.2,248.8 394.9,248.8 395.5,248.8 396.2,248.8 396.8,248.8 397.5,248.8 398.1,248.8 398.8,248.8 399.5,248.8 400.1,248.8 400.8,248.8 401.4,248.8 402.1,248.8 402.7,248.8 403.4,248.8 404.0,248.8 404.7,248.9 405.4,248.9 406.0,248.7 406.7,247.5 407.3,244.3 408.0,242.2 408.8,239.8 409.3,239.6 409.9,239.6 410.6,239.6 411.2,240.6 411.9,241.4 412.6,243.2 413.2,245.3 413.9,245.3 414.7,248.3 415.2,249.4 415.8,247.9 416.7,244.5 417.1,244.5 417.8,241.1 418.6,238.7 419.1,237.5 419.8,234.7 420.4,232.1 421.1,231.2 421.7,228.5 422.4,226.3 423.0,224.4 423.7,221.4 424.3,219.1 425.0,217.3 425.7,215.4 426.3,212.8 427.0,210.6 427.6,207.5 428.3,205.5 428.9,202.6 429.6,201.7 430.2,198.7 430.9,196.0 431.6,193.3 432.2,191.4 432.9,188.7 433.5,186.2 434.2,181.9 434.8,181.9 435.5,180.0 436.1,175.9 436.8,172.9 437.4,171.9 438.1,168.8 438.9,164.9 439.4,164.4 440.1,160.8 440.7,158.3 441.4,156.2 442.0,154.2 442.7,151.4 443.3,149.0 444.0,145.8 444.7,143.7 445.3,140.7 446.0,139.7 446.6,136.7 447.3,133.4 447.9,131.9 448.6,129.5 449.2,125.8 449.9,125.8 450.5,122.1 451.2,120.3 451.9,118.2 452.5,115.6 453.3,112.7 453.8,112.3 454.5,109.8 455.1,107.8 455.8,106.1 456.4,103.6 457.1,101.7 457.8,100.2 458.4,98.8 459.1,96.9 459.7,95.1 460.4,93.3 461.0,91.7 461.7,90.2 462.3,88.2 463.0,88.2 463.6,85.7 464.3,84.6 465.0,83.4 465.6,81.3 466.3,81.3 466.9,79.4 467.7,78.1 468.2,77.5 468.9,76.2 469.5,74.5 470.2,74.5 470.9,73.0 471.5,71.8 472.2,70.8 472.8,69.4 473.5,67.9 474.1,67.4 474.8,66.5 475.4,65.4 476.1,64.4 476.7,63.5 477.4,62.8 478.1,62.0 478.7,61.8 479.4,61.2 480.0,60.8 480.7,60.6 481.3,60.5 482.0,60.6 482.6,60.6 483.3,60.9 484.0,61.2 484.6,61.8 485.3,62.4 485.9,63.4 486.6,63.7 487.2,64.8 487.9,65.8 488.5,66.7 489.2,68.3 489.8,69.4 490.5,70.7 491.2,71.7 492.0,74.2 492.5,74.8 493.1,76.8 493.8,78.3 494.4,80.2 495.1,80.9 495.7,83.0 496.4,85.1 497.1,86.8 497.7,88.3 498.4,91.2 499.0,91.2 499.7,94.3 500.3,96.0 501.0,97.4 501.6,100.0 502.3,101.6 502.9,104.5 503.6,105.3 504.3,106.9 504.9,109.4 505.6,111.7 506.2,113.8 506.9,115.5 507.5,117.1 508.2,119.3 508.8,121.4 509.5,123.8 510.2,125.6 510.8,128.1 511.5,128.9 512.1,131.3 512.8,133.9 513.4,135.6 514.1,137.4 514.7,140.6 515.4,140.6 516.0,143.9 516.7,145.5 517.4,147.4 518.0,149.8 518.7,151.6 519.3,153.2 520.0,156.3 520.6,157.0 521.3,158.5 521.9,161.3 522.6,163.0 523.3,164.6 523.9,166.9 524.6,168.5 525.2,170.6 525.9,171.9 526.5,173.7 527.2,176.4 527.8,177.7 528.5,178.4 529.1,180.7 529.8,182.8 530.6,184.0 531.1,186.7 531.8,186.7 532.4,189.3 533.1,190.6 533.7,192.1 534.4,194.0 535.0,195.8 535.7,196.4 536.4,198.2 537.0,199.6 537.7,200.8 538.3,202.7 539.0,204.1 539.6,205.2 540.3,206.2 540.9,208.2 541.6,209.7 542.2,212.0 542.9,213.7 543.6,216.0 544.2,216.7 544.9,218.9 545.5,220.7 546.2,221.8 546.8,223.2 547.5,224.3 548.1,224.3 548.8,225.1 549.5,225.1 550.1,224.8 550.8,224.2 551.4,223.2 552.1,222.7 552.7,221.3 553.4,220.1 554.0,218.7 554.7,216.9 555.3,215.2 556.0,213.9 556.7,212.5 557.3,210.6 558.0,208.7 558.6,206.6 559.3,204.9 559.9,202.5 560.6,201.7 561.2,199.3 561.9,197.0 562.6,194.7 563.2,193.2 563.9,189.7 564.5,189.7 565.2,186.2 565.8,184.3 566.5,182.3 567.1,179.8 567.8,176.2 568.4,176.2 569.1,173.4 569.8,170.5 570.4,168.7 571.1,165.8 571.7,163.3 572.5,161.4 573.0,159.5 573.7,156.8 574.3,154.6 575.0,151.5 575.7,149.5 576.3,146.6 577.0,145.6 577.6,142.7 578.3,139.6 578.9,137.6 579.6,134.8 580.2,131.9 580.9,131.9 581.5,127.8 582.2,125.9 582.9,123.9 583.5,121.2 584.2,118.6 584.8,117.8 585.5,115.3 586.1,113.2 586.8,111.5 587.4,108.9 588.1,107.0 588.8,105.4 589.4,103.9 590.1,102.0 590.7,99.9 591.4,98.1 592.0,96.5 592.7,94.5 593.3,93.9 594.0,91.9 594.6,90.0 595.3,88.7 596.0,87.4 596.6,85.2 597.3,85.2 597.9,83.0 598.6,81.9 599.2,80.7 599.9,79.3 600.5,77.8 601.2,77.3 601.9,75.8 602.5,74.6 603.2,73.2 603.8,71.7 604.5,70.4 605.1,69.4 605.8,68.4 606.4,67.2 607.1,66.0 607.7,65.1 608.4,64.3 609.1,63.4 609.7,63.2 610.4,62.5 611.0,61.9 611.7,61.6 612.3,61.4 613.0,61.3 613.6,61.3 614.3,61.3 615.0,61.5 615.6,61.9 616.3,62.4 616.9,63.1 617.6,63.3 618.2,64.2 618.9,65.0 619.5,65.9 620.2,67.1 620.8,68.0 621.5,69.2 622.2,70.7 622.8,71.7 623.5,72.7 624.1,74.5 624.8,75.9 625.4,77.7 626.1,78.3 626.7,80.2 627.4,82.0 628.1,83.8 628.7,85.1 629.4,87.8 630.0,87.8 630.7,90.7 631.3,92.2 632.0,93.9 632.6,96.1 633.3,98.3 633.9,99.1 634.6,101.4 635.3,103.2 635.9,105.1 636.6,107.4 637.2,109.1 637.9,111.0 638.5,112.6 639.2,114.8 639.8,116.7 640.5,119.3 641.2,121.0 641.8,123.4 642.5,124.2 643.1,126.6 643.8,128.9 644.4,131.1 645.1,132.7 645.7,135.9 646.4,135.9 647.0,139.2 647.7,140.8 648.4,142.7 649.0,145.1 649.8,148.1 650.3,148.4 651.0,150.8 651.6,152.8 652.3,154.4 652.9,157.0 653.6,159.0 654.2,160.5 654.9,162.1 655.6,164.2 656.2,166.0 656.9,168.4 657.5,169.9 658.2,172.2 658.8,172.9 659.5,175.1 660.1,177.3 660.8,178.8 661.5,180.4 662.1,183.1 662.8,183.1 663.4,185.9 664.1,187.3 664.7,188.4 665.4,190.7 666.0,192.7 666.7,193.3 667.3,195.2 668.0,196.6 668.7,198.3 669.3,199.8 670.0,201.2 670.6,202.6 671.3,203.8 671.9,205.5 672.6,207.5 673.2,209.3 673.9,210.6 674.6,212.2 675.2,212.8 675.9,214.7 676.5,216.4 677.2,218.2 677.8,219.4 678.5,221.8 679.1,221.8 679.8,223.6 680.4,224.4 681.1,224.8 681.8,225.3 682.4,225.2 683.1,225.1 683.7,224.6 684.4,223.9 685.0,223.2 685.7,221.8 686.3,220.5 687.0,219.4 687.7,218.2 688.3,216.6 689.0,214.8 689.6,212.9 690.3,211.2 690.9,209.0 691.6,208.2 692.2,205.8 692.9,203.3 693.5,201.3 694.2,198.9 694.9,198.0 695.5,195.4 696.2,192.7 696.8,190.8 697.5,188.7 698.1,186.0 698.8,184.0 699.4,180.6 700.1,179.7 700.8,177.8 701.4,174.9 702.1,172.1 702.7,169.6 703.4,167.7 704.0,165.8 704.7,163.2 705.3,160.9 706.0,157.8 706.6,155.9 707.3,153.0 708.0,152.0 708.6,149.1 709.3,146.2 709.9,144.1 710.6,142.0 711.2,138.2 711.9,138.2 712.5,134.4 713.2,132.2 713.9,130.5 714.5,127.5 715.2,124.8 715.8,123.9 716.5,121.2 717.1,119.0 717.8,117.2 718.4,113.9 719.1,113.3 719.7,110.8 720.4,108.8 721.1,107.0 721.9,104.1 722.4,102.8 723.0,101.3 723.7,99.6 724.3,96.7 725.0,96.7 725.6,94.2 726.3,92.3 727.0,91.1 727.6,88.6 728.3,88.6 728.9,86.1 729.6,85.1 730.2,83.5 730.9,81.9 731.5,80.7 732.2,79.3 732.8,78.2 733.5,77.3 734.2,76.0 734.8,74.5 735.5,73.5 736.1,71.8 736.8,70.8 737.4,70.3 738.1,68.5 738.7,67.1 739.4,66.0 740.1,64.6 740.7,64.2 741.4,62.9 742.2,61.8 742.7,61.0 743.3,60.3 744.0,59.3 744.6,59.3 745.3,58.4 745.9,58.2 746.6,57.9 747.3,57.8 747.9,57.8 748.6,58.0 749.2,58.1 749.9,58.4 750.5,58.9 751.2,59.6 751.8,60.2 752.5,61.4 753.2,62.1 753.8,62.5 754.5,63.9 755.1,65.4 755.8,66.4 756.4,67.6 757.1,69.9 757.7,69.9 758.4,72.3 759.0,73.6 759.7,75.0 760.4,77.7 761.0,77.7 761.7,80.5 762.3,82.1 763.0,83.4 763.6,85.8 764.3,88.0 764.9,88.7 765.6,91.0 766.3,92.7 766.9,94.9 767.6,97.0 768.2,99.1 768.9,100.7 769.5,102.3 770.2,104.5 770.8,106.3 771.5,108.9 772.1,110.4 772.8,112.3 773.5,115.6 774.1,115.6 774.8,118.6 775.4,120.9 776.1,122.4 776.7,125.7 777.4,125.7 778.0,129.0 778.7,130.7 779.4,132.6 780.0,135.1 780.7,137.5 781.3,138.4 782.0,140.6 782.6,143.1 783.3,144.6 783.9,147.1 784.6,149.2 785.2,150.8 785.9,152.4 786.6,154.5 787.2,156.6 787.9,158.8 788.5,160.5 789.2,162.9 789.8,163.6 790.5,165.9 791.1,168.0 791.8,170.1 792.5,171.4 793.1,174.4 793.8,174.4 794.4,177.2 795.1,178.5 795.7,180.5 796.4,182.4 797.0,183.8 797.7,186.3 798.3,187.0 799.0,188.3 799.7,190.3 800.3,192.7 801.0,193.2 801.6,195.1 802.3,197.1 802.9,199.1 803.6,201.2 804.2,203.7 804.9,205.2 805.6,207.4 806.2,208.1 806.9,210.1 807.5,211.9 808.2,213.0 808.8,213.9 809.5,215.2 810.1,215.2 810.8,215.9 811.4,216.1 812.1,216.0 812.8,215.8 813.4,215.3 814.1,215.0 814.7,214.3 815.4,213.5 816.0,212.6 816.7,211.1 817.3,210.7 818.0,209.2 818.7,207.8 819.3,206.5 820.1,205.2 820.6,203.2 821.3,201.8 821.9,199.8 822.6,199.1 823.2,196.9 823.9,194.6 824.5,193.0 825.2,191.3 825.9,188.1 826.5,188.1 827.2,184.8 827.8,183.2 828.5,180.6 829.1,177.7 829.8,177.7 830.4,174.1 831.1,172.1 831.8,170.0 832.4,168.1 833.1,165.2 833.7,163.4 834.4,160.3 835.0,158.4 835.7,157.5 836.3,154.2 837.0,151.5 837.6,149.4 838.3,146.5 839.0,145.6 839.6,142.7 840.3,139.8 840.9,137.8 841.6,135.0 842.2,132.2 842.9,132.2 843.5,128.2 844.2,126.1 844.9,124.4 845.5,120.8 846.2,120.8 846.8,117.4 847.5,115.5 848.1,113.8 848.8,111.5 849.4,109.4 850.1,107.3 850.7,105.8 851.4,104.3 852.1,102.2 852.7,100.3 853.4,98.6 854.0,96.7 854.7,94.7 855.3,94.0 856.0,92.0 856.6,90.1 857.3,88.7 858.0,87.4 858.8,85.0 859.3,85.0 859.9,82.8 860.6,81.5 861.2,80.5 861.9,78.9 862.5,77.5 863.2,76.9 863.8,75.4 864.5,74.2 865.2,73.2 865.8,71.4 866.5,70.6 867.1,67.7 867.8,67.7 868.4,67.2 869.1,65.4 869.7,64.1 870.4,63.2 871.1,62.0 871.7,61.8 872.4,60.7 873.0,59.9 873.7,59.3 874.3,58.9 875.0,58.4 875.6,58.4 876.3,58.1 876.9,58.0 877.6,58.1 878.3,58.3 878.9,58.6 879.6,59.0 880.2,59.4 880.9,59.9 881.5,60.6 882.2,61.7 882.8,62.6 883.5,63.4 884.2,64.2 884.8,65.4 885.5,66.7 886.1,68.2 886.8,69.4 887.4,71.0 888.1,71.6 888.7,73.4 889.4,75.1 890.0,76.8 890.7,78.0 891.5,80.7 892.2,80.7 892.7,83.4 893.3,84.9 894.0,86.5 894.6,88.7 895.3,90.7 895.9,91.6 896.6,93.9 897.3,95.7 897.9,97.6 898.6,100.4 899.2,101.0 899.9,103.4 900.5,105.4 901.2,107.1 901.8,109.4 902.5,111.4 903.1,113.1 903.8,115.6 904.5,118.0 905.1,118.0 905.8,121.5 906.4,123.4 907.1,125.1 907.7,128.4 908.4,128.4 909.0,131.7 909.7,133.4 910.4,135.4 911.0,137.8 911.7,140.3 912.3,141.1 913.0,143.6 913.6,145.7 914.3,147.4 914.9,150.0 915.6,152.0 916.2,153.7 916.9,155.3 917.6,157.5 918.2,159.3 918.9,161.9 919.5,163.3 920.2,165.1 920.8,168.2 921.5,168.2 922.1,171.0 922.8,173.1 923.5,174.5 924.1,177.4 924.8,177.4 925.4,180.3 926.1,181.7 926.9,183.6 927.4,185.6 928.0,187.0 928.7,189.5 929.3,190.2 930.0,190.2" fill="none" stroke="var(--third)" stroke-width="2"/>
+<polyline points="70.0,247.1 70.7,247.1 71.3,247.1 72.0,247.1 72.6,247.1 73.3,247.1 73.9,247.1 74.6,247.1 75.2,247.1 75.9,247.1 76.5,247.1 77.2,247.2 77.9,247.2 78.5,247.2 79.2,247.2 79.8,247.2 80.5,247.2 81.1,247.2 81.8,247.2 82.4,247.2 83.1,247.2 83.8,247.3 84.4,247.3 85.1,247.3 85.7,247.3 86.4,247.3 87.0,247.3 87.7,247.3 88.3,247.3 89.0,247.3 89.6,247.3 90.3,247.3 91.0,247.4 91.6,247.4 92.3,247.4 92.9,247.4 93.7,247.4 94.2,247.4 94.9,247.4 95.5,247.5 96.2,247.5 96.9,247.5 97.5,247.6 98.2,247.6 98.8,247.6 99.5,247.7 100.1,247.7 100.8,247.7 101.4,247.8 102.1,247.8 102.7,247.8 103.4,247.8 104.1,247.9 104.7,247.9 105.5,247.9 106.0,247.9 106.7,247.9 107.3,247.9 108.0,247.9 108.6,247.9 109.3,247.9 110.0,247.9 110.8,247.9 111.3,247.8 111.9,247.8 112.6,247.8 113.2,247.8 113.9,247.8 114.5,247.7 115.2,247.7 115.8,247.7 116.5,247.6 117.2,247.6 117.8,247.6 118.5,247.6 119.1,247.5 119.8,247.5 120.4,247.4 121.1,247.4 121.7,247.4 122.4,247.4 123.1,247.4 123.7,247.3 124.4,247.3 125.0,247.3 125.8,247.4 126.5,247.4 127.0,247.4 127.6,247.4 128.3,247.4 128.9,247.4 129.6,247.4 130.3,247.4 130.9,247.4 131.6,247.5 132.2,247.5 132.9,247.4 133.5,247.4 134.2,247.4 134.8,247.4 135.5,247.3 136.2,247.3 136.8,247.3 137.5,247.2 138.1,247.2 138.8,247.1 139.4,247.0 140.1,247.0 140.7,246.9 141.4,246.9 142.0,246.8 142.7,246.8 143.4,246.7 144.0,246.7 144.7,246.6 145.3,246.6 146.0,246.5 146.6,246.5 147.3,246.4 147.9,246.4 148.6,246.4 149.3,246.3 149.9,246.3 150.6,246.3 151.2,246.3 151.9,246.3 152.5,246.3 153.2,246.3 153.8,246.3 154.5,246.3 155.1,246.3 155.8,246.3 156.6,246.3 157.1,246.3 157.8,246.3 158.4,246.3 159.1,246.3 159.7,246.3 160.4,246.4 161.0,246.4 161.7,246.4 162.5,246.4 163.0,246.4 163.7,246.4 164.3,246.4 165.0,246.4 165.6,246.4 166.3,246.4 166.9,246.4 167.6,246.4 168.2,246.4 168.9,246.4 169.6,246.4 170.2,246.4 170.9,246.4 171.5,246.4 172.2,246.4 172.8,246.4 173.5,246.4 174.1,246.4 174.8,246.4 175.5,246.3 176.1,246.3 176.8,246.3 177.4,246.3 178.1,246.3 178.7,246.3 179.4,246.3 180.0,246.3 180.7,246.3 181.3,246.2 182.0,246.2 182.7,246.2 183.3,246.2 184.0,246.2 184.6,246.2 185.3,246.1 185.9,246.1 186.6,246.1 187.2,246.1 187.9,246.1 188.6,246.0 189.2,246.0 189.9,246.0 190.5,245.9 191.2,245.9 191.8,245.9 192.5,245.8 193.1,245.8 193.8,245.7 194.4,245.7 195.1,245.7 195.8,245.7 196.4,245.6 197.1,245.6 197.7,245.6 198.4,245.6 199.0,245.6 199.7,245.6 200.3,245.6 201.0,245.5 201.7,245.5 202.3,245.5 203.0,245.5 203.6,245.5 204.3,245.5 204.9,245.4 205.6,245.4 206.2,245.4 206.9,245.3 207.5,245.3 208.2,245.3 208.9,245.2 209.5,245.2 210.2,245.1 210.8,245.1 211.5,245.0 212.1,245.0 212.8,244.9 213.4,244.9 214.1,244.8 214.8,244.8 215.4,244.7 216.1,244.7 216.7,244.6 217.4,244.6 218.0,244.5 218.7,244.5 219.3,244.5 220.0,244.4 220.6,244.4 221.3,244.3 222.0,244.3 222.6,244.2 223.3,244.2 223.9,244.2 224.6,244.1 225.2,244.1 225.9,244.0 226.5,244.0 227.2,243.9 227.9,243.9 228.5,243.9 229.2,243.8 229.8,243.8 230.5,243.7 231.1,243.7 231.8,243.7 232.4,243.6 233.1,243.6 233.7,243.6 234.4,243.6 235.1,243.6 235.7,243.5 236.4,243.5 237.0,243.5 237.7,243.5 238.3,243.5 239.0,243.5 239.6,243.4 240.5,243.4 241.0,243.4 241.6,243.4 242.3,243.4 242.9,243.4 243.6,243.3 244.2,243.3 244.9,243.3 245.5,243.3 246.2,243.3 246.8,243.2 247.5,243.2 248.2,243.2 248.8,243.2 249.5,243.2 250.1,243.2 250.9,243.2 251.4,243.3 252.1,243.3 252.7,243.3 253.4,243.3 254.1,243.3 254.7,243.4 255.4,243.4 256.0,243.4 256.7,243.5 257.3,243.5 258.0,243.5 258.6,243.6 259.3,243.6 259.9,243.7 260.6,243.7 261.3,243.8 261.9,243.8 262.6,243.9 263.2,243.9 263.9,244.0 264.5,244.1 265.2,244.1 265.8,244.2 266.5,244.3 267.2,244.4 267.8,244.5 268.5,244.5 269.1,244.6 269.8,244.7 270.4,244.7 271.1,244.8 271.7,244.9 272.4,244.9 273.0,245.0 273.7,245.1 274.4,245.1 275.0,245.2 275.7,245.3 276.3,245.3 277.0,245.4 277.6,245.4 278.3,245.4 278.9,245.5 279.6,245.5 280.3,245.6 280.9,245.6 281.6,245.6 282.2,245.7 282.9,245.7 283.7,245.7 284.2,245.7 284.8,245.7 285.5,245.7 286.1,245.7 286.8,245.7 287.5,245.6 288.1,245.6 288.8,245.6 289.4,245.6 290.1,245.5 290.7,245.5 291.4,245.4 292.0,245.4 292.7,245.3 293.4,245.3 294.2,245.2 294.7,245.2 295.3,245.1 296.0,245.0 296.6,245.0 297.3,244.9 297.9,244.9 298.6,244.8 299.2,244.8 299.9,244.7 300.6,244.7 301.2,244.7 301.9,244.6 302.5,244.6 303.2,244.5 304.0,244.5 304.5,244.4 305.1,244.4 305.8,244.4 306.5,244.3 307.1,244.3 307.8,244.3 308.4,244.3 309.1,244.3 309.7,244.3 310.4,244.3 311.0,244.3 311.7,244.3 312.3,244.3 313.0,244.3 313.7,244.3 314.3,244.3 315.0,244.4 315.6,244.4 316.3,244.4 316.9,244.4 317.6,244.5 318.2,244.5 318.9,244.5 319.6,244.5 320.2,244.6 320.9,244.6 321.5,244.6 322.2,244.6 322.8,244.6 323.5,244.7 324.1,244.7 324.8,244.7 325.4,244.8 326.1,244.8 326.8,244.8 327.4,244.9 328.1,244.9 328.7,244.9 329.4,245.0 330.0,245.0 330.7,245.0 331.3,245.1 332.0,245.1 332.7,245.2 333.3,245.2 334.0,245.3 334.6,245.3 335.3,245.4 335.9,245.5 336.6,245.6 337.2,245.6 337.9,245.7 338.5,245.8 339.2,245.9 339.9,246.0 340.5,246.1 341.2,246.2 341.8,246.3 342.5,246.4 343.1,246.5 343.8,246.6 344.4,246.7 345.1,246.8 345.8,246.9 346.4,247.0 347.1,247.1 347.7,247.2 348.4,247.3 349.0,247.4 349.7,247.5 350.3,247.6 351.2,247.7 351.6,247.7 352.3,247.8 353.0,247.9 353.6,248.0 354.3,248.1 355.1,248.2 355.6,248.3 356.2,248.4 356.9,248.5 357.5,248.6 358.2,248.6 358.8,248.7 359.5,248.8 360.2,248.8 360.8,248.9 361.5,249.0 362.1,249.0 362.8,249.0 363.4,249.1 364.1,249.1 364.7,249.1 365.4,249.1 366.1,249.1 366.7,249.1 367.4,249.1 368.0,249.1 368.7,249.1 369.5,249.0 370.0,249.0 370.6,249.0 371.3,248.9 371.9,248.9 372.6,248.8 373.3,248.8 373.9,248.7 374.6,248.7 375.2,248.6 375.9,248.6 376.5,248.6 377.2,248.5 377.8,248.5 378.5,248.4 379.2,248.4 379.8,248.4 380.5,248.3 381.1,248.3 381.8,248.3 382.4,248.2 383.1,248.2 383.7,248.2 384.4,248.1 385.0,248.1 385.7,248.0 386.4,248.0 387.0,248.0 387.7,248.0 388.3,247.9 389.0,247.9 389.6,247.9 390.3,247.9 390.9,247.9 391.6,247.9 392.4,247.9 392.9,247.9 393.6,247.9 394.2,247.9 394.9,248.0 395.5,248.0 396.2,248.0 396.8,248.0 397.5,248.1 398.1,248.1 398.8,248.1 399.5,248.2 400.1,248.2 400.8,248.3 401.4,248.3 402.1,248.4 402.7,248.4 403.4,248.4 404.0,248.5 404.7,248.5 405.4,248.6 406.0,248.6 406.7,248.6 407.3,248.2 408.0,247.5 408.8,246.2 409.3,245.3 409.9,244.0 410.6,242.7 411.2,241.3 411.9,240.0 412.6,238.7 413.2,237.5 413.9,236.3 414.7,235.0 415.2,234.0 415.8,232.9 416.7,232.2 417.1,231.0 417.8,230.1 418.6,229.6 419.1,228.4 419.8,227.6 420.4,226.8 421.1,226.1 421.7,225.2 422.4,224.3 423.0,223.6 423.7,222.7 424.3,221.8 425.0,221.1 425.7,220.0 426.3,219.1 427.0,218.1 427.6,217.1 428.3,216.0 428.9,215.1 429.6,213.8 430.2,212.7 430.9,211.4 431.6,210.1 432.2,208.8 432.9,207.4 433.5,205.9 434.2,204.5 434.8,203.1 435.5,201.3 436.1,199.8 436.8,198.2 437.4,196.6 438.1,194.7 438.9,195.6 439.4,191.2 440.1,189.3 440.7,187.3 441.4,185.5 442.0,183.4 442.7,181.5 443.3,179.5 444.0,177.4 444.7,175.3 445.3,173.4 446.0,171.1 446.6,169.0 447.3,166.9 447.9,164.7 448.6,162.5 449.2,160.4 449.9,158.2 450.5,156.0 451.2,153.8 451.9,151.6 452.5,149.5 453.3,151.7 453.8,145.2 454.5,143.0 455.1,140.8 455.8,138.7 456.4,136.6 457.1,134.5 457.8,132.5 458.4,130.3 459.1,128.2 459.7,126.1 460.4,124.1 461.0,122.1 461.7,120.1 462.3,118.2 463.0,116.2 463.6,114.1 464.3,112.2 465.0,110.3 465.6,108.4 466.3,106.4 466.9,104.5 467.7,108.2 468.2,100.8 468.9,99.0 469.5,97.2 470.2,95.5 470.9,93.7 471.5,92.0 472.2,90.4 472.8,88.9 473.5,87.5 474.1,86.2 474.8,84.8 475.4,83.6 476.1,82.5 476.7,81.4 477.4,80.5 478.1,79.7 478.7,78.9 479.4,78.1 480.0,77.5 480.7,76.9 481.3,76.5 482.0,76.0 482.6,75.6 483.3,75.3 484.0,75.0 484.6,74.8 485.3,74.6 485.9,74.4 486.6,74.3 487.2,74.3 487.9,74.3 488.5,74.3 489.2,74.3 489.8,74.5 490.5,74.5 491.2,74.8 492.0,80.5 492.5,75.2 493.1,75.4 493.8,75.8 494.4,76.0 495.1,76.5 495.7,76.9 496.4,77.5 497.1,78.0 497.7,78.6 498.4,79.2 499.0,80.0 499.7,80.7 500.3,81.5 501.0,82.3 501.6,83.1 502.3,84.1 502.9,85.0 503.6,85.9 504.3,87.1 504.9,88.2 505.6,89.3 506.2,90.6 506.9,91.7 507.5,93.1 508.2,94.3 508.8,95.8 509.5,97.1 510.2,98.6 510.8,99.9 511.5,101.5 512.1,103.1 512.8,104.7 513.4,106.4 514.1,108.0 514.7,109.7 515.4,111.5 516.0,113.2 516.7,115.0 517.4,116.8 518.0,118.6 518.7,120.5 519.3,122.4 520.0,124.2 520.6,126.0 521.3,128.1 521.9,130.0 522.6,132.0 523.3,134.0 523.9,136.1 524.6,138.0 525.2,140.0 525.9,142.0 526.5,144.0 527.2,146.0 527.8,148.0 528.5,150.1 529.1,152.2 529.8,154.2 530.6,158.4 531.1,158.2 531.8,160.3 532.4,162.4 533.1,164.4 533.7,166.4 534.4,168.4 535.0,170.4 535.7,172.4 536.4,174.5 537.0,176.5 537.7,178.5 538.3,180.4 539.0,182.4 539.6,184.3 540.3,186.4 540.9,188.2 541.6,190.1 542.2,191.9 542.9,193.5 543.6,195.0 544.2,196.4 544.9,197.8 545.5,199.1 546.2,200.3 546.8,201.4 547.5,202.5 548.1,203.7 548.8,204.7 549.5,205.8 550.1,206.9 550.8,207.9 551.4,209.0 552.1,210.0 552.7,210.9 553.4,211.8 554.0,212.6 554.7,213.4 555.3,214.0 556.0,214.6 556.7,215.0 557.3,215.4 558.0,215.6 558.6,215.6 559.3,215.6 559.9,215.5 560.6,215.0 561.2,214.5 561.9,213.8 562.6,213.0 563.2,212.1 563.9,211.1 564.5,209.9 565.2,208.5 565.8,207.1 566.5,205.6 567.1,204.1 567.8,202.5 568.4,200.8 569.1,198.8 569.8,196.9 570.4,194.9 571.1,192.9 571.7,190.7 572.5,191.5 573.0,186.3 573.7,184.2 574.3,181.8 575.0,179.5 575.7,177.1 576.3,174.8 577.0,172.2 577.6,169.8 578.3,167.2 578.9,164.7 579.6,162.1 580.2,159.7 580.9,157.1 581.5,154.4 582.2,151.9 582.9,149.3 583.5,146.8 584.2,144.3 584.8,141.9 585.5,139.3 586.1,136.8 586.8,134.4 587.4,131.9 588.1,129.4 588.8,127.1 589.4,124.6 590.1,122.3 590.7,119.9 591.4,117.5 592.0,115.2 592.7,113.0 593.3,110.7 594.0,108.5 594.6,106.2 595.3,104.0 596.0,101.9 596.6,99.8 597.3,97.7 597.9,95.5 598.6,93.5 599.2,91.4 599.9,89.5 600.5,87.5 601.2,85.7 601.9,83.8 602.5,81.9 603.2,80.2 603.8,78.6 604.5,77.0 605.1,75.7 605.8,74.2 606.4,72.9 607.1,71.7 607.7,70.6 608.4,69.6 609.1,68.7 609.7,67.8 610.4,67.0 611.0,66.3 611.7,65.6 612.3,65.1 613.0,64.5 613.6,64.1 614.3,63.7 615.0,63.3 615.6,63.0 616.3,62.8 616.9,62.6 617.6,62.4 618.2,62.3 618.9,62.3 619.5,62.3 620.2,62.4 620.8,62.5 621.5,62.6 622.2,62.8 622.8,62.9 623.5,63.3 624.1,63.5 624.8,63.9 625.4,64.1 626.1,64.7 626.7,65.2 627.4,65.8 628.1,66.4 628.7,67.1 629.4,67.7 630.0,68.5 630.7,69.3 631.3,70.2 632.0,71.0 632.6,71.9 633.3,72.9 633.9,73.8 634.6,75.0 635.3,76.1 635.9,77.3 636.6,78.5 637.2,79.8 637.9,81.0 638.5,82.4 639.2,83.7 639.8,85.1 640.5,86.5 641.2,88.0 641.8,89.3 642.5,91.0 643.1,92.5 643.8,94.2 644.4,95.8 645.1,97.5 645.7,99.1 646.4,100.9 647.0,102.6 647.7,104.4 648.4,106.2 649.0,108.0 649.8,113.1 650.3,111.7 651.0,113.7 651.6,115.6 652.3,117.6 652.9,119.6 653.6,121.6 654.2,123.5 654.9,125.7 655.6,127.6 656.2,129.6 656.9,131.6 657.5,133.7 658.2,135.6 658.8,137.8 659.5,139.8 660.1,141.9 660.8,143.9 661.5,146.0 662.1,148.0 662.8,150.1 663.4,152.2 664.1,154.2 664.7,156.3 665.4,158.2 666.0,160.3 666.7,162.2 667.3,164.3 668.0,166.3 668.7,168.3 669.3,170.2 670.0,172.2 670.6,174.1 671.3,176.1 671.9,177.9 672.6,179.6 673.2,181.0 673.9,182.2 674.6,183.2 675.2,184.2 675.9,185.0 676.5,185.8 677.2,186.5 677.8,187.2 678.5,187.8 679.1,188.4 679.8,189.0 680.4,189.5 681.1,190.0 681.8,190.6 682.4,191.1 683.1,191.7 683.7,192.1 684.4,192.5 685.0,192.9 685.7,193.2 686.3,193.4 687.0,193.7 687.7,193.7 688.3,193.9 689.0,193.8 689.6,193.7 690.3,193.6 690.9,193.4 691.6,193.0 692.2,192.6 692.9,192.0 693.5,191.4 694.2,190.8 694.9,190.0 695.5,189.1 696.2,188.2 696.8,187.1 697.5,186.1 698.1,184.9 698.8,183.7 699.4,182.5 700.1,181.2 700.8,179.6 701.4,178.1 702.1,176.6 702.7,175.0 703.4,173.5 704.0,171.6 704.7,170.0 705.3,168.2 706.0,166.3 706.6,164.5 707.3,162.8 708.0,160.7 708.6,158.8 709.3,156.8 709.9,154.7 710.6,152.7 711.2,150.7 711.9,148.6 712.5,146.4 713.2,144.3 713.9,142.1 714.5,140.1 715.2,138.0 715.8,135.9 716.5,133.7 717.1,131.6 717.8,129.5 718.4,127.5 719.1,125.4 719.7,123.3 720.4,121.2 721.1,119.2 721.9,121.8 722.4,115.1 723.0,113.2 723.7,111.3 724.3,109.4 725.0,107.5 725.6,105.5 726.3,103.6 727.0,101.8 727.6,99.9 728.3,98.1 728.9,96.3 729.6,94.4 730.2,92.7 730.9,91.0 731.5,89.3 732.2,87.6 732.8,86.0 733.5,84.3 734.2,82.7 734.8,81.1 735.5,79.6 736.1,78.1 736.8,76.7 737.4,75.3 738.1,73.9 738.7,72.7 739.4,71.6 740.1,70.5 740.7,69.6 741.4,68.7 742.2,73.9 742.7,67.1 743.3,66.5 744.0,65.9 744.6,65.4 745.3,65.0 745.9,64.6 746.6,64.3 747.3,64.0 747.9,63.8 748.6,63.6 749.2,63.5 749.9,63.5 750.5,63.5 751.2,63.5 751.8,63.6 752.5,63.7 753.2,63.8 753.8,63.9 754.5,64.1 755.1,64.3 755.8,64.6 756.4,64.8 757.1,65.2 757.7,65.5 758.4,66.0 759.0,66.4 759.7,66.9 760.4,67.4 761.0,68.0 761.7,68.6 762.3,69.2 763.0,69.9 763.6,70.5 764.3,71.3 764.9,72.0 765.6,72.9 766.3,73.8 766.9,74.7 767.6,75.7 768.2,76.7 768.9,77.6 769.5,78.8 770.2,79.8 770.8,81.0 771.5,82.1 772.1,83.4 772.8,84.6 773.5,85.9 774.1,87.2 774.8,88.7 775.4,90.1 776.1,91.6 776.7,93.0 777.4,94.6 778.0,96.1 778.7,97.7 779.4,99.3 780.0,100.9 780.7,102.6 781.3,104.2 782.0,106.0 782.6,107.8 783.3,109.6 783.9,111.4 784.6,113.2 785.2,114.9 785.9,116.9 786.6,118.7 787.2,120.6 787.9,122.4 788.5,124.3 789.2,126.1 789.8,128.1 790.5,130.0 791.1,132.0 791.8,133.9 792.5,135.9 793.1,137.8 793.8,139.8 794.4,141.8 795.1,143.8 795.7,145.7 796.4,147.6 797.0,149.6 797.7,151.5 798.3,153.4 799.0,155.4 799.7,157.4 800.3,159.2 801.0,160.8 801.6,162.4 802.3,163.6 802.9,164.5 803.6,165.5 804.2,166.3 804.9,167.1 805.6,167.8 806.2,168.6 806.9,169.3 807.5,170.1 808.2,170.8 808.8,171.6 809.5,172.4 810.1,173.3 810.8,174.0 811.4,174.8 812.1,175.5 812.8,176.3 813.4,176.9 814.1,177.6 814.7,178.1 815.4,178.6 816.0,179.1 816.7,179.5 817.3,179.8 818.0,180.0 818.7,180.1 819.3,180.2 820.1,181.6 820.6,180.0 821.3,179.9 821.9,179.7 822.6,179.2 823.2,178.8 823.9,178.2 824.5,177.6 825.2,176.9 825.9,176.2 826.5,175.2 827.2,174.2 827.8,173.2 828.5,172.1 829.1,171.0 829.8,169.7 830.4,168.3 831.1,166.9 831.8,165.5 832.4,164.0 833.1,162.4 833.7,160.8 834.4,159.1 835.0,157.5 835.7,155.7 836.3,153.8 837.0,152.0 837.6,150.1 838.3,148.3 839.0,146.2 839.6,144.3 840.3,142.2 840.9,140.1 841.6,138.1 842.2,136.1 842.9,134.0 843.5,131.8 844.2,129.7 844.9,127.6 845.5,125.5 846.2,123.4 846.8,121.3 847.5,119.2 848.1,117.0 848.8,115.0 849.4,112.9 850.1,110.8 850.7,108.8 851.4,106.7 852.1,104.7 852.7,102.6 853.4,100.6 854.0,98.6 854.7,96.7 855.3,94.8 856.0,92.8 856.6,90.9 857.3,89.0 858.0,87.2 858.8,90.7 859.3,83.6 859.9,81.8 860.6,80.0 861.2,78.2 861.9,76.6 862.5,74.9 863.2,73.3 863.8,71.6 864.5,70.0 865.2,68.5 865.8,67.1 866.5,65.6 867.1,64.3 867.8,63.2 868.4,61.9 869.1,60.7 869.7,59.7 870.4,58.8 871.1,58.0 871.7,57.2 872.4,56.5 873.0,55.9 873.7,55.3 874.3,54.8 875.0,54.4 875.6,54.1 876.3,53.7 876.9,53.4 877.6,53.2 878.3,53.1 878.9,52.9 879.6,52.9 880.2,52.8 880.9,52.9 881.5,52.9 882.2,53.0 882.8,53.2 883.5,53.3 884.2,53.5 884.8,53.6 885.5,53.9 886.1,54.2 886.8,54.5 887.4,54.8 888.1,55.3 888.7,55.7 889.4,56.2 890.0,56.7 890.7,57.3 891.5,63.2 892.2,63.9 892.7,59.2 893.3,59.9 894.0,60.7 894.6,61.5 895.3,62.3 895.9,63.1 896.6,64.2 897.3,65.2 897.9,66.2 898.6,67.3 899.2,68.4 899.9,69.6 900.5,70.9 901.2,72.0 901.8,73.4 902.5,74.6 903.1,76.0 903.8,77.3 904.5,78.7 905.1,80.2 905.8,81.9 906.4,83.4 907.1,85.0 907.7,86.6 908.4,88.3 909.0,90.0 909.7,91.8 910.4,93.5 911.0,95.2 911.7,97.0 912.3,98.7 913.0,100.6 913.6,102.5 914.3,104.4 914.9,106.3 915.6,108.3 916.2,110.1 916.9,112.2 917.6,114.0 918.2,116.0 918.9,118.0 919.5,120.0 920.2,121.9 920.8,123.9 921.5,125.9 922.1,128.0 922.8,130.0 923.5,132.1 924.1,134.1 924.8,136.2 925.4,138.2 926.1,140.3 926.9,144.2 927.4,144.2 928.0,146.3 928.7,148.2 929.3,150.2 930.0,152.3" fill="none" stroke="var(--ours)" stroke-width="2"/>
+</svg>
+<figcaption>圖 4.2 — 第 1 次：水平誤差（藍）和真實速度（橘，右軸）。兩條線幾乎同形：相關係數 0.97；懸停時誤差 2～3 cm，每條邊衝到 10.4 m/s 時誤差 1.3 m。</figcaption>
+</figure>
+<p>誤差和速度成正比，表示不是位置估歪，而是<b>時間錯開</b>：把估計的時間整體挪 0.12 秒再比，中位數降到 0.06～0.09 m、最大 0.41～0.46 m。估計比 ULog 裡的真值「早」約 0.12 秒；兩種算法（ULog 同一個時鐘、bag 用錄到的時間）都看得到，所以不是 DDS 時間戳的問題。原因這一章沒查（可能在 GZBridge 怎麼給真值或感測器蓋時間戳），排到 step-5：那一步要把外部視覺送進 EKF2，時間戳填錯會帶進同樣的偏差（G8）。基線照 ROADMAP 記沒挪時間的數字。</p>
+
+<h3>雙目與 IMU</h3>
+<div class="out"><div class="lab">雲端容器上實跑：tools/sitl_gps_report.py 的摘要行，原樣貼上</div><pre>{"ok": 3, "of": 3, "horizontal_median_m": [0.45204004382843316, 0.4469028469548127, 0.4516011842461325], "horizontal_max_m": [1.344495667414255, 1.2992184109462699, 1.3633429118883627]}</pre></div>
+<div class="tw"><table>
+<tr><th>topic</th><th>頻率（Gazebo 時間）</th><th>最大間隔</th><th>時間戳</th><th>錄到時 /clock − stamp</th></tr>
+<tr><td><code>/stereo/left/image_raw</code></td><td>20.00 Hz</td><td>0.052 s</td><td>嚴格遞增</td><td>約 49 ms</td></tr>
+<tr><td><code>/stereo/right/image_raw</code></td><td>20.01 Hz</td><td>0.052 s</td><td>嚴格遞增</td><td>約 52 ms</td></tr>
+<tr><td><code>/stereo/imu</code></td><td>200.0 Hz</td><td>0.008 s</td><td>嚴格遞增</td><td>約 1 ms</td></tr>
+</table></div>
+<p>以 Gazebo 的時間算，相機正好 20 Hz、IMU 200 Hz，一格都沒掉；軟體算圖拖慢的是牆上的時鐘（即時倍率 0.42～0.48），不是模擬時間裡的頻率。影像的時間戳是拍攝時刻，錄到時模擬時鐘已經往前了大約一格。</p>
+
+<div class="box"><b>對照 ROADMAP 的驗收標準</b>①連續 3 次自動完成並退出、pgrep 無殘留：3/3。② GPS 模式水平誤差的中位數、最大值記成基線：0.45 m、1.30～1.36 m。③雙目與 IMU 的實際頻率、時間戳和模擬時間的關係：記下來了（上表）。三條都過。</div>
+
+<h3>還沒有 Gazebo 時：PX4 內建的 SIH</h3>
+<p>Gazebo 的套件站一開始被這台的網路擋住。等的時候，同一支腳本用 <code>--sim sih</code> 跑 PX4 內建的簡化模擬（SIH，沒有相機、沒有真值），先把起飛、方形、降落、收尾那條流程驗過：連跑 3 次都成功。pytest 也用它測腳本（約 1 分鐘）。</p>
+
+<h2 id="s8">8. 常見錯誤</h2>
+<div class="mistakes">
+<div><h4>照 ROADMAP 寫 /fmu/out/vehicle_local_position</h4><p><b>症狀：</b>訂閱了，一筆都沒有。</p><p><b>後果：</b>以為 agent 沒接上。</p><p><b>正解：</b>v1.17 的 topic 是 <code>vehicle_local_position_v1</code>；照訊息的 <code>MESSAGE_VERSION</code> 組名字（§5）。</p></div>
+<div><h4>以為 PX4_PARAM_ 環境變數一定有效</h4><p><b>症狀：</b><code>Preflight Fail: No connection to the GCS</code>，一直解鎖不了。</p><p><b>後果：</b>offboard 切進去了，但飛不起來。</p><p><b>正解：</b>環境變數在 airframe 之前套用，airframe 的 set-default 會贏；PX4 起來之後再 <code>px4-param set</code>（§6）。</p></div>
+<div><h4>讓 PX4 自己起 Gazebo</h4><p><b>症狀：</b>沒有螢幕的機器上，相機 topic 有了但沒有畫面。</p><p><b>後果：</b>bag 裡沒有影像。</p><p><b>正解：</b>腳本自己用 <code>--headless-rendering</code> 起世界，PX4 設 <code>PX4_GZ_STANDALONE=1</code>（§6）。</p></div>
+<div><h4>拿 DDS 上的時間戳對 Gazebo 時間</h4><p><b>症狀：</b>一百秒的飛行，PX4 的時間和錄影的時鐘差了將近 9 秒，還越差越多。</p><p><b>後果：</b>誤差算出好幾公尺；用它計時的任務邏輯也會亂。</p><p><b>正解：</b>誤差用 ULog（PX4 自己的時鐘）；飛行節點用本機的單調時鐘（§7）。</p></div>
+<div><h4>以為 GPS 誤差就是「位置估歪了」</h4><p><b>症狀：</b>軌跡圖看起來重疊，誤差卻有半公尺，而且快的時候大。</p><p><b>後果：</b>去調 EKF 的 GPS 雜訊參數，調不好。</p><p><b>正解：</b>先畫誤差對速度：成正比就是時間錯開（這裡約 0.12 秒），先查時間戳（§7，step-5）。</p></div>
+<div><h4>以為 PX4 少了 Gazebo 會編不過</h4><p><b>症狀：</b>沒裝 Gazebo 也編成功了，起 gz airframe 時才失敗。</p><p><b>後果：</b>浪費一次重編。</p><p><b>正解：</b><code>build_px4_sitl.sh --require-gz</code> 檢查 gz bridge 模組在不在（§3）。</p></div>
+</div>
+
+<h2 id="s9">9. 小結與下一步</h2>
+<ul>
+<li>PX4 v1.17.0、px4_msgs、agent、ros_gz 照鎖定檔重建；Gazebo Harmonic 照 PX4 的安裝腳本裝。</li>
+<li>自建 x500_stereo：基線 0.12 m 的雙目、雜訊有寫明的 IMU、沒有 OdometryPublisher；airframe 4090 用 patch 加。</li>
+<li>一支腳本起所有程序、自動飛方形、錄 bag、收尾；Gazebo 連跑 3 次都成功。</li>
+<li>GPS 水平誤差中位數 0.45 m，主要是估計比真值早約 0.12 秒；相機 20 Hz、IMU 200 Hz（模擬時間）。</li>
+</ul>
+<p><b>下一步（step-5）</b>：先不接 SLAM，用 Gazebo 的真值當「完美視覺」送進 EKF2 的外部視覺、關掉 GPS 定點，量出 SLAM 版本的上限；那 0.12 秒也在那裡查。</p>
+
+<h3>自我測驗</h3>
+<details><summary>1. 為什麼 GPS 誤差不直接用 bag 裡 PX4 的時間戳去對 Gazebo 的真值？</summary><p>PX4 經 uXRCE-DDS 送出的時間戳被換算成 agent 那台電腦的時鐘，模擬比真實時間慢時兩者會漂開（這裡一百秒漂了 8～9 秒），一開始還有沒換算的。ULog 裡的估計和真值都在 PX4 的 lockstep 時鐘上，也就是模擬時間。</p></details>
+<details><summary>2. 誤差和速度的相關係數 0.97，代表什麼？</summary><p>誤差大約是「速度 × 一個固定的時間差」：估計和真值在時間上錯開了（約 0.12 秒），不是位置本身估歪。懸停時誤差只有 2～3 cm 也說明了這點。</p></details>
+<details><summary>3. 為什麼 airframe 4090 要先設 PX4_SIM_MODEL 再 source 4001？</summary><p>4001 裡寫的是 <code>PX4_SIM_MODEL=${PX4_SIM_MODEL:=x500}</code>，只在還沒設時才設。先設成 x500_stereo，4001 就不會蓋掉它；順序反過來，模型名會是 x500。</p></details>
+<details><summary>4. offboard 為什麼要先送 1 秒設定點才切模式？</summary><p>PX4 只有在已經收到設定點串流時才接受切進 offboard，而且串流中斷會觸發保護。所以先送、再切，切進去之後也要一直送。</p></details>
+<details><summary>5. 相機在模擬時間裡是 20 Hz，牆上時鐘卻只有每秒 9～10 張，下游要以哪個為準？</summary><p>以訊息的時間戳（模擬時間）為準：SLAM 看到的影像間隔是 0.05 秒。即時倍率只影響要等多久，不影響資料本身；所以 bag 重播時也要用模擬時間（step-16）。</p></details>
+
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step03.html">← Step 3</a><span class="off">Step 5（還沒寫）→</span></nav>
+</div>
+<script>
+// Line numbers for source excerpts: line i of an excerpt shows (data-start + i),
+// i.e. the line number in the original file. Drawn with ::before, so copying
+// the code does not copy the numbers. Whole-line comments are dimmed.
+document.addEventListener("DOMContentLoaded", () => {
+  for (const pre of document.querySelectorAll("figure.code pre[data-start]")) {
+    const start = +pre.dataset.start;
+    const hl = new Set((pre.dataset.hl || "").split(",").filter(Boolean).map(Number));
+    const code = pre.querySelector("code");
+    const lines = code.innerHTML.split("\n");
+    if (lines.at(-1) === "") lines.pop();
+    code.innerHTML = lines.map((html, i) => {
+      const n = start + i;
+      const cls = "l" + (hl.has(n) ? " hl" : "");
+      const body = /^\s*#/.test(html) ? `<span class="c">${html}</span>` : html;
+      return `<span class="${cls}" data-n="${n}">${body || " "}</span>`;
+    }).join("");
+  }
+});
+
+</script>
+</body>
+</html>

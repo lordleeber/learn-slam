@@ -12,6 +12,7 @@
 | 1 | repo 骨架、環境盤點、評估工具基線 | 完成。基線記錄在雲端容器（Ubuntu 24.04、4 核、15.7 GiB RAM、**無 GPU**）實測的數據 |
 | 2 | ORB-SLAM3 重建腳本與 EuRoC 離線基線 | 完成。同一台雲端容器實測：四種模式 × MH_01_easy、V1_02_medium，各 5 次 |
 | 3 | EuRoC ROS 2 bag 與 Jazzy wrapper 基線 | 完成。同一台雲端容器實測 40 次；驗收標準依實測改寫過兩條（見 ROADMAP step-3） |
+| 4 | PX4 v1.17.0 SITL ＋ Gazebo Harmonic，自建雙目＋IMU 機體，GPS 飛行基線 | 完成。同一台雲端容器（沒有 GPU，軟體算圖）連飛 3 次；GPS 水平誤差中位數 0.45 m、最大 1.36 m |
 | 4–20 | 見 ROADMAP §6 | 未開始 |
 
 step-1 已驗證與未驗證的部分：
@@ -43,6 +44,16 @@ step-3 已驗證與未驗證的部分：
 | 即時位姿在 ORB-SLAM3 換座標系時會跳（G16） | 量到了、節點會標記；沒處理（step-17） |
 | 工作站上的數字 | 還沒量 |
 
+step-4 已驗證與未驗證的部分：
+
+| 項目 | 狀態 |
+|---|---|
+| PX4 v1.17.0、px4_msgs、XRCE agent、ros_gz 照鎖定檔重建（`setup_third_party.sh`、`build_px4_sitl.sh`、`build_px4_msgs.sh`、`build_ros_gz.sh`） | 雲端容器在新 clone 上從零重建過（時間在 `docs/baseline.md` step-4 段） |
+| Gazebo Harmonic（apt，`scripts/px4-gz.apt`） | 照 PX4 `ubuntu.sh` 裝；沒有 GPU，相機是軟體算圖，即時倍率約 0.45 |
+| `scripts/run_sitl_gps_square.sh`（自動起飛、20 m 方形、降落、錄 bag、自我終結） | Gazebo 連跑 3 次都成功，沒有殘留；GPS 水平誤差中位數 0.45 m、最大 1.36 m |
+| 估計比 Gazebo 真值早約 0.12 s | 量到了，原因沒查（step-5） |
+| 工作站與 GPU 上的數字 | 還沒量 |
+
 ## 快速開始
 
 在 repo 根目錄：
@@ -59,6 +70,14 @@ scripts/setup_third_party.sh ros2         # ROS 2 Jazzy 官方二進位包（缺
 scripts/convert_euroc_bag.sh MH_01_easy V1_02_medium   # EuRoC 轉成 ROS 2 bag
 scripts/build_ros2_pkgs.sh                # 編 ros2/learn_slam_orbslam3（ORB-SLAM3 要先照鎖定檔重建）
 scripts/run_ros2_euroc.sh                 # ROS 2 基線：同 step-2 的 40 次，在獨立訂閱端量，約 105 分鐘
+# step-4：先照 scripts/px4-gz.apt 檔頭加 packages.osrfoundation.org 的 apt 來源，再裝裡面的套件
+LEARN_SLAM_PYTHON=python3.12 scripts/setup_third_party.sh px4py px4 px4_msgs xrce_agent \
+    gz_tools_vendor gz_msgs_vendor gz_transport_vendor actuator_msgs gps_umd marine_msgs vision_msgs ros_gz
+scripts/build_px4_sitl.sh --require-gz    # PX4 SITL，要有 Gazebo bridge
+scripts/build_px4_msgs.sh                 # px4_msgs（純 CMake）
+scripts/build_ros_gz.sh                   # ros_gz_bridge 與它要的套件（純 CMake）
+scripts/run_sitl_gps_square.sh            # GPS 飛行基線：Gazebo 連跑 3 次（--sim sih 不用 Gazebo）
+.venv/bin/python tools/sitl_gps_report.py out/sitl_gps_square   # GPS 誤差、感測器頻率與時間戳
 ```
 
 評估一條軌跡（對齊方式一定要指定：`none`、`se3`、`sim3`）：
@@ -76,9 +95,10 @@ scripts/run_ros2_euroc.sh                 # ROS 2 基線：同 step-2 的 40 次
 | `ROADMAP.md` | 規劃：目標、選型、工作流程規則、20 個 step |
 | `CLAUDE.md` | build／測試指令、PR 流程、repo 慣例 |
 | `scripts/` | 環境盤點、第三方重建、資料下載、基線編排（含 `run_orbslam3_euroc.sh`） |
-| `tools/` | `eval_traj.py`（evo 包裝）、`perturb_traj.py`、`euroc_cam_gt.py`（cam0 真值）、`summarize_orbslam3.py`、`inspect_euroc_bag.py`、`odom_recorder.py`、`odom_stats.py`、`summarize_ros2_euroc.py` |
+| `tools/` | `eval_traj.py`（evo 包裝）、`perturb_traj.py`、`euroc_cam_gt.py`（cam0 真值）、`summarize_orbslam3.py`、`inspect_euroc_bag.py`、`odom_recorder.py`、`odom_stats.py`、`summarize_ros2_euroc.py`、`px4_square_mission.py`／`px4_square_flight.py`（自動飛方形）、`gps_truth_error.py`、`sitl_gps_report.py` |
 | `tests/` | pytest |
-| `patches/` | 對第三方原始碼的本地修改：`orbslam3/0001～0005`（GPLv3） |
+| `patches/` | 對第三方原始碼的本地修改：`orbslam3/0001～0005`（GPLv3）、`px4/0001`（airframe 4090，BSD-3） |
+| `sim/` | Gazebo 模型：`models/x500_stereo`（x500＋雙目＋自己的 IMU） |
 | `ros2/` | ROS 2 package：`learn_slam_orbslam3`（ORB-SLAM3 薄 wrapper，影像＋IMU 進、odometry 出） |
 | `docs/` | `baseline.md`（append-only 基線紀錄）、教學頁 `index.html`、`stepNN.html` |
 

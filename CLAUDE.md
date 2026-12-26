@@ -11,8 +11,8 @@ build、測試、PR 流程與 repo 慣例只寫在這裡，不要散到 PR 描�
 
 ## 環境
 
-- 機器：基線目前記錄在雲端 Ubuntu 24.04 容器（沒有 GPU，poyi 2026-12-24 決定）；要 GPU 的 step
-  （step-4 起的 Gazebo）在 Ubuntu 24.04 工作站跑。實際硬體與工具鏈版本以 `docs/baseline.md`
+- 機器：基線目前記錄在雲端 Ubuntu 24.04 容器（沒有 GPU，poyi 2026-12-24 決定）；step-4 的 Gazebo 也在這台跑
+  （軟體算圖，即時倍率約 0.45）。有 GPU 的工作站數字還沒量。實際硬體與工具鏈版本以 `docs/baseline.md`
   裡 `scripts/check_env.sh` 的輸出為準，不在這裡寫數字；換機器量的數字，基線段落要寫明是哪台。
 - Python：系統的 `python3`（24.04 是 3.12；evo 需要 ≥ 3.11）。要用別的版本時設
   `LEARN_SLAM_PYTHON=python3.12`。**先看 `python3 -V`**：step-2、step-3 的雲端容器把 `python3` 指到 3.13
@@ -35,8 +35,18 @@ scripts/run_orbslam3_euroc.sh        # ORB-SLAM3 四種模式 × EuRoC，每組�
 scripts/convert_euroc_bag.sh         # EuRoC 的 ROS 1 bag → ROS 2（MCAP），逐筆對照 ASL 資料（step-3，G4）
 scripts/build_ros2_pkgs.sh           # 編 ros2/learn_slam_orbslam3（純 CMake，不用 colcon）
 scripts/run_ros2_euroc.sh            # ros2 bag play → SLAM 節點 → 獨立 recorder，四種模式 × 2 序列 × 5 次（step-3 基線）
+scripts/build_px4_sitl.sh --require-gz   # PX4 v1.17.0 SITL（make px4_sitl_default，用 px4py venv 的 Python）
+scripts/build_px4_msgs.sh            # px4_msgs（純 CMake）
+scripts/build_ros_gz.sh              # ros_gz_bridge 與它要的 8 個套件（純 CMake）
+scripts/run_sitl_gps_square.sh       # Gazebo＋PX4＋agent＋bridge，自動飛 20 m 方形、錄 bag（step-4 基線；--sim sih 不用 Gazebo）
+tools/sitl_gps_report.py <batch>     # GPS 誤差（PX4 的 ULog）、感測器頻率與時間戳（bag）
 ```
 
+- step-4 的 PX4 環境：`source scripts/px4_env.sh`（ros2_env.sh ＋ px4_msgs ＋ ros_gz，匯出 `PX4_BUILD`、`XRCE_AGENT`）。
+  Gazebo Harmonic 用 apt 裝（`scripts/px4-gz.apt`，來源是 packages.osrfoundation.org，照 PX4 `ubuntu.sh`）；這台走 HTTPS 代理，apt 要
+  `Acquire::https::packages.osrfoundation.org::Proxy`。PX4 的 Python 建置工具在自己的 venv（`third_party/opt/px4-venv`），不在 `.venv`。
+  `kind=source` 的元件（PX4 含 39 個子模組、px4_msgs、ros_gz 等）只抓不建；PX4 的本地修改放 `patches/px4/`（目前 airframe 4090）。
+  PX4 經 uXRCE-DDS 發出的時間戳是 agent 的牆鐘、會漂，要比 Gazebo 時間的東西用 PX4 的 ULog（`tools/sitl_gps_report.py` 就是這樣）。
 - `setup_third_party.sh` 缺系統套件時會停下並印出 `sudo apt-get install ...`，不會自己裝。
   目前需要：`python3-venv libeigen3-dev libgoogle-glog-dev libgflags-dev libsuitesparse-dev liblapack-dev libblas-dev`，
   Pangolin 與 ORB-SLAM3 另外要 `libgl1-mesa-dev libegl1-mesa-dev libwayland-dev libxkbcommon-dev wayland-protocols
