@@ -1,0 +1,64 @@
+"""Spec for sim/models/x500_stereo (ROADMAP step-4, G10, G13, G14).
+
+- based on PX4's x500 (included, merged), so PX4's x500 airframe parameters
+  and its own imu_sensor stay as they are;
+- two cameras left/right, the parameters written in the model and the docs:
+  640 x 480, 20 Hz, L8, baseline 0.12 m, same orientation;
+- an IMU of its own with explicit, non-zero noise AND bias (G10);
+- no OdometryPublisher anywhere (G13: it would send the truth to PX4's
+  vehicle_visual_odometry and fight the SLAM later);
+- a model pose publisher for the truth (the GPS baseline).
+"""
+import xml.etree.ElementTree as ET
+
+from conftest import REPO
+
+MODEL = REPO / "sim" / "models" / "x500_stereo" / "model.sdf"
+
+
+def root():
+    return ET.parse(MODEL).getroot()
+
+
+def pose_of(link):
+    return [float(v) for v in link.find("pose").text.split()]
+
+
+def test_includes_x500_merged():
+    inc = root().find("model/include")
+    assert inc.get("merge") == "true" and inc.find("uri").text.strip() == "x500"
+
+
+def test_two_cameras_with_the_documented_parameters_and_baseline():
+    m = root().find("model")
+    cams = {s.get("name"): (l, s) for l in m.findall("link") for s in l.findall("sensor")
+            if s.get("type") == "camera"}
+    assert set(cams) == {"left", "right"}
+    for name, (link, s) in cams.items():
+        assert float(s.find("update_rate").text) == 20
+        img = s.find("camera/image")
+        assert (int(img.find("width").text), int(img.find("height").text)) == (640, 480)
+        assert img.find("format").text == "L8"
+        assert s.find("topic").text == f"/stereo/{name}/image_raw"
+    pl, pr = pose_of(cams["left"][0]), pose_of(cams["right"][0])
+    assert pl[1] - pr[1] == 0.12
+    assert pl[0] == pr[0] and pl[2] == pr[2] and pl[3:] == pr[3:]
+    assert "0.12 m" in MODEL.read_text()      # also written down for readers
+
+
+def test_own_imu_has_explicit_noise_and_bias():
+    imus = [s for s in root().iter("sensor") if s.get("type") == "imu"]
+    assert len(imus) == 1 and imus[0].get("name") == "vio_imu"
+    noises = list(imus[0].iter("noise"))
+    assert len(noises) == 6
+    for n in noises:
+        assert float(n.find("stddev").text) > 0
+        assert float(n.find("dynamic_bias_stddev").text) > 0
+        assert float(n.find("dynamic_bias_correlation_time").text) > 0
+
+
+def test_no_odometry_publisher_and_a_pose_publisher():
+    plugins = [p.get("name") for p in root().iter("plugin")]
+    assert not any("OdometryPublisher" in (p or "") for p in plugins)
+    assert "OdometryPublisher" not in MODEL.read_text().replace("NO OdometryPublisher", "")
+    assert "gz::sim::systems::PosePublisher" in plugins
