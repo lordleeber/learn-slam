@@ -152,7 +152,7 @@ summary{cursor:pointer;font-weight:600}
 <tr><td>量測延遲參數</td><td><code>EKF2_GPS_DELAY</code>、<code>EKF2_EV_DELAY</code>：EKF2 把量測當成「這麼多毫秒以前」的值來融合</td><td>那 0.12 秒的來源（§3）</td></tr>
 </table></div></div>
 
-<div class="box"><b>這一章停在哪個版本</b>還沒合併：章裡的節錄取自 <code>step-5</code> 分支。合併後會改成釘在合併 commit。</div>
+<div class="box"><b>這一章停在哪個版本</b>step-5 的合併 commit <code>bbb4482</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout bbb4482</code>。</div>
 
 <div class="box warn"><b>這一章的數字是在哪台機器量的</b>和 step-4 同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、15.7 GiB RAM、沒有 GPU）。這一章的機體沒有相機，不用算圖，模擬大約跑在真實時間的速度。</div>
 
@@ -196,7 +196,7 @@ report.velocity_frame = vehicle_odometry_s::VELOCITY_FRAME_BODY_FRD;</pre></div>
 			- static_cast&lt;int64_t&gt;(_dt_ekf_avg * 5e5f); // seconds to microseconds divided by 2</pre></div>
 <p><code>EKF2_GPS_DELAY</code> 的預設是 <b>110 ms</b>（<code>params_gnss.yaml</code>），是給真的 GPS 接收機用的：它輸出的位置是一段時間以前的。可是 GZBridge 給 GPS 蓋的時間戳也是「收到的那一刻」，Gazebo 的 GPS 沒有延遲。EKF2 還是把每一筆 GPS 當成 110 ms 前的位置來融合，結果估計整體往前跑了約 0.11 秒：飛 10 m/s 時就差 1 m 多。PX4 自己的 SIH 機體（10040）設了 <code>EKF2_GPS_DELAY 0</code>，Gazebo Classic 的 <code>px4-rc.mavlinksim</code> 設 10，但 Gazebo Harmonic 的 x500 系列沒有改，所以是預設的 110。</p>
 <p>驗證：同一支 step-4 腳本、同樣的方形，只多一個環境變數 <code>PX4_PARAM_EKF2_GPS_DELAY=0</code> 飛一次，用新的 <code>tools/time_lag.py</code> 找「估計要挪多少時間才和真值重疊」：</p>
-<figure class="code" data-src="tools/time_lag.py" data-rev="WORKTREE"><figcaption><code>tools/time_lag.py:27–39</code>（工作目錄）— 每個時間差都試，取水平誤差中位數最小的</figcaption><pre data-start="27" data-hl="30,33,38"><code>def best_lag(t_est, xy_est, t_truth, xy_truth, lags):
+<figure class="code" data-src="tools/time_lag.py" data-rev="bbb4482d7ed65e3cee06fbc57655f5c82b2fb6b1"><figcaption><code>tools/time_lag.py:27–39</code>（bbb4482）— 每個時間差都試，取水平誤差中位數最小的</figcaption><pre data-start="27" data-hl="30,33,38"><code>def best_lag(t_est, xy_est, t_truth, xy_truth, lags):
     best = None
     for lag in lags:
         e = errors_at(t_est, xy_est, t_truth, xy_truth, float(lag))["errors"]
@@ -218,7 +218,7 @@ lag_s -0.012   lag 0 時：中位數 0.117 m、最大 0.211 m   挪到最佳後�
 
 <h2 id="s4">4. 參數檔：每個值附原因（G9）</h2>
 <p>EKF2 預設<b>不融合</b>外部視覺（<code>EKF2_EV_CTRL</code> 預設 0），高度參考預設是 GPS。不改這些，真值送得再好也是「靜默不融合」：沒有錯誤訊息，只是沒用。所以參數放在 repo 的一個檔案裡，一行一個，後面寫原因：</p>
-<figure class="code" data-src="scripts/px4_ev.params" data-rev="WORKTREE"><figcaption><code>scripts/px4_ev.params:9–18</code>（工作目錄）— scripts/px4_ev.params</figcaption><pre data-start="9" data-hl="9,10,11,12"><code>EKF2_EV_CTRL 15      # bits 0-3 = horizontal position, vertical position, 3D velocity, yaw; the truth has all four. Default 0 = vision silently ignored (G9)
+<figure class="code" data-src="scripts/px4_ev.params" data-rev="bbb4482d7ed65e3cee06fbc57655f5c82b2fb6b1"><figcaption><code>scripts/px4_ev.params:9–18</code>（bbb4482）— scripts/px4_ev.params</figcaption><pre data-start="9" data-hl="9,10,11,12"><code>EKF2_EV_CTRL 15      # bits 0-3 = horizontal position, vertical position, 3D velocity, yaw; the truth has all four. Default 0 = vision silently ignored (G9)
 EKF2_HGT_REF 3       # 3 = vision is the height reference; default 1 (GPS) cannot work with GPS fusion off. Needs a reboot (module.yaml)
 EKF2_GPS_CTRL 0      # 0 = no GPS fusion from boot (--gps boot-off). px4_params_ev.sh --gps on gives 7 (default: lon/lat, altitude, velocity) for the in-flight cut
 EKF2_EV_DELAY 0      # GZBridge::odometryCallback sets timestamp_sample = hrt_absolute_time() when the pose arrives, i.e. the simulation time of the pose; EKF2 subtracts this delay again (estimator_interface.cpp), so any value &gt; 0 would date it too early
@@ -230,7 +230,7 @@ EKF2_EVA_NOISE 0.05  # vision yaw noise [rad], PX4 default, used as is with NOIS
 SYS_FAILURE_EN 1     # lets the `failure` shell command run (systemcmds/failure/failure.cpp refuses otherwise); used by the in-flight `failure gps off` try
 </code></pre></figure>
 <p>腳本把它們當成 <code>PX4_PARAM_&lt;名字&gt;</code> 環境變數交給 PX4（rcS 在 airframe 之前套用），PX4 起來後再一個一個讀回來。step-4 學到的教訓：值剛好等於預設時，airframe 的 <code>param set-default</code> 會蓋掉環境變數。讀回來不對的，能即時生效的就再設一次；要重開才生效的（<code>EKF2_HGT_REF</code>、<code>EKF2_EV_DELAY</code>、<code>EKF2_GPS_DELAY</code>）就讓這一趟算啟動失敗，因為 EKF2 啟動時已經讀走了。</p>
-<figure class="code" data-src="scripts/run_sitl_perfect_ev_hold.sh" data-rev="WORKTREE"><figcaption><code>scripts/run_sitl_perfect_ev_hold.sh:114–138</code>（工作目錄）— 讀回、補設，或判啟動失敗</figcaption><pre data-start="114" data-hl="123,125"><code>read_back() {  # dir -&gt; writes px4_params.json; 1 if a reboot parameter is wrong
+<figure class="code" data-src="scripts/run_sitl_perfect_ev_hold.sh" data-rev="bbb4482d7ed65e3cee06fbc57655f5c82b2fb6b1"><figcaption><code>scripts/run_sitl_perfect_ev_hold.sh:114–138</code>（bbb4482）— 讀回、補設，或判啟動失敗</figcaption><pre data-start="114" data-hl="123,125"><code>read_back() {  # dir -&gt; writes px4_params.json; 1 if a reboot parameter is wrong
     local d=$1 kv name want got bad=0
     echo "{" &gt; "$d/px4_params.json.tmp"
     local first=1
@@ -271,7 +271,7 @@ SYS_FAILURE_EN 1     # lets the `failure` shell command run (systemcmds/failure/
 
 <h2 id="s5">5. 定點：Position 模式要有「飛手」</h2>
 <p>起飛還是用 step-4 的 offboard（不需要搖桿）。到 2.5 m 穩住之後切 Position 模式（<code>DO_SET_MODE</code> 的 main mode 3），定點 60 秒，再 <code>NAV_LAND</code>。問題是 Position 模式是給人飛的：沒有手動控制來源時 commander 不讓你切進去。所以節點從頭到尾以 20 Hz 送「搖桿全部置中」：</p>
-<figure class="code" data-src="tools/px4_hold_flight.py" data-rev="WORKTREE"><figcaption><code>tools/px4_hold_flight.py:109–117</code>（工作目錄）— 一個手不動的飛手</figcaption><pre data-start="109" data-hl="113,114"><code>    def sticks(self):
+<figure class="code" data-src="tools/px4_hold_flight.py" data-rev="bbb4482d7ed65e3cee06fbc57655f5c82b2fb6b1"><figcaption><code>tools/px4_hold_flight.py:109–117</code>（bbb4482）— 一個手不動的飛手</figcaption><pre data-start="109" data-hl="113,114"><code>    def sticks(self):
         mc = ManualControlSetpoint()
         mc.timestamp = mc.timestamp_sample = self.stamp_us()
         mc.valid = True
@@ -282,7 +282,7 @@ SYS_FAILURE_EN 1     # lets the `failure` shell command run (systemcmds/failure/
         self.pub_man.publish(mc)
 </code></pre></figure>
 <p>定點的 60 秒是<b>模擬時間</b>：節點用 <code>use_sim_time</code> 跟著 Gazebo 的 <code>/clock</code>（ros_gz bridge）走，即時倍率是多少都一樣長。step-4 的節點用牆上時鐘，因為那裡只需要「夠久」。</p>
-<figure class="code" data-src="tools/px4_hold_mission.py" data-rev="WORKTREE"><figcaption><code>tools/px4_hold_mission.py:135–154</code>（工作目錄）— 定點階段：到時間就下指令；PX4 自己離開 Position 模式就記下來去降落</figcaption><pre data-start="135" data-hl="138,147,152"><code>        if self.phase == "hold":
+<figure class="code" data-src="tools/px4_hold_mission.py" data-rev="bbb4482d7ed65e3cee06fbc57655f5c82b2fb6b1"><figcaption><code>tools/px4_hold_mission.py:135–154</code>（bbb4482）— 定點階段：到時間就下指令；PX4 自己離開 Position 模式就記下來去降落</figcaption><pre data-start="135" data-hl="138,147,152"><code>        if self.phase == "hold":
             into = now - self.hold_window[0]
             if s.nav_state != NAV_POSCTL:
                 self.left_posctl = (into, s.nav_state)
@@ -304,7 +304,7 @@ SYS_FAILURE_EN 1     # lets the `failure` shell command run (systemcmds/failure/
         out = Output("land", actions=carry)
 </code></pre></figure>
 <p>任務在定點時可以照時間表下 PX4 的 shell 指令（例如第 20 秒 <code>param set EKF2_EV_CTRL 0</code>）。指令在另一條執行緒跑，原因是第一次試的時候踩到的坑：<code>failure</code> 指令會等 1 秒的回應，節點被卡住、搖桿停送，而 commander 只要 0.5 秒（<code>COM_RC_LOSS_T</code>）沒收到搖桿就判定失去手動控制、觸發保護降落。</p>
-<figure class="code" data-src="tools/px4_hold_flight.py" data-rev="WORKTREE"><figcaption><code>tools/px4_hold_flight.py:119–126</code>（工作目錄）— 讓搖桿不停</figcaption><pre data-start="119" data-hl="122,124"><code>    def run_action(self, now, action):
+<figure class="code" data-src="tools/px4_hold_flight.py" data-rev="bbb4482d7ed65e3cee06fbc57655f5c82b2fb6b1"><figcaption><code>tools/px4_hold_flight.py:119–126</code>（bbb4482）— 讓搖桿不停</figcaption><pre data-start="119" data-hl="122,124"><code>    def run_action(self, now, action):
         """In a thread: `failure` waits up to 1 s for an acknowledgement
         (systemcmds/failure/failure.cpp), and the sticks must not stop that
         long, or commander sees the manual control lost (COM_RC_LOSS_T 0.5 s)
@@ -327,7 +327,7 @@ SYS_FAILURE_EN 1     # lets the `failure` shell command run (systemcmds/failure/
 ERROR [failure] Timeout waiting for ack</pre></div>
 <p>沒有人回應，GPS 照樣融合（§7 的表）。在 Gazebo Harmonic 下真正有效的飛行中關法是 <code>param set EKF2_GPS_CTRL 0</code>（這個參數不用重開就生效）：EKF2 停止融合 GPS，原點留著，外部視覺接著撐。開機就關則從頭到尾沒有 GPS 原點，EKF2 的本地座標就是外部視覺的座標，也就是 Gazebo 世界的 NED。</p>
 <p>Gazebo 本身也出過一次狀況：第一批的第 4 次，<code>gz sim</code> 啟動不到一秒就在 gz-transport 的 discovery 執行緒裡 <code>getenv()</code> 段錯誤，那時 PX4 都還沒起。腳本收尾時又卡住：剛用 <code>( exec setsid … ) &amp;</code> 起的飛行節點，在 setsid 執行之前它的程序群組還不存在，<code>kill_group</code> 以為它已經結束，結果腳本一直等它。兩件都修了：世界在時鐘 topic 出現之前就死掉時重起，最多 3 次，次數記在 <code>gz_start_attempts</code>；<code>kill_group</code> 先等 setsid、群組還不在就直接對程序送信號。</p>
-<figure class="code" data-src="scripts/sitl_common.sh" data-rev="WORKTREE"><figcaption><code>scripts/sitl_common.sh:94–118</code>（工作目錄）— 時鐘出現前死掉就重起</figcaption><pre data-start="94" data-hl="98,99,108"><code>start_gz_world() {  # dir world [rendering yes|no] -&gt; appends the group to SIM_PGS (and ACTIVE); 1 if it never came up
+<figure class="code" data-src="scripts/sitl_common.sh" data-rev="bbb4482d7ed65e3cee06fbc57655f5c82b2fb6b1"><figcaption><code>scripts/sitl_common.sh:94–118</code>（bbb4482）— 時鐘出現前死掉就重起</figcaption><pre data-start="94" data-hl="98,99,108"><code>start_gz_world() {  # dir world [rendering yes|no] -&gt; appends the group to SIM_PGS (and ACTIVE); 1 if it never came up
     local d=$1 world=$2 rendering=${3:-yes} i up=no topics try g
     local -a flags=(-s -r -v 2)
     [[ $rendering == yes ]] &amp;&amp; flags+=(--headless-rendering)
@@ -356,7 +356,7 @@ ERROR [failure] Timeout waiting for ack</pre></div>
 
 <h2 id="s7">7. 量：從 PX4 自己的紀錄讀</h2>
 <p>驗收要求旗標「從 PX4 端讀，不從 ROS 端推論」。所以全部用 ULog：<code>estimator_status_flags</code>（只在改變時發，一個值一直有效到下一筆）、<code>vehicle_status</code>（找定點的時間範圍）、<code>vehicle_local_position</code> 與 GZBridge 寫的 <code>vehicle_local_position_groundtruth</code>。定點的範圍是 offboard 起飛之後第一段 POSCTL：搖桿一開始送，commander 在地上就自己顯示 POSCTL 了，第一版沒排除這段，量到的是停在地上的 1 秒。</p>
-<figure class="code" data-src="tools/sitl_ev_report.py" data-rev="WORKTREE"><figcaption><code>tools/sitl_ev_report.py:57–68</code>（工作目錄）— 第一段 POSCTL，但要在起飛之後</figcaption><pre data-start="57" data-hl="61,64"><code>def hold_window(t, nav):
+<figure class="code" data-src="tools/sitl_ev_report.py" data-rev="bbb4482d7ed65e3cee06fbc57655f5c82b2fb6b1"><figcaption><code>tools/sitl_ev_report.py:57–68</code>（bbb4482）— 第一段 POSCTL，但要在起飛之後</figcaption><pre data-start="57" data-hl="61,64"><code>def hold_window(t, nav):
     """First POSCTL stretch after the offboard take-off: with the centred
     sticks streaming, commander already shows POSCTL on the ground."""
     t, nav = np.asarray(t, float), np.asarray(nav)
