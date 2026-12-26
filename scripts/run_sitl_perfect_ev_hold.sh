@@ -138,7 +138,7 @@ read_back() {  # dir -> writes px4_params.json; 1 if a reboot parameter is wrong
 start_sim() {  # dir port dom -> sets SIM_PGS; 1 if something never came up
     local d=$1 port=$2 dom=$3
     gz_genv "learnslam_ev_$$_$RUN_NO" "$PX4_GZ_MODELS"   # x500_vision is one of PX4's models
-    start_gz_world "$d" "$GZ_WORLD" || return 1
+    start_gz_world "$d" "$GZ_WORLD" no || return 1   # no camera: no rendering
     start_px4 "$d" "$port" "$dom" PX4_GZ_STANDALONE=1 PX4_GZ_WORLD="$GZ_WORLD" PX4_SYS_AUTOSTART=4005 \
         PX4_HOME_LAT="$HOME_LAT" PX4_HOME_LON="$HOME_LON" PX4_HOME_ALT="$HOME_ALT" "${PARAM_ENV[@]}" || return 1
     # no ground station: see run_sitl_gps_square.sh
@@ -198,6 +198,7 @@ run_one() {  # i
         echo "  \"run\": $i, \"status\": \"$status\", \"flight_rc\": $rc, \"gps\": \"$GPS\","
         echo "  \"wall_s\": $(awk -v a="$t0" -v b="$t1" 'BEGIN { printf "%.2f", b - a }'),"
         echo "  \"ros_domain_id\": $dom, \"uxrce_port\": $port,"
+        echo "  \"gz_start_attempts\": $(cat "$d/gz_start_attempts" 2>/dev/null || echo null),"
         echo "  \"params\": $params,"
         echo "  \"flight\": $flight,"
         echo "  \"bag\": {\"topics\": $(bag_counts "$d/bag")}"

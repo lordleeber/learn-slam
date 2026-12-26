@@ -10,7 +10,22 @@ LEFT=()
 gone() { ! kill -0 -- "-$1" 2>/dev/null; }
 kill_group() {  # pgid [signal [grace_s]]: signal (TERM), grace (10 s), KILL; 0 once empty
     local g=$1 sig=${2:-TERM} grace=${3:-10} i
-    gone "$g" && return 0
+    # `( exec setsid ... ) &` makes the group only once setsid has run: a
+    # group asked to stop right after it was started may not exist yet while
+    # its process does (2026-12-26: a run whose world crashed at once left
+    # the flight node running and the script waiting on it). Give setsid a
+    # moment; if the group still is not there, signal the process.
+    for i in $(seq 1 25); do
+        gone "$g" || break
+        kill -0 "$g" 2>/dev/null || return 0
+        sleep 0.2
+    done
+    if gone "$g"; then
+        kill "-$sig" "$g" 2>/dev/null || return 0
+        for i in $(seq 1 $((grace * 5))); do kill -0 "$g" 2>/dev/null || return 0; sleep 0.2; done
+        kill -KILL "$g" 2>/dev/null || return 0
+        return 0
+    fi
     kill "-$sig" -- "-$g" 2>/dev/null || return 0
     for i in $(seq 1 $((grace * 5))); do gone "$g" && return 0; sleep 0.2; done
     kill -KILL -- "-$g" 2>/dev/null || return 0
@@ -62,20 +77,34 @@ gz_genv() {  # partition [models dir, default the repo's sim/models] -> sets GEN
 # The world is started here, not by PX4 (PX4_GZ_STANDALONE=1): cameras
 # without a display need `--headless-rendering` (EGL), which PX4's
 # px4-rc.gzsim does not pass.
-start_gz_world() {  # dir world -> appends the group to SIM_PGS; 1 if the world never came up
-    local d=$1 world=$2 i up=no topics
-    ( exec setsid env "${GENV[@]}" gz sim -s -r --headless-rendering -v 2 "$PX4_GZ_WORLDS/$world.sdf" \
-        > "$d/gz.log" 2>&1 ) &
-    SIM_PGS+=("$!")
-    local g=$!
-    # read the whole list first: `gz topic -l | grep -q` under pipefail can
-    # fail with SIGPIPE although the topic is there
-    for i in $(seq 1 120); do
-        topics=$(env "${GENV[@]}" gz topic -l 2>/dev/null || true)
-        if grep -q "^/world/$world/clock" <<< "$topics"; then up=yes; break; fi
-        if gone "$g"; then return 1; fi
-        sleep 0.5
+# Gazebo Harmonic (gz-sim 8.16.0) sometimes dies in its first second:
+# a segmentation fault in getenv() inside gz-transport's discovery thread
+# (seen once in 9 starts on 2026-12-26, before PX4 was started). A world that
+# dies before its clock topic appears is started again, up to 3 tries in
+# all; the count goes to <run>/gz_start_attempts. A world that dies later is
+# a failed run as before.
+start_gz_world() {  # dir world [rendering yes|no] -> appends the group to SIM_PGS; 1 if it never came up
+    local d=$1 world=$2 rendering=${3:-yes} i up=no topics try g
+    local -a flags=(-s -r -v 2)
+    [[ $rendering == yes ]] && flags+=(--headless-rendering)
+    for try in 1 2 3; do
+        echo "$try" > "$d/gz_start_attempts"
+        ( exec setsid env "${GENV[@]}" gz sim "${flags[@]}" "$PX4_GZ_WORLDS/$world.sdf" \
+            > "$d/gz.log" 2>&1 ) &
+        g=$!
+        # read the whole list first: `gz topic -l | grep -q` under pipefail
+        # can fail with SIGPIPE although the topic is there
+        for i in $(seq 1 120); do
+            topics=$(env "${GENV[@]}" gz topic -l 2>/dev/null || true)
+            if grep -q "^/world/$world/clock" <<< "$topics"; then up=yes; break 2; fi
+            if gone "$g" && ! kill -0 "$g" 2>/dev/null; then break; fi
+            sleep 0.5
+        done
+        kill_group "$g" INT || true
+        [[ -s $d/gz.log ]] && mv "$d/gz.log" "$d/gz.try$try.log"
+        (( i < 120 )) || break      # it never came up but did not die: no retry
     done
+    SIM_PGS+=("$g")
     [[ $up == yes ]]
 }
 start_px4() {  # dir port dom NAME=VALUE... -> appends the group to SIM_PGS; 1 if it never started

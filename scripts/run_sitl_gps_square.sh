@@ -200,6 +200,7 @@ run_one() {  # i
         echo "  \"run\": $i, \"status\": \"$status\", \"flight_rc\": $rc,"
         echo "  \"wall_s\": $(awk -v a="$t0" -v b="$t1" 'BEGIN { printf "%.2f", b - a }'),"
         echo "  \"ros_domain_id\": $dom, \"uxrce_port\": $port,"
+        echo "  \"gz_start_attempts\": $(cat "$d/gz_start_attempts" 2>/dev/null || echo null),"
         echo "  \"flight\": $flight,"
         echo "  \"bag\": {\"topics\": $(bag_counts "$d/bag")}"
         echo "}"
