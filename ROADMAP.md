@@ -333,8 +333,8 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 
 **驗收狀態（2026-12-26，雲端容器、沒有 GPU，詳見 `docs/baseline.md` step-5 段）**
 - [x] 從 PX4 的 ULog 讀 `estimator_status_flags`：5 次定點範圍內 `cs_ev_pos`／`cs_ev_vel`／`cs_ev_hgt`／`cs_ev_yaw` 100% 為真，`cs_gnss_pos`／`cs_gnss_vel`／`cs_gps_hgt` 100% 為假。
-- [x] 定點 60 秒連續 5 次（5/5；第一批 4/5，Gazebo 啟動當掉，修好重跑）：機體相對真值的水平漂移中位數 1.8～2.1 mm、最大 3.4～4.1 mm；估計誤差中位數 0.2～0.3 mm、最大 0.6～0.8 mm。這是 SLAM 版本的上限。
-- [x] `EKF2_EV_CTRL` 設回 0：0.16 s 旗標變假、4.2 s `xy_valid` 變假、4.3 s 降成 Altitude 模式（記成坑）。
+- [x] 定點 60 秒連續 5 次（5/5，自審修正後的 `1f65e09`；第一批 4/5，Gazebo 啟動當掉，修好重跑）：機體相對真值的水平漂移中位數 1.8～2.0 mm、最大 3.6～4.5 mm；估計誤差中位數 0.2～0.3 mm、最大 0.6～0.8 mm。這是 SLAM 版本的上限。
+- [x] `EKF2_EV_CTRL` 設回 0：0.08 s 旗標變假、4.1 s `xy_valid` 變假、4.1 s 降成 Altitude 模式（記成坑）。
 
 ### step-6：SO(3)/SE(3) 手刻與測試
 

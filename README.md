@@ -13,7 +13,7 @@
 | 2 | ORB-SLAM3 重建腳本與 EuRoC 離線基線 | 完成。同一台雲端容器實測：四種模式 × MH_01_easy、V1_02_medium，各 5 次 |
 | 3 | EuRoC ROS 2 bag 與 Jazzy wrapper 基線 | 完成。同一台雲端容器實測 40 次；驗收標準依實測改寫過兩條（見 ROADMAP step-3） |
 | 4 | PX4 v1.17.0 SITL ＋ Gazebo Harmonic，自建雙目＋IMU 機體，GPS 飛行基線 | 完成。同一台雲端容器（沒有 GPU，軟體算圖）連飛 3 次；GPS 水平誤差中位數 0.61～0.65 m、最大 1.36 m |
-| 5 | 完美視覺：Gazebo 真值走 EKF2 外部視覺，關 GPS 定點 | 完成。定點 60 秒連續 5 次，機體漂移中位數 1.8～2.1 mm、最大 4.1 mm（SLAM 版本的上限）；step-4 的 0.12 s 是 `EKF2_GPS_DELAY` 預設 110 ms |
+| 5 | 完美視覺：Gazebo 真值走 EKF2 外部視覺，關 GPS 定點 | 完成。定點 60 秒連續 5 次，機體漂移中位數 1.8～2.0 mm、最大 4.5 mm（SLAM 版本的上限）；step-4 的 0.12 s 是 `EKF2_GPS_DELAY` 預設 110 ms |
 | 6–20 | 見 ROADMAP §6 | 未開始 |
 
 step-1 已驗證與未驗證的部分：
@@ -60,9 +60,9 @@ step-5 已驗證與未驗證的部分：
 | 項目 | 狀態 |
 |---|---|
 | Gazebo 真值（`x500_vision`）走 EKF2 外部視覺、開機就關 GPS（`scripts/px4_ev.params`） | 從 PX4 的 ULog 確認：EV 四個旗標全真、GPS 三個旗標全假 |
-| `scripts/run_sitl_perfect_ev_hold.sh`（起飛、Position 模式定點 60 秒、降落、自我終結） | 連續 5 次成功；機體漂移中位數 1.8～2.1 mm、最大 3.4～4.1 mm |
+| `scripts/run_sitl_perfect_ev_hold.sh`（起飛、Position 模式定點 60 秒、降落、自我終結） | 連續 5 次成功；機體漂移中位數 1.8～2.0 mm、最大 3.6～4.5 mm |
 | 飛行中關 GPS | `failure gps off` 在 Gazebo Harmonic 沒有作用；`param set EKF2_GPS_CTRL 0` 有效（各 1 次） |
-| 反例：`EKF2_EV_CTRL 0` | 旗標 0.16 s 變假，4.3 s 後降成 Altitude 模式（1 次） |
+| 反例：`EKF2_EV_CTRL 0` | 旗標 0.08 s 變假，4.1 s 後降成 Altitude 模式（1 次） |
 | 用 SLAM 代替真值 | 還沒做（step-17） |
 
 ## 快速開始
