@@ -675,9 +675,20 @@ poyi 2026-12-24 決定基線記錄在這台（「就紀錄你的環境的數據�
 Gazebo 還沒裝好時，同一支腳本用 PX4 內建的 SIH 四軸（airframe 10040）連跑 3 次都成功（49、56、55 s，`2aa64dd`）。SIH 沒有相機也沒有真值，只證明
 起飛、方形、降落、收尾那條流程；測試 `tests/test_run_sitl_gps_square.py` 也用它（約 1 分鐘）。
 
-### 6. 新 clone 從零重建（/tmp/fresh4，`789f3d9`）
+### 6. 新 clone 從零重建（/tmp/fresh4，`789f3d9`，2026-12-26）
 
-（下面補上）
+同一台機器（Gazebo 已用 apt 裝好），新 clone 上照 README 的順序從零重建，再跑一次 Gazebo 飛行：
+
+| 步驟 | 時間 |
+|---|---|
+| `LEARN_SLAM_PYTHON=python3.12 scripts/setup_third_party.sh ros2 px4py px4 px4_msgs xrce_agent gz_tools_vendor … ros_gz`（下載 ROS 2 二進位包 751 MB、PX4 與 39 個子模組、編 XRCE agent 與它的 Fast DDS） | 660 s |
+| `scripts/build_px4_sitl.sh --require-gz` | 197 s |
+| `scripts/build_px4_msgs.sh` | 457 s |
+| `scripts/build_ros_gz.sh` | 442 s |
+| 第二次 `setup_third_party.sh`（同一組元件） | 6 個全部 `[skip]` |
+| `scripts/run_sitl_gps_square.sh --sim gz --runs 1` | `status ok`（89 s），`pgrep: no process left behind` |
+
+這次的 GPS 水平誤差（自審後的報告工具）：中位數 0.63 m、最大 1.38 m，和 §4 的三次一致。
 
 - 自審（PR #4）之前的版本從切進 OFFBOARD 就開始算，包含解鎖與馬達起轉的約 3.8 s（誤差 2 cm 上下），中位數算成 0.45 m；改從離地算之後是上表。
 
