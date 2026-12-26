@@ -7,7 +7,7 @@
 #
 # ament's local_setup.bash reads unset variables like ROS's setup.bash, so
 # -u is switched off while sourcing it and restored afterwards.
-# Exports: PX4_BUILD   PX4's SITL build dir (scripts/build_px4_sitl.sh)
+# Exports (unless already set): PX4_BUILD   PX4's SITL build dir (scripts/build_px4_sitl.sh)
 #          XRCE_AGENT  the MicroXRCEAgent binary (setup_third_party.sh xrce_agent)
 # Env: LEARN_SLAM_PX4_MSGS (default <repo>/build/ros2/px4_msgs/install), and
 #      what ros2_env.sh reads.
@@ -26,6 +26,6 @@ case $- in *u*) _lp_had_u=1; set +u ;; *) _lp_had_u=0 ;; esac
 # shellcheck disable=SC1091
 source "$_lp_msgs/share/px4_msgs/local_setup.bash"
 ((_lp_had_u)) && set -u
-export PX4_BUILD=$_lp_repo/third_party/src/px4/build/px4_sitl_default
-export XRCE_AGENT=$_lp_repo/third_party/opt/xrce_agent/bin/MicroXRCEAgent
+export PX4_BUILD=${PX4_BUILD:-$_lp_repo/third_party/src/px4/build/px4_sitl_default}
+export XRCE_AGENT=${XRCE_AGENT:-$_lp_repo/third_party/opt/xrce_agent/bin/MicroXRCEAgent}
 unset _lp_repo _lp_msgs _lp_had_u
