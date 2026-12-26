@@ -13,7 +13,8 @@
 | 2 | ORB-SLAM3 重建腳本與 EuRoC 離線基線 | 完成。同一台雲端容器實測：四種模式 × MH_01_easy、V1_02_medium，各 5 次 |
 | 3 | EuRoC ROS 2 bag 與 Jazzy wrapper 基線 | 完成。同一台雲端容器實測 40 次；驗收標準依實測改寫過兩條（見 ROADMAP step-3） |
 | 4 | PX4 v1.17.0 SITL ＋ Gazebo Harmonic，自建雙目＋IMU 機體，GPS 飛行基線 | 完成。同一台雲端容器（沒有 GPU，軟體算圖）連飛 3 次；GPS 水平誤差中位數 0.61～0.65 m、最大 1.36 m |
-| 4–20 | 見 ROADMAP §6 | 未開始 |
+| 5 | 完美視覺：Gazebo 真值走 EKF2 外部視覺，關 GPS 定點 | 完成。定點 60 秒連續 5 次，機體漂移中位數 1.8～2.0 mm、最大 4.5 mm（SLAM 版本的上限）；step-4 的 0.12 s 是 `EKF2_GPS_DELAY` 預設 110 ms |
+| 6–20 | 見 ROADMAP §6 | 未開始 |
 
 step-1 已驗證與未驗證的部分：
 
@@ -51,8 +52,18 @@ step-4 已驗證與未驗證的部分：
 | PX4 v1.17.0、px4_msgs、XRCE agent、ros_gz 照鎖定檔重建（`setup_third_party.sh`、`build_px4_sitl.sh`、`build_px4_msgs.sh`、`build_ros_gz.sh`） | 雲端容器在新 clone 上從零重建過（時間在 `docs/baseline.md` step-4 段） |
 | Gazebo Harmonic（apt，`scripts/px4-gz.apt`） | 照 PX4 `ubuntu.sh` 裝；沒有 GPU，相機是軟體算圖，即時倍率約 0.45 |
 | `scripts/run_sitl_gps_square.sh`（自動起飛、20 m 方形、降落、錄 bag、自我終結） | Gazebo 連跑 3 次都成功，沒有殘留；GPS 水平誤差中位數 0.61～0.65 m、最大 1.36 m |
-| 估計比 Gazebo 真值早約 0.12 s | 量到了，原因沒查（step-5） |
+| 估計比 Gazebo 真值早約 0.12 s | 量到了；step-5 查到原因是 `EKF2_GPS_DELAY` 預設 110 ms（設 0 後中位數 0.12 m） |
 | 工作站與 GPU 上的數字 | 還沒量 |
+
+step-5 已驗證與未驗證的部分：
+
+| 項目 | 狀態 |
+|---|---|
+| Gazebo 真值（`x500_vision`）走 EKF2 外部視覺、開機就關 GPS（`scripts/px4_ev.params`） | 從 PX4 的 ULog 確認：EV 四個旗標全真、GPS 三個旗標全假 |
+| `scripts/run_sitl_perfect_ev_hold.sh`（起飛、Position 模式定點 60 秒、降落、自我終結） | 連續 5 次成功；機體漂移中位數 1.8～2.0 mm、最大 3.6～4.5 mm |
+| 飛行中關 GPS | `failure gps off` 在 Gazebo Harmonic 沒有作用；`param set EKF2_GPS_CTRL 0` 有效（各 1 次） |
+| 反例：`EKF2_EV_CTRL 0` | 旗標 0.08 s 變假，4.1 s 後降成 Altitude 模式（1 次） |
+| 用 SLAM 代替真值 | 還沒做（step-17） |
 
 ## 快速開始
 
@@ -78,6 +89,8 @@ scripts/build_px4_msgs.sh                 # px4_msgs（純 CMake）
 scripts/build_ros_gz.sh                   # ros_gz_bridge 與它要的套件（純 CMake）
 scripts/run_sitl_gps_square.sh            # GPS 飛行基線：Gazebo 連跑 3 次（--sim sih 不用 Gazebo）
 .venv/bin/python tools/sitl_gps_report.py out/sitl_gps_square   # GPS 誤差、感測器頻率與時間戳
+scripts/run_sitl_perfect_ev_hold.sh       # step-5：真值當外部視覺、關 GPS，定點 60 秒 × 5
+.venv/bin/python tools/sitl_ev_report.py out/sitl_ev_hold        # 融合旗標、漂移、估計誤差（PX4 的 ULog）
 ```
 
 評估一條軌跡（對齊方式一定要指定：`none`、`se3`、`sim3`）：
@@ -95,7 +108,7 @@ scripts/run_sitl_gps_square.sh            # GPS 飛行基線：Gazebo 連跑 3 �
 | `ROADMAP.md` | 規劃：目標、選型、工作流程規則、20 個 step |
 | `CLAUDE.md` | build／測試指令、PR 流程、repo 慣例 |
 | `scripts/` | 環境盤點、第三方重建、資料下載、基線編排（含 `run_orbslam3_euroc.sh`） |
-| `tools/` | `eval_traj.py`（evo 包裝）、`perturb_traj.py`、`euroc_cam_gt.py`（cam0 真值）、`summarize_orbslam3.py`、`inspect_euroc_bag.py`、`odom_recorder.py`、`odom_stats.py`、`summarize_ros2_euroc.py`、`px4_square_mission.py`／`px4_square_flight.py`（自動飛方形）、`gps_truth_error.py`、`sitl_gps_report.py` |
+| `tools/` | `eval_traj.py`（evo 包裝）、`perturb_traj.py`、`euroc_cam_gt.py`（cam0 真值）、`summarize_orbslam3.py`、`inspect_euroc_bag.py`、`odom_recorder.py`、`odom_stats.py`、`summarize_ros2_euroc.py`、`px4_square_mission.py`／`px4_square_flight.py`（自動飛方形）、`gps_truth_error.py`、`sitl_gps_report.py`、`time_lag.py`、`px4_hold_mission.py`／`px4_hold_flight.py`（Position 模式定點）、`sitl_ev_report.py` |
 | `tests/` | pytest |
 | `patches/` | 對第三方原始碼的本地修改：`orbslam3/0001～0005`（GPLv3）、`px4/0001`（airframe 4090，BSD-3） |
 | `sim/` | Gazebo 模型：`models/x500_stereo`（x500＋雙目＋自己的 IMU） |

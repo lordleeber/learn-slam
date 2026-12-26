@@ -1,0 +1,18 @@
+# px4_ev.params — PX4 v1.17.0 parameters for step-5 (Gazebo truth as
+# external vision, GPS off). One per line: NAME VALUE  # reason.
+# scripts/px4_params_ev.sh reads this file; the run script passes the
+# values as PX4_PARAM_<NAME> (PX4's rcS sets them before the airframe) and
+# reads each one back once PX4 is up.
+# Sources: src/modules/ekf2/params_external_vision.yaml, params_gnss.yaml,
+# module.yaml, EKF/estimator_interface.cpp, simulation/gz_bridge/GZBridge.cpp.
+
+EKF2_EV_CTRL 15      # bits 0-3 = horizontal position, vertical position, 3D velocity, yaw; the truth has all four. Default 0 = vision silently ignored (G9)
+EKF2_HGT_REF 3       # 3 = vision is the height reference; default 1 (GPS) cannot work with GPS fusion off. Needs a reboot (module.yaml)
+EKF2_GPS_CTRL 0      # 0 = no GPS fusion from boot (--gps boot-off). px4_params_ev.sh --gps on gives 7 (default: lon/lat, altitude, velocity) for the in-flight cut
+EKF2_EV_DELAY 0      # GZBridge::odometryCallback sets timestamp_sample = hrt_absolute_time() when the pose arrives, i.e. the simulation time of the pose; EKF2 subtracts this delay again (estimator_interface.cpp), so any value > 0 would date it too early
+EKF2_GPS_DELAY 0     # Gazebo's GPS has no delay and GZBridge stamps it on arrival; PX4's default 110 ms made step-4's estimate lead the truth by 0.11-0.12 s (step-5 finding). Matters while GPS is fused (--gps on). Needs a reboot
+EKF2_EV_NOISE_MD 1   # 1 = noise from the parameters below. The truth's OdometryPublisher reports a zero covariance, so mode 0 (message, parameters as floor) would give the same; 1 makes the noise this file's choice
+EKF2_EVP_NOISE 0.1   # vision position noise [m], PX4 default, written here because NOISE_MD 1 uses it as is
+EKF2_EVV_NOISE 0.1   # vision velocity noise [m/s], PX4 default, used as is with NOISE_MD 1
+EKF2_EVA_NOISE 0.05  # vision yaw noise [rad], PX4 default, used as is with NOISE_MD 1
+SYS_FAILURE_EN 1     # lets the `failure` shell command run (systemcmds/failure/failure.cpp refuses otherwise); used by the in-flight `failure gps off` try

@@ -123,7 +123,7 @@ summary{cursor:pointer;font-weight:600}
 </head>
 <body>
 <div class="wrap">
-<nav class="book"><a href="index.html">↑ 目錄</a><a href="step03.html">← Step 3</a><span class="off">Step 5（還沒寫）→</span></nav>
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step03.html">← Step 3</a><a href="step05.html">Step 5 →</a></nav>
 
 <span class="badge">Step 4</span>
 <h1>PX4 v1.17.0 SITL ＋ Gazebo Harmonic：一架有雙目＋IMU 的模擬四軸，先用 GPS 飛出基線</h1>
@@ -493,7 +493,7 @@ done: /root/work/learn-slam/out/sitl_gps_square</pre></div>
 <details><summary>4. offboard 為什麼要先送 1 秒設定點才切模式？</summary><p>PX4 只有在已經收到設定點串流時才接受切進 offboard，而且串流中斷會觸發保護。所以先送、再切，切進去之後也要一直送。</p></details>
 <details><summary>5. 相機在模擬時間裡是 20 Hz，牆上時鐘卻只有每秒 9～10 張，下游要以哪個為準？</summary><p>以訊息的時間戳（模擬時間）為準：SLAM 看到的影像間隔是 0.05 秒。即時倍率只影響要等多久，不影響資料本身；所以 bag 重播時也要用模擬時間（step-16）。</p></details>
 
-<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step03.html">← Step 3</a><span class="off">Step 5（還沒寫）→</span></nav>
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step03.html">← Step 3</a><a href="step05.html">Step 5 →</a></nav>
 </div>
 <script>
 // Line numbers for source excerpts: line i of an excerpt shows (data-start + i),
