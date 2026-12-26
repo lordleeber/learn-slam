@@ -145,3 +145,14 @@ def test_position_mode_refused_fails_after_timeout():
     t = fly_to_hold(ms)
     out = ms.step(t + 10.5, pos(z=-2.5), st(OFF, 2), False)
     assert out.done and "Position mode" in out.failed
+
+
+def test_an_event_due_on_the_last_tick_of_the_hold_still_comes_out():
+    # self-review: the land Output used to drop the actions of that tick
+    ms = m.HoldMission(hold_s=60, events=[(59.97, "param set EKF2_EV_CTRL 0")])
+    t = fly_to_hold(ms)
+    ms.step(t, pos(z=-2.5), st(POS, 2), False)
+    ms.step(t + 59.95, pos(z=-2.5), st(POS, 2), False)
+    out = ms.step(t + 60.0, pos(z=-2.5), st(POS, 2), False)
+    assert out.phase == "land"
+    assert out.actions == ["param set EKF2_EV_CTRL 0"]

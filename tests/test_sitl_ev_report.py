@@ -89,3 +89,21 @@ def test_drift_is_distance_from_the_truth_at_hold_start():
 def test_required_and_forbidden_flags():
     assert set(r.EV_FLAGS) == {"cs_ev_pos", "cs_ev_vel", "cs_ev_hgt", "cs_ev_yaw"}
     assert set(r.GPS_FLAGS) == {"cs_gnss_pos", "cs_gnss_vel", "cs_gps_hgt"}
+
+
+def test_posctl_exit_counts_only_px4_leaving_by_itself():
+    # self-review: the node's own NAV_LAND at the hold's planned end is not
+    # "Position mode could not be held"
+    nav_t = np.array([0.0, 10.0, 20.0, 70.0, 75.0])
+    nav = np.array([14, 2, 2, 18, 18])
+    assert r.posctl_exit_after(nav_t, nav, after=50.0, planned_end=70.0) is None
+    nav = np.array([14, 2, 2, 1, 18])
+    assert r.posctl_exit_after(nav_t, nav, after=50.0, planned_end=80.0) == (70.0, 1)
+    assert r.posctl_exit_after(nav_t, nav, after=50.0, planned_end=60.0) is None
+
+
+def test_batch_flag_summary_uses_the_stretch_before_ev_off():
+    seg = lambda ev, gps: {"share_true": {**{k: ev for k in r.EV_FLAGS}, **{k: gps for k in r.GPS_FLAGS}}}
+    plain = {"flags": [seg(1.0, 0.0)]}
+    neg = {"flags": [seg(1.0, 0.0), seg(0.03, 0.0)], "ev_off": {"at_px4_s": 1.0}}
+    assert r.flag_summary([plain, neg]) == (1.0, 0.0)

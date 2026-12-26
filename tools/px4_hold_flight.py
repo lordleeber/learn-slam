@@ -133,8 +133,10 @@ class HoldFlight(Node):
             rc, text = p.returncode, (p.stdout + p.stderr)[-400:]
         except (OSError, subprocess.TimeoutExpired) as e:
             rc, text = -1, str(e)[:400]
+        done = self.sim_s()
         with self.lock:
-            self.event_log.append({"sim_s": now, "action": action, "rc": rc, "output": text})
+            self.event_log.append({"sim_s": now, "done_sim_s": done, "action": action, "rc": rc,
+                                   "output": text})
         self.get_logger().info(f"action '{action}' -> rc {rc}")
 
     def tick(self):

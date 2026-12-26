@@ -112,7 +112,7 @@ start_sim_sih() {  # dir port dom -> sets SIM_PGS
     ( cd "$d/px4" && exec setsid env ROS_DOMAIN_ID="$dom" PX4_UXRCE_DDS_PORT="$port" \
         PX4_SYS_AUTOSTART=10040 HEADLESS=1 "$PX4_BUILD/bin/px4" "$PX4_BUILD/etc" \
         -s etc/init.d-posix/rcS -d > "$d/px4.log" 2>&1 ) &
-    SIM_PGS=("$!")
+    track "$!"
 }
 
 # Gazebo (sitl_common.sh): the world with --headless-rendering for the
@@ -145,7 +145,7 @@ start_sim_gz() {  # dir port dom -> sets SIM_PGS; returns 1 if the world or PX4 
     px4_cmd "$d" param set NAV_DLL_ACT 0 >> "$d/px4_param.log" 2>&1 || return 1
     ( exec setsid env "${GENV[@]}" ROS_DOMAIN_ID="$dom" ROS_LOG_DIR="$d/roslog" \
         ros2 run ros_gz_bridge parameter_bridge "${GZ_BRIDGE_TOPICS[@]}" > "$d/bridge.log" 2>&1 ) &
-    SIM_PGS+=("$!")
+    track "$!"
 }
 
 RUN_NO=0
@@ -164,7 +164,7 @@ run_one() {  # i
     SIM_PGS=()
     local started=yes
     "start_sim_$SIM" "$d" "$port" "$dom" || started=no
-    ACTIVE+=("${SIM_PGS[@]}")
+    # start_gz_world / start_px4 / track put each group in ACTIVE as it starts
     local topics=("${TOPICS_PX4[@]}")
     [[ $SIM == gz ]] && topics+=("${TOPICS_GZ[@]}")
     ( exec setsid env ROS_DOMAIN_ID="$dom" ROS_LOG_DIR="$d/roslog" ros2 bag record -s mcap \
@@ -179,7 +179,7 @@ run_one() {  # i
         if (( $(date +%s) >= deadline )); then status=timeout; break; fi
         local g
         for g in "$agent_pg" "${SIM_PGS[@]}" "$rec_pg"; do
-            if gone "$g"; then status=start_failed; echo "  a process ended early (group $g)" >&2; break 2; fi
+            if dead "$g"; then status=start_failed; echo "  a process ended early (group $g)" >&2; break 2; fi
         done
         sleep 0.5
     done

@@ -8,6 +8,13 @@
 ACTIVE=()
 LEFT=()
 gone() { ! kill -0 -- "-$1" 2>/dev/null; }
+# dead: neither the group nor its first process is there. Right after
+# `( exec setsid prog ) &` the group may not exist yet (setsid has not run)
+# while the process does: "gone" alone would call a healthy start dead.
+dead() { gone "$1" && ! kill -0 "$1" 2>/dev/null; }
+# track: a group just started belongs to this run (SIM_PGS) and is stopped on
+# a signal (ACTIVE) from that moment, also while start-up is still waiting
+track() { SIM_PGS+=("$1"); ACTIVE+=("$1"); }
 kill_group() {  # pgid [signal [grace_s]]: signal (TERM), grace (10 s), KILL; 0 once empty
     local g=$1 sig=${2:-TERM} grace=${3:-10} i
     # `( exec setsid ... ) &` makes the group only once setsid has run: a
@@ -24,7 +31,8 @@ kill_group() {  # pgid [signal [grace_s]]: signal (TERM), grace (10 s), KILL; 0 
         kill "-$sig" "$g" 2>/dev/null || return 0
         for i in $(seq 1 $((grace * 5))); do kill -0 "$g" 2>/dev/null || return 0; sleep 0.2; done
         kill -KILL "$g" 2>/dev/null || return 0
-        return 0
+        for i in $(seq 1 25); do kill -0 "$g" 2>/dev/null || return 0; sleep 0.2; done
+        return 1
     fi
     kill "-$sig" -- "-$g" 2>/dev/null || return 0
     for i in $(seq 1 $((grace * 5))); do gone "$g" && return 0; sleep 0.2; done
@@ -83,7 +91,7 @@ gz_genv() {  # partition [models dir, default the repo's sim/models] -> sets GEN
 # dies before its clock topic appears is started again, up to 3 tries in
 # all; the count goes to <run>/gz_start_attempts. A world that dies later is
 # a failed run as before.
-start_gz_world() {  # dir world [rendering yes|no] -> appends the group to SIM_PGS; 1 if it never came up
+start_gz_world() {  # dir world [rendering yes|no] -> appends the group to SIM_PGS (and ACTIVE); 1 if it never came up
     local d=$1 world=$2 rendering=${3:-yes} i up=no topics try g
     local -a flags=(-s -r -v 2)
     [[ $rendering == yes ]] && flags+=(--headless-rendering)
@@ -92,12 +100,13 @@ start_gz_world() {  # dir world [rendering yes|no] -> appends the group to SIM_P
         ( exec setsid env "${GENV[@]}" gz sim "${flags[@]}" "$PX4_GZ_WORLDS/$world.sdf" \
             > "$d/gz.log" 2>&1 ) &
         g=$!
+        ACTIVE+=("$g")
         # read the whole list first: `gz topic -l | grep -q` under pipefail
         # can fail with SIGPIPE although the topic is there
         for i in $(seq 1 120); do
             topics=$(env "${GENV[@]}" gz topic -l 2>/dev/null || true)
             if grep -q "^/world/$world/clock" <<< "$topics"; then up=yes; break 2; fi
-            if gone "$g" && ! kill -0 "$g" 2>/dev/null; then break; fi
+            if dead "$g"; then break; fi
             sleep 0.5
         done
         kill_group "$g" INT || true
@@ -107,18 +116,18 @@ start_gz_world() {  # dir world [rendering yes|no] -> appends the group to SIM_P
     SIM_PGS+=("$g")
     [[ $up == yes ]]
 }
-start_px4() {  # dir port dom NAME=VALUE... -> appends the group to SIM_PGS; 1 if it never started
+start_px4() {  # dir port dom NAME=VALUE... -> appends the group to SIM_PGS (and ACTIVE); 1 if it never started
     local d=$1 port=$2 dom=$3 i up=no
     shift 3
     mkdir -p "$d/px4"
     ( cd "$d/px4" && exec setsid env "${GENV[@]}" ROS_DOMAIN_ID="$dom" PX4_UXRCE_DDS_PORT="$port" \
         HEADLESS=1 "$@" "$PX4_BUILD/bin/px4" "$PX4_BUILD/etc" -s etc/init.d-posix/rcS -d \
         > "$d/px4.log" 2>&1 ) &
-    SIM_PGS+=("$!")
     local g=$!
+    track "$g"
     for i in $(seq 1 120); do
         if grep -q "Startup script returned successfully" "$d/px4.log" 2>/dev/null; then up=yes; break; fi
-        if gone "$g"; then return 1; fi
+        if dead "$g"; then return 1; fi
         sleep 0.5
     done
     [[ $up == yes ]]

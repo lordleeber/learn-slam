@@ -124,6 +124,8 @@ read_back() {  # dir -> writes px4_params.json; 1 if a reboot parameter is wrong
             else
                 px4_cmd "$d" param set "$name" "$want" >> "$d/px4_param.log" 2>&1 || bad=1
                 got=$(px4_cmd "$d" param show "$name" 2>/dev/null | awk -v n="$name" '$0 ~ n" \\[" { print $NF; exit }' || true)
+                # compare again: a set that did not take must not pass (self-review)
+                awk -v a="$got" -v b="$want" 'BEGIN { exit !(a != "" && a + 0 == b + 0) }' || bad=1
             fi
         fi
         (( first )) || echo "," >> "$d/px4_params.json.tmp"
@@ -147,7 +149,7 @@ start_sim() {  # dir port dom -> sets SIM_PGS; 1 if something never came up
     ( exec setsid env "${GENV[@]}" ROS_DOMAIN_ID="$dom" ROS_LOG_DIR="$d/roslog" \
         ros2 run ros_gz_bridge parameter_bridge "/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock" \
         > "$d/bridge.log" 2>&1 ) &
-    SIM_PGS+=("$!")
+    track "$!"
 }
 
 RUN_NO=0
@@ -166,7 +168,7 @@ run_one() {  # i
     SIM_PGS=()
     local started=yes
     start_sim "$d" "$port" "$dom" || started=no
-    ACTIVE+=("${SIM_PGS[@]}")
+    # start_gz_world / start_px4 / track put each group in ACTIVE as it starts
     ( exec setsid env ROS_DOMAIN_ID="$dom" ROS_LOG_DIR="$d/roslog" ros2 bag record -s mcap \
         -o "$d/bag" "${TOPICS[@]}" > "$d/bag_record.log" 2>&1 ) &
     rec_pg=$!; ACTIVE+=("$rec_pg")
@@ -178,7 +180,7 @@ run_one() {  # i
     while [[ $status == ok ]] && kill -0 "$flight_pg" 2>/dev/null; do
         if (( $(date +%s) >= deadline )); then status=timeout; break; fi
         for g in "$agent_pg" "${SIM_PGS[@]}" "$rec_pg"; do
-            if gone "$g"; then status=start_failed; echo "  a process ended early (group $g)" >&2; break 2; fi
+            if dead "$g"; then status=start_failed; echo "  a process ended early (group $g)" >&2; break 2; fi
         done
         sleep 0.5
     done

@@ -84,6 +84,26 @@ def first_false_after(t, v, after):
     return float(t[i[0]]) if len(i) else None
 
 
+def posctl_exit_after(nav_t, nav, after, planned_end):
+    """(time, nav_state) of the first exit from POSCTL after `after` and before
+    the hold's planned end, or None. An exit at or after planned_end is the
+    node's own NAV_LAND, not PX4 failing to hold (self-review)."""
+    nav_t, nav = np.asarray(nav_t, float), np.asarray(nav)
+    i = np.flatnonzero((nav_t > after) & (nav != NAV_POSCTL))
+    if len(i) == 0 or nav_t[i[0]] >= planned_end:
+        return None
+    return float(nav_t[i[0]]), int(nav[i[0]])
+
+
+def flag_summary(reps):
+    """(lowest EV-flag share, highest GPS-flag share) over the runs, from each
+    run's last flag stretch, or, in a run with an ev_off event, from the
+    stretch before it (after it the EV flags are meant to be false)."""
+    segs = [x["flags"][0 if "ev_off" in x else -1]["share_true"] for x in reps]
+    return (min(min(f[k] for k in EV_FLAGS) for f in segs),
+            max(max(f[k] for k in GPS_FLAGS) for f in segs))
+
+
 def drift(t, xy, t0, t1):
     t, xy = np.asarray(t, float), np.asarray(xy, float)
     w = (t >= t0) & (t <= t1)
@@ -127,7 +147,10 @@ def report_run(run_dir):
     hw = flight.get("hold_window_s") or [None, None]
     if hw[0] is not None:
         rep["hold_start_px4_minus_node_s"] = round(t0 - hw[0], 3)   # both Gazebo time
-    events = [(e["sim_s"] - (hw[0] or 0.0) + t0, e["action"], e.get("rc")) for e in flight.get("events", [])]
+    # an event is placed where its PX4 command had finished (the node records
+    # both; `failure` can take up to 1 s), in PX4 time: node time - hold start + t0
+    events = [(e.get("done_sim_s", e["sim_s"]) - (hw[0] or 0.0) + t0, e["action"], e.get("rc"))
+              for e in flight.get("events", [])]
     rep["events"] = [{"px4_s": round(a, 3), "action": b, "rc": c} for a, b, c in events]
     # flags: the whole window, and split at the events
     cuts = [t0] + [a for a, _, _ in events if t0 < a < t1] + [t1]
@@ -174,13 +197,14 @@ def report_run(run_dir):
         a = ev_off[0]
         tf = fl["timestamp"] * 1e-6
         nav_t, nav = st["timestamp"] * 1e-6, st["nav_state"]
-        left = np.flatnonzero((nav_t > t0) & (nav != NAV_POSCTL))
+        left = posctl_exit_after(nav_t, nav, a, t0 + float(flight.get("hold_s") or np.inf))
         rep["ev_off"] = {
             "at_px4_s": round(a, 3),
             "flag_false_after_s": {f: (None if (x := first_false_after(tf, fl[f], a)) is None else round(x - a, 3))
                                    for f in EV_FLAGS},
-            "left_posctl_after_s": round(float(nav_t[left[0]]) - a, 3) if len(left) else None,
-            "nav_state_after": int(nav[left[0]]) if len(left) else None,
+            "left_posctl_after_s": round(left[0] - a, 3) if left else None,
+            "nav_state_after": left[1] if left else None,
+            "node_saw_left_posctl": flight.get("left_posctl"),
             "xy_valid_false_after_s": (None if (x := first_false_after(te, est["xy_valid"], a)) is None
                                        else round(x - a, 3)),
         }
@@ -204,9 +228,7 @@ def main(argv=None):
         s["drift_truth_max_m"] = [round(x["drift_truth"]["max"], 4) for x in done]
         s["est_error_median_m"] = [round(x["est_error"]["horizontal"]["median"], 4) for x in done]
         s["est_error_max_m"] = [round(x["est_error"]["horizontal"]["max"], 4) for x in done]
-        last = [x["flags"][-1]["share_true"] for x in done]
-        s["ev_flags_true_share_min"] = min(min(f[k] for k in EV_FLAGS) for f in last)
-        s["gps_flags_true_share_max"] = max(max(f[k] for k in GPS_FLAGS) for f in last)
+        s["ev_flags_true_share_min"], s["gps_flags_true_share_max"] = flag_summary(done)
     (a.batch / "report.json").write_text(json.dumps(s, indent=2) + "\n")
     print(json.dumps({k: v for k, v in s.items() if k != "runs"}))
     return 0

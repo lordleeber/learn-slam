@@ -84,6 +84,7 @@ class HoldMission:
             self.t0 = now
         if now - self.t0 > self.timeout:
             return self._fail(f"timeout after {self.timeout:.0f} s in phase {self.phase}")
+        carry = []
         if self.phase == "takeoff" and s.nav_state != NAV_OFFBOARD:
             return self._fail(f"PX4 left offboard (nav_state {s.nav_state}) during takeoff")
 
@@ -148,8 +149,9 @@ class HoldMission:
                     return out
                 self.phase = "land"
                 self.hold_window[1] = now
+                carry = out.actions        # an event due on this last tick still runs (self-review)
 
-        out = Output("land")
+        out = Output("land", actions=carry)
         if s.nav_state not in PX4_LANDING and s.arming_state == ARMED and self._due(now, CMD_NAV_LAND):
             out.commands.append(Command(CMD_NAV_LAND))
         if landed and s.arming_state == DISARMED:

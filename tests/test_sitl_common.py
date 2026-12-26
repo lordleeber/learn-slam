@@ -100,3 +100,22 @@ def test_rendering_flag(fake):
     (st / "starts").unlink()
     p = start({**env, "CRASHES": "0"}, run2)
     assert "--headless-rendering" in (run2 / "gz.log").read_text()
+
+
+def test_dead_is_false_for_a_group_still_being_made():
+    # self-review: start_px4 and the run loops asked `gone` right after the
+    # spawn and could call a healthy start failed
+    p = bash("declare -F dead >/dev/null || exit 3; ( exec setsid sleep 3 ) & g=$!; if dead $g; then echo dead; else echo alive; fi; "
+             "kill_group $g INT 2")
+    assert p.returncode == 0, p.stderr
+    assert p.stdout.strip() == "alive"
+
+
+def test_kill_group_reports_a_process_it_could_not_stop(tmp_path):
+    # self-review: the single-process fallback returned 0 after KILL without
+    # checking; a process that never formed its group and survives must be
+    # reported (here: a process that is not a group leader and ignores INT,
+    # and `kill` is replaced so that KILL does not reach it)
+    p = bash("trap '' INT; sleep 30 & g=$!; kill() { [[ $1 == -KILL ]] && return 0; builtin kill \"$@\"; }; "
+             "rc=0; kill_group $g INT 1 || rc=$?; builtin kill -9 $g; echo rc=$rc")
+    assert "rc=1" in p.stdout, p.stdout + p.stderr
