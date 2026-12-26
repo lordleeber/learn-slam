@@ -50,7 +50,8 @@ struct TrackOutput {
   // the active map and initialises it again (its first keyframe), at a loop
   // correction and the end of a global BA (Map::InformNewBigChange), and at
   // IMU initialisation, its refinements, the monocular scale refinement and an
-  // inertial map merge (Map::ApplyScaledRotation, counted by
+  // inertial map merge (Map::ApplyScaledRotation), and when the full
+  // inertial BA ends LocalMapping::InitializeIMU (both counted by
   // patches/orbslam3/0005). Poses before and after are in different world
   // frames; the node records the frame (stats), it does not change what it
   // publishes. (Not System::MapChanged(): it misses the IMU initialisation;

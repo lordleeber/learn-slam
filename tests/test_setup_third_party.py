@@ -447,6 +447,31 @@ def test_orbslam3_patch_0005_reports_world_frame_changes_not_every_local_ba():
         assert what in system_cc, what
 
 
+def test_orbslam3_patch_0005_also_counts_the_full_inertial_ba_map_update():
+    # Measured in step-3 (investigation, instrumented copy, 12 inertial runs):
+    # LocalMapping::InitializeIMU moves the map twice. First
+    # ApplyScaledRotation (counted), then, 0.05-0.85 s later, the full
+    # inertial BA's "Updating map" block replaces every keyframe pose with the
+    # BA result. The big jumps (1.2-22 m) all came one frame after the second,
+    # which nothing counted, so the mark came up to 0.85 s early. Counting the
+    # end of InitializeIMU too: 38 of 45 jumps on a mark, none unmarked.
+    patch = (SCRIPTS.parent / "patches" / "orbslam3" / "0005-system-getter-for-map-change.patch").read_text()
+    files = re.split(r"^diff --git ", patch, flags=re.M)[1:]
+    by_file = {f.split()[0][2:]: f for f in files}
+    lm = by_file.get("src/LocalMapping.cc")
+    assert lm, "patch 0005 does not touch LocalMapping.cc"
+    hunks = re.split(r"^@@", lm, flags=re.M)[1:]
+    # the increment sits in InitializeIMU (hunk header names the function),
+    # right before the map's own IncreaseChangeIndex at its end
+    hits = [h for h in hunks if "InitializeIMU" in h.splitlines()[0]
+            and any(l.startswith("+") and "IncreaseScaledRotationIdx()" in l for l in h.splitlines())]
+    assert hits, "InitializeIMU's map update is not counted"
+    body = hits[0].splitlines()
+    i = next(k for k, l in enumerate(body) if l.startswith("+") and "IncreaseScaledRotationIdx()" in l)
+    assert any("IncreaseChangeIndex" in l for l in body[i + 1:i + 3]), "not at the end of InitializeIMU"
+    assert "IncreaseScaledRotationIdx" in "\n".join(l for l in by_file["include/Map.h"].splitlines() if l.startswith("+"))
+
+
 def test_interrupted_vocabulary_unpack_does_not_block_the_next_run(orb_world, tmp_path):
     # Review finding (step-2): the unpack wrote Vocabulary/ORBvoc.txt.partial
     # INSIDE the source tree; upstream's .gitignore does not ignore it (it has

@@ -10,44 +10,55 @@ map id, new first keyframe; measured: six times on MH_01 mono-inertial before
 the IMU initialisation), (b) at a loop correction and at the end of a global BA
 (Map::InformNewBigChange), (c) at IMU initialisation and its two refinements,
 the monocular scale refinement and an inertial map merge
-(Map::ApplyScaledRotation, LocalMapping.cc / LoopClosing.cc). Measured on
+(Map::ApplyScaledRotation, LocalMapping.cc / LoopClosing.cc), and once more
+at the end of LocalMapping::InitializeIMU, where the full inertial BA's
+result replaces every keyframe pose (measured: 0.05-0.85 s after
+ApplyScaledRotation, and the big jumps of the stream come one frame after
+it, not after ApplyScaledRotation). Measured on
 EuRoC, the published poses jump by up to several metres there.
 System::MapChanged() reads only (b), so it misses the IMU initialisation;
 Map::GetMapChangeIndex() is bumped by every local BA as well (Optimizer.cc),
 so it "changes" every few frames (measured: hundreds of times per run).
-Nothing counts (c): add a counter in Map::ApplyScaledRotation, and one
+Nothing counts (c): add a counter, incremented in Map::ApplyScaledRotation
+and at the end of LocalMapping::InitializeIMU, and one
 read-only System getter for (a), (b), (c), since Atlas is private in System.
 No behaviour change: nothing in ORB-SLAM3 reads the counter or calls the
 getters.
+
 diff --git a/include/Map.h b/include/Map.h
-index 0e0a49c..d934d26 100644
+index 0e0a49c..14c90bf 100644
 --- a/include/Map.h
 +++ b/include/Map.h
-@@ -80,6 +80,8 @@ public:
+@@ -80,6 +80,11 @@ public:
      void SetReferenceMapPoints(const std::vector<MapPoint*> &vpMPs);
      void InformNewBigChange();
      int GetLastBigChangeIdx();
-+    // learn-slam patch 0005: how many times ApplyScaledRotation moved this map
++    // learn-slam patch 0005: how many times this map was moved as a whole at
++    // IMU initialisation and its kin (ApplyScaledRotation, and the full
++    // inertial BA's map update at the end of LocalMapping::InitializeIMU)
 +    int GetScaledRotationIdx();
++    void IncreaseScaledRotationIdx();
  
      std::vector<KeyFrame*> GetAllKeyFrames();
      std::vector<MapPoint*> GetAllMapPoints();
-@@ -185,6 +187,10 @@ protected:
+@@ -185,6 +190,12 @@ protected:
  
      // Index related to a big change in the map (loop closure, global BA)
      int mnBigChangeIdx;
 +    // learn-slam patch 0005: incremented by ApplyScaledRotation (IMU
-+    // initialisation, VIBA 1/2, scale refinement, inertial map merge), which
-+    // nothing else counts. Not serialised: only read while running.
++    // initialisation, VIBA 1/2, scale refinement, inertial map merge) and by
++    // IncreaseScaledRotationIdx (end of LocalMapping::InitializeIMU, after the
++    // full inertial BA replaced the keyframe poses), which nothing else
++    // counts. Not serialised: only read while running.
 +    int mnScaledRotationIdx = 0;
  
  
      // View of the map in aerial sight (for the AtlasViewer)
 diff --git a/include/System.h b/include/System.h
-index a8c8508..83ea760 100644
+index a8c8508..055eb7f 100644
 --- a/include/System.h
 +++ b/include/System.h
-@@ -180,6 +180,19 @@ public:
+@@ -180,6 +180,21 @@ public:
      // camera's). Only meaningful in the IMU modes. Call it right after
      // TrackStereo/TrackMonocular, from the same thread.
      Sophus::SE3f GetCurrentFrameImuPose();
@@ -57,7 +68,9 @@ index a8c8508..83ea760 100644
 +    // (Map::GetInitKFid, the map's first keyframe); (b) at a loop correction and at the end of a global BA
 +    // (Map::InformNewBigChange): big_change_idx; (c) at IMU initialisation,
 +    // VIBA 1/2, monocular scale refinement and an inertial map merge
-+    // (Map::ApplyScaledRotation, counted by this patch): scaled_rotation_idx.
++    // (Map::ApplyScaledRotation), and again when the full inertial BA at the
++    // end of LocalMapping::InitializeIMU replaces the keyframe poses (both
++    // counted by this patch): scaled_rotation_idx.
 +    // Any of them changing means poses before and after are in
 +    // different frames. Neither System::MapChanged() (only (b)) nor
 +    // Map::GetMapChangeIndex() (also bumped by every local BA) says that.
@@ -67,14 +80,36 @@ index a8c8508..83ea760 100644
      std::vector<MapPoint*> GetTrackedMapPoints();
      std::vector<cv::KeyPoint> GetTrackedKeyPointsUn();
  
+diff --git a/src/LocalMapping.cc b/src/LocalMapping.cc
+index 53df332..3539e05 100644
+--- a/src/LocalMapping.cc
++++ b/src/LocalMapping.cc
+@@ -1421,6 +1421,10 @@ void LocalMapping::InitializeIMU(float priorG, float priorA, bool bFIBA)
+     mpTracker->mState=Tracking::OK;
+     bInitializing = false;
+ 
++    // learn-slam patch 0005: the full inertial BA above replaced every
++    // keyframe pose (0.05-0.85 s after ApplyScaledRotation, measured on
++    // EuRoC): the world frame of the published poses moved a second time
++    mpAtlas->GetCurrentMap()->IncreaseScaledRotationIdx();
+     mpCurrentKeyFrame->GetMap()->IncreaseChangeIndex();
+ 
+     return;
 diff --git a/src/Map.cc b/src/Map.cc
-index f1f8cd0..c40e128 100644
+index f1f8cd0..fd3af0b 100644
 --- a/src/Map.cc
 +++ b/src/Map.cc
-@@ -144,6 +144,13 @@ int Map::GetLastBigChangeIdx()
+@@ -144,6 +144,20 @@ int Map::GetLastBigChangeIdx()
      return mnBigChangeIdx;
  }
  
++void Map::IncreaseScaledRotationIdx()
++{
++    // learn-slam patch 0005 (see Map.h)
++    unique_lock<mutex> lock(mMutexMap);
++    mnScaledRotationIdx++;
++}
++
 +int Map::GetScaledRotationIdx()
 +{
 +    // learn-slam patch 0005 (see Map.h)
@@ -85,7 +120,7 @@ index f1f8cd0..c40e128 100644
  vector<KeyFrame*> Map::GetAllKeyFrames()
  {
      unique_lock<mutex> lock(mMutexMap);
-@@ -252,6 +259,7 @@ bool Map::IsBad()
+@@ -252,6 +266,7 @@ bool Map::IsBad()
  void Map::ApplyScaledRotation(const Sophus::SE3f &T, const float s, const bool bScaledVel)
  {
      unique_lock<mutex> lock(mMutexMap);
