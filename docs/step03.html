@@ -164,7 +164,7 @@ summary{cursor:pointer;font-weight:600}
 <tr><td>wrapper</td><td>把一個函式庫包成 ROS 節點的那層程式：訂閱感測器 topic、呼叫函式庫、把結果發成 topic</td><td>原本打算用現成的（Mechazo11），最後自己寫了一個（§5）</td></tr>
 </table></div></div>
 
-<div class="box"><b>這一章停在哪個版本</b>還沒合併：章裡的節錄取自 <code>step-3</code> 分支。合併後會改成釘在合併 commit。</div>
+<div class="box"><b>這一章停在哪個版本</b>step-3 的合併 commit <code>e3484ac</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout e3484ac</code>。</div>
 
 <div class="box warn"><b>這一章的數字是在哪台機器量的</b>和 step-2 同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、15.7 GiB RAM、沒有 GPU），容器在兩步之間重建過，套件與資料都照 repo 重新抓、重新建。這台的 <code>python3</code> 是 3.13，§3 會講它造成的坑。</div>
 
@@ -269,7 +269,7 @@ sys	0m0.165s</pre></div>
 <tr><td>裝在哪</td><td><code>/opt/ros/jazzy</code>（整台機器共用）</td><td><code>third_party/opt/ros2/</code>（跟著 repo，不動系統）</td></tr>
 <tr><td>少了什麼</td><td>—</td><td>只有 desktop 那一組套件：沒有 <code>cv_bridge</code>，也沒有 colcon（§5、§6 會碰到）</td></tr>
 </table></div>
-<figure class="code" data-src="scripts/setup_third_party.sh" data-rev="WORKTREE"><figcaption><code>scripts/setup_third_party.sh:407–437</code>（工作目錄）— 下載、核對 sha256、解開到暫存目錄再搬過去</figcaption><pre data-start="407" data-hl="412,424,431"><code>do_archive() {
+<figure class="code" data-src="scripts/setup_third_party.sh" data-rev="e3484ac35f4b27c0db401b9b83d9094eb3ad8edf"><figcaption><code>scripts/setup_third_party.sh:407–437</code>（e3484ac）— 下載、核對 sha256、解開到暫存目錄再搬過去</figcaption><pre data-start="407" data-hl="412,424,431"><code>do_archive() {
     local name=$1 url=${F[$1.url]} sha=${F[$1.sha256]} check=${F[$1.check]}
     local dl=$TP/downloads dest=$TP/opt/$name stamp=$TP/stamps/$name
     local file=$dl/${url##*/} want have
@@ -305,7 +305,7 @@ sys	0m0.165s</pre></div>
 
 <h3>scripts/ros2-jazzy.apt 是怎麼來的</h3>
 <p>ROS 2 文件說，二進位包要先用 <code>rosdep</code> 裝系統相依。這台機器的 apt 裡沒有 rosdep（它也在 packages.ros.org 上），所以從 PyPI 裝一份在暫存的 venv 裡，用模擬模式（<code>-s</code>）只列出要裝什麼：</p>
-<figure class="code" data-src="scripts/ros2-jazzy.apt" data-rev="WORKTREE"><figcaption><code>scripts/ros2-jazzy.apt:5–15</code>（工作目錄）— 檔頭：怎麼產生、拿掉了哪四個、為什麼</figcaption><pre data-start="5" data-hl="7,12"><code># Generated 2026-12-25 the way the ROS 2 docs say for the binary archive
+<figure class="code" data-src="scripts/ros2-jazzy.apt" data-rev="e3484ac35f4b27c0db401b9b83d9094eb3ad8edf"><figcaption><code>scripts/ros2-jazzy.apt:5–15</code>（e3484ac）— 檔頭：怎麼產生、拿掉了哪四個、為什麼</figcaption><pre data-start="5" data-hl="7,12"><code># Generated 2026-12-25 the way the ROS 2 docs say for the binary archive
 # ("Installing ROS 2 on Ubuntu (binary)"), with rosdep 0.26 from PyPI:
 #   rosdep install --rosdistro jazzy --os=ubuntu:noble -s -y --ignore-src \
 #     --from-paths third_party/opt/ros2/share \
@@ -340,7 +340,7 @@ The C extension '(...)/site-packages/_rclpy_pybind11.cpython-313-x86_64-linux-gn
 <tr><td><code>No module named 'rclpy._rclpy_pybind11'</code></td><td>二進位包是給 Ubuntu 24.04 的 Python 3.12 編的，裡面的 <code>ros2</code> 指令和 setup 檔都跑 <code>python3</code>；這台容器用 update-alternatives 把 <code>python3</code> 指到了 3.13</td><td><code>python3</code> 不是 3.12 時，在 PATH 最前面放一個 <code>python3 → python3.12</code> 的連結</td></tr>
 <tr><td>和網路上別的 ROS 2 節點互相發現</td><td>ROS 2 預設在整個區網做 discovery</td><td>沒指定的話設 <code>ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST</code></td></tr>
 </table></div>
-<figure class="code" data-src="scripts/ros2_env.sh" data-rev="WORKTREE"><figcaption><code>scripts/ros2_env.sh:33–43</code>（工作目錄）— Python 版本與 set -u</figcaption><pre data-start="33" data-hl="37,40"><code>if [[ $(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2&gt;/dev/null) != 3.12 ]]; then
+<figure class="code" data-src="scripts/ros2_env.sh" data-rev="e3484ac35f4b27c0db401b9b83d9094eb3ad8edf"><figcaption><code>scripts/ros2_env.sh:33–43</code>（e3484ac）— Python 版本與 set -u</figcaption><pre data-start="33" data-hl="37,40"><code>if [[ $(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2&gt;/dev/null) != 3.12 ]]; then
     # in this checkout, not a shared /tmp folder another user could own
     _ls_shim=$_ls_repo/third_party/opt/pyshim
     mkdir -p "$_ls_shim"
@@ -408,7 +408,7 @@ pixels compared with the PNGs: 6 images, all equal                       <span c
 <figcaption>圖 3.2 — MH_01 第一張影像：bag 存的是整數奈秒 …555500，ASL 的 CSV 存的是經過 float64 的 …555584。1.4×10<sup>18</sup> 附近 float64 只能表示 256 的倍數，所以兩者最多差 128 ns，是同一個時刻。</figcaption>
 </figure>
 <p>原本以為 ASL 和 bag 的時間戳會逐 ns 相同，第一次轉檔時檢查工具就把兩段序列都判成不符、整個不留。看了數字才發現 bag 的時間戳都是整齊的 …500，ASL 的則是 …584、…456 這種：<b>產生 ASL 的那支程式把時間戳當成 double 處理過</b>。兩者描述的是同一個時刻，所以檢查改成允許半個格距（128 ns），報告裡照樣列出最大差與「完全相同」的筆數。</p>
-<figure class="code" data-src="tools/inspect_euroc_bag.py" data-rev="WORKTREE"><figcaption><code>tools/inspect_euroc_bag.py:37–38</code>（工作目錄）— 容許的差：半個 float64 格距</figcaption><pre data-start="37" data-hl="38"><code>IMU_TOL = 1e-9
+<figure class="code" data-src="tools/inspect_euroc_bag.py" data-rev="e3484ac35f4b27c0db401b9b83d9094eb3ad8edf"><figcaption><code>tools/inspect_euroc_bag.py:37–38</code>（e3484ac）— 容許的差：半個 float64 格距</figcaption><pre data-start="37" data-hl="38"><code>IMU_TOL = 1e-9
 STAMP_TOL_NS = 128  # half the float64 spacing at EuRoC's ~1.4e18 ns
 </code></pre></figure>
 <p>對後面的影響：128 ns 比 IMU 取樣間隔（5 ms）小四萬倍，評估時時間對齊的容許窗是 10 ms，都不受影響。要注意的是<b>同一個時刻在兩種格式裡的數字不一樣</b>：拿 bag 的時間戳去 CSV 裡「找一模一樣的那一列」會找不到。</p>
@@ -488,7 +488,7 @@ pgrep: no process left behind  <span class="n">4</span></pre></div>
 </figure>
 
 <h3 id="s6-1">① 雙目怎麼配對：同一個 header.stamp 才算一幀</h3>
-<figure class="code" data-src="ros2/learn_slam_orbslam3/src/node.cpp" data-rev="WORKTREE"><figcaption><code>ros2/learn_slam_orbslam3/src/node.cpp:164–179</code>（工作目錄）— 左右影像各自一個等待表，對到同一個時間戳才成對</figcaption><pre data-start="164" data-hl="164,165,166,167,168,169,170,171,172,173,174,175,176,177,178,179"><code>      auto&amp; mine = cam == 0 ? pend0_ : pend1_;
+<figure class="code" data-src="ros2/learn_slam_orbslam3/src/node.cpp" data-rev="e3484ac35f4b27c0db401b9b83d9094eb3ad8edf"><figcaption><code>ros2/learn_slam_orbslam3/src/node.cpp:164–179</code>（e3484ac）— 左右影像各自一個等待表，對到同一個時間戳才成對</figcaption><pre data-start="164" data-hl="164,165,166,167,168,169,170,171,172,173,174,175,176,177,178,179"><code>      auto&amp; mine = cam == 0 ? pend0_ : pend1_;
       auto&amp; other = cam == 0 ? pend1_ : pend0_;
       const int64_t t = to_ns(m-&gt;header.stamp);
       auto it = other.find(t);
@@ -529,7 +529,7 @@ pgrep: no process left behind  <span class="n">4</span></pre></div>
 </svg>
 <figcaption>圖 3.4 — EuRoC 的影像時間戳剛好和某一筆 IMU 相同；「≤」讓那一筆算給這一幀，不是下一幀。</figcaption>
 </figure>
-<figure class="code" data-src="ros2/learn_slam_orbslam3/include/learn_slam_orbslam3/imu_window.hpp" data-rev="WORKTREE"><figcaption><code>ros2/learn_slam_orbslam3/include/learn_slam_orbslam3/imu_window.hpp:56–73</code>（工作目錄）— 照範例的規則切 IMU 區間</figcaption><pre data-start="56" data-hl="63,66"><code>  std::vector&lt;ImuSample&gt; take(double t_frame) {
+<figure class="code" data-src="ros2/learn_slam_orbslam3/include/learn_slam_orbslam3/imu_window.hpp" data-rev="e3484ac35f4b27c0db401b9b83d9094eb3ad8edf"><figcaption><code>ros2/learn_slam_orbslam3/include/learn_slam_orbslam3/imu_window.hpp:56–73</code>（e3484ac）— 照範例的規則切 IMU 區間</figcaption><pre data-start="56" data-hl="63,66"><code>  std::vector&lt;ImuSample&gt; take(double t_frame) {
     std::vector&lt;ImuSample&gt; out;
     if (!started_) {
       // frame 0: keep only the last sample &lt;= t0 (the example's first_imu)
@@ -552,7 +552,7 @@ pgrep: no process left behind  <span class="n">4</span></pre></div>
 
 <h3 id="s6-3">③ ④ 發出去的是誰的位姿、哪個方向（G6）</h3>
 <p>從 ORB-SLAM3 v1.0 的原始碼確認：<code>TrackMonocular</code>／<code>TrackStereo</code> 回傳 <code>Sophus::SE3f</code>，就是 <code>mCurrentFrame</code> 的 <code>mTcw</code>：<b>T_c_w，把世界的點換到相機座標</b>。下游要的是反過來的「相機在世界裡在哪」。</p>
-<figure class="code" data-src="ros2/learn_slam_orbslam3/src/node.cpp" data-rev="WORKTREE"><figcaption><code>ros2/learn_slam_orbslam3/src/node.cpp:256–269</code>（工作目錄）— 狀態 OK 才發；相機模式取反矩陣</figcaption><pre data-start="256" data-hl="257,259"><code>      if (o.state != kOk) continue;
+<figure class="code" data-src="ros2/learn_slam_orbslam3/src/node.cpp" data-rev="e3484ac35f4b27c0db401b9b83d9094eb3ad8edf"><figcaption><code>ros2/learn_slam_orbslam3/src/node.cpp:256–269</code>（e3484ac）— 狀態 OK 才發；相機模式取反矩陣</figcaption><pre data-start="256" data-hl="257,259"><code>      if (o.state != kOk) continue;
       const Eigen::Isometry3d T = is_inertial(mode_) ? o.T_w_b : o.T_c_w.inverse();
       nav_msgs::msg::Odometry msg;
       msg.header.stamp = f.stamp;
@@ -577,7 +577,7 @@ pgrep: no process left behind  <span class="n">4</span></pre></div>
 
 <h4>為什麼要 patch 0004：T_c_b 不能直接讀設定檔</h4>
 <p>慣性模式要的是 IMU 的位姿 T_w_b ＝ T_w_c · T_c_b。直覺是從設定檔讀 <code>IMU.T_b_c1</code> 自己乘，但 ORB-SLAM3 的 <code>Settings.cc</code>（第 522–525 行）在雙目＋IMU、影像要校正時，會把它換成 <code>Tbc_ * T_r1_u1.inverse()</code>：相機座標已經是校正後的那一個。自己讀設定檔就差了那 0.62°。ORB-SLAM3 自己算 T_w_b 的地方（<code>Frame::GetImuPose()</code>）在私有成員 <code>mpTracker</code> 裡面，所以 patch 0004 只加一個唯讀的函式把它拿出來，ORB-SLAM3 裡沒有任何地方呼叫它，行為不變：</p>
-<figure class="code" data-src="patches/orbslam3/0004-system-getter-for-imu-pose.patch" data-rev="WORKTREE"><figcaption><code>patches/orbslam3/0004-system-getter-for-imu-pose.patch:38–43</code>（工作目錄）— patch 0004 加的函式（GPLv3）</figcaption><pre data-start="38" data-hl="42"><code>+Sophus::SE3f System::GetCurrentFrameImuPose()
+<figure class="code" data-src="patches/orbslam3/0004-system-getter-for-imu-pose.patch" data-rev="e3484ac35f4b27c0db401b9b83d9094eb3ad8edf"><figcaption><code>patches/orbslam3/0004-system-getter-for-imu-pose.patch:38–43</code>（e3484ac）— patch 0004 加的函式（GPLv3）</figcaption><pre data-start="38" data-hl="42"><code>+Sophus::SE3f System::GetCurrentFrameImuPose()
 +{
 +    // learn-slam patch 0004 (see System.h)
 +    unique_lock&lt;mutex&gt; lock(mMutexState);
@@ -594,7 +594,7 @@ pgrep: no process left behind  <span class="n">4</span></pre></div>
 <tr><td><code>Map::GetMapChangeIndex()</code></td><td>上面全部，<b>加上每一次 local BA</b>（<code>Optimizer.cc</code>）</td><td>第二批：MH_01 單目＋IMU 一次執行記了幾百次，最後一段只剩幾幀</td></tr>
 </table></div>
 <p>上面那幾種時刻，大部分有現成的值：新地圖看地圖 id，清掉重來看地圖的第一個關鍵影格（<code>GetInitKFid()</code>），迴環與全域 BA 看 <code>mnBigChangeIdx</code>。IMU 那一類沒有人數：IMU 初始化會先經過 <code>Map::ApplyScaledRotation()</code> 把地圖轉正、縮放，接著做一次全域慣性 BA，再用 BA 的結果把每個關鍵影格的位姿換掉，也就是<b>搬兩次</b>。所以 patch 0005 加一個計數器，在這兩個地方各加一，再加一個唯讀的函式把四個值一起拿出來。ORB-SLAM3 自己不讀這個計數器，行為不變：</p>
-<figure class="code" data-src="patches/orbslam3/0005-system-getter-for-map-change.patch" data-rev="WORKTREE"><figcaption><code>patches/orbslam3/0005-system-getter-for-map-change.patch:139–148</code>（工作目錄）— patch 0005 的唯讀函式（GPLv3）</figcaption><pre data-start="139" data-hl="147"><code>+void System::GetCurrentMapChange(unsigned long&amp; map_id, unsigned long&amp; init_kf_id,
+<figure class="code" data-src="patches/orbslam3/0005-system-getter-for-map-change.patch" data-rev="e3484ac35f4b27c0db401b9b83d9094eb3ad8edf"><figcaption><code>patches/orbslam3/0005-system-getter-for-map-change.patch:139–148</code>（e3484ac）— patch 0005 的唯讀函式（GPLv3）</figcaption><pre data-start="139" data-hl="147"><code>+void System::GetCurrentMapChange(unsigned long&amp; map_id, unsigned long&amp; init_kf_id,
 +                                 int&amp; big_change_idx, int&amp; scaled_rotation_idx)
 +{
 +    // learn-slam patch 0005 (see System.h)
@@ -606,7 +606,7 @@ pgrep: no process left behind  <span class="n">4</span></pre></div>
 +}
 </code></pre></figure>
 <p>引擎每追蹤一幀就讀一次，四個值有一個和上一幀不同，就把這一幀標成座標系變動：</p>
-<figure class="code" data-src="ros2/learn_slam_orbslam3/src/orbslam3_engine.cpp" data-rev="WORKTREE"><figcaption><code>ros2/learn_slam_orbslam3/src/orbslam3_engine.cpp:40–49</code>（工作目錄）— 和上一幀比（第一幀不算）</figcaption><pre data-start="40" data-hl="43"><code>    unsigned long map_id = 0, init_kf = 0;
+<figure class="code" data-src="ros2/learn_slam_orbslam3/src/orbslam3_engine.cpp" data-rev="e3484ac35f4b27c0db401b9b83d9094eb3ad8edf"><figcaption><code>ros2/learn_slam_orbslam3/src/orbslam3_engine.cpp:40–49</code>（e3484ac）— 和上一幀比（第一幀不算）</figcaption><pre data-start="40" data-hl="43"><code>    unsigned long map_id = 0, init_kf = 0;
     int big = 0, rot = 0;
     slam_.GetCurrentMapChange(map_id, init_kf, big, rot);   // patch 0005
     out.map_changed = have_map_ &amp;&amp;
@@ -622,7 +622,7 @@ pgrep: no process left behind  <span class="n">4</span></pre></div>
 
 <h3 id="s6-4">⑤ 節點怎麼知道 bag 放完了</h3>
 <p>bag 重播完，topic 就沒有訊息了，但節點不知道「完了」還是「暫時沒來」。<code>idle_exit_s</code> 參數：最後一則訊息之後過了這麼多秒，先把佇列裡剩下的影像全部處理完，再結束 spin、讓 ORB-SLAM3 Shutdown 並存軌跡。順序反過來（先 <code>rclcpp::shutdown()</code> 再處理）的話，worker 之後的 publish 會因為 context 已經關掉而失敗。</p>
-<figure class="code" data-src="ros2/learn_slam_orbslam3/src/node.cpp" data-rev="WORKTREE"><figcaption><code>ros2/learn_slam_orbslam3/src/node.cpp:208–224</code>（工作目錄）— 先處理完佇列（worker_done_），再 shutdown</figcaption><pre data-start="208" data-hl="208,209,210,211,212,213,214,215,216,217,218,219,220,221,222,223,224"><code>  void check_idle() {
+<figure class="code" data-src="ros2/learn_slam_orbslam3/src/node.cpp" data-rev="e3484ac35f4b27c0db401b9b83d9094eb3ad8edf"><figcaption><code>ros2/learn_slam_orbslam3/src/node.cpp:208–224</code>（e3484ac）— 先處理完佇列（worker_done_），再 shutdown</figcaption><pre data-start="208" data-hl="208,209,210,211,212,213,214,215,216,217,218,219,220,221,222,223,224"><code>  void check_idle() {
     if (!got_any_ || idle_done_) return;
     if (worker_done_) {  // drained: everything queued has been processed
       idle_done_ = true;
@@ -695,7 +695,7 @@ pgrep: no process left behind  <span class="n">4</span></pre></div>
 <tr><td>bag play → recorder（cam0，量延遲用）</td><td>同上</td><td>BEST_EFFORT（<code>qos_profile_sensor_data</code>）</td><td>只要到達時間；BEST_EFFORT 和任何發布者都相容</td></tr>
 <tr><td>節點 → recorder（odometry）</td><td>RELIABLE、VOLATILE、KEEP_LAST 100</td><td>預設一樣；<code>--qos-mismatch</code> 改成 TRANSIENT_LOCAL</td><td>下游（之後的轉換節點）不該漏位姿</td></tr>
 </table></div>
-<figure class="code" data-src="tools/odom_recorder.py" data-rev="WORKTREE"><figcaption><code>tools/odom_recorder.py:60–63</code>（工作目錄）— recorder 的 QoS 全部寫明，不用預設值</figcaption><pre data-start="60" data-hl="63"><code>    qos = QoSProfile(
+<figure class="code" data-src="tools/odom_recorder.py" data-rev="e3484ac35f4b27c0db401b9b83d9094eb3ad8edf"><figcaption><code>tools/odom_recorder.py:60–63</code>（e3484ac）— recorder 的 QoS 全部寫明，不用預設值</figcaption><pre data-start="60" data-hl="63"><code>    qos = QoSProfile(
         history=HistoryPolicy.KEEP_LAST, depth=a.depth,
         reliability=ReliabilityPolicy.RELIABLE if a.reliability == "reliable" else ReliabilityPolicy.BEST_EFFORT,
         durability=DurabilityPolicy.VOLATILE if a.durability == "volatile" else DurabilityPolicy.TRANSIENT_LOCAL)
