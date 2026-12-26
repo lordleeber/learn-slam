@@ -12,18 +12,21 @@ publishes over uXRCE-DDS and publishes what it returns:
 QoS (PX4 v1.17 uxrce_dds_client/utilities.hpp): PX4's writers are
 BEST_EFFORT + TRANSIENT_LOCAL, its readers BEST_EFFORT + VOLATILE, so this
 node uses BEST_EFFORT + VOLATILE both ways (compatible with both).
-The mission runs on PX4's clock (VehicleLocalPosition.timestamp), so a
-simulator slower than real time does not shorten the settle time; the
-caller (scripts/run_sitl_gps_square.sh) adds a wall-clock limit on top.
+The mission runs on this machine's monotonic clock, not on the timestamps
+PX4 sends: over uXRCE-DDS those are converted to the agent's clock, a few
+early ones are not converted at all (PX4's own boot time, ~20 s), and they
+drift when Gazebo runs slower than real time (seen 2026-12-26). A settle
+time in wall seconds is longer in simulated seconds, never shorter.
 
-Writes --out JSON: result ("done" or the failure), phase start times (PX4
-seconds) and the take-off point. Exit 0 = landed and disarmed, 1 = failed.
+Writes --out JSON: result ("done" or the failure), phase start times
+(monotonic wall seconds since the node started) and the take-off point. Exit 0 = landed and disarmed, 1 = failed.
 """
 import argparse
 import importlib.util
 import json
 import math
 import sys
+import time
 from pathlib import Path
 
 import rclpy
@@ -56,6 +59,7 @@ class SquareFlight(Node):
         self.landed = None
         self.phases = {}
         self.result = None
+        self.t_start = time.monotonic()
         self.create_subscription(VehicleLocalPosition,
                                  topic("/fmu/out/vehicle_local_position", VehicleLocalPosition),
                                  self.on_pos, QOS)
@@ -88,7 +92,7 @@ class SquareFlight(Node):
         if self.result is not None or self.pos is None or self.status is None:
             return
         p = self.pos
-        now = p.timestamp * 1e-6
+        now = time.monotonic() - self.t_start
         out = self.ms.step(
             now,
             mission.Position(p.x, p.y, p.z, p.vx, p.vy, p.vz, bool(p.xy_valid), bool(p.z_valid)),
@@ -97,7 +101,7 @@ class SquareFlight(Node):
             landed=bool(self.landed))
         if out.phase not in self.phases:
             self.phases[out.phase] = now
-            self.get_logger().info(f"phase {out.phase} at PX4 t={now:.2f} s")
+            self.get_logger().info(f"phase {out.phase} at t={now:.2f} s")
         if out.setpoint is not None:
             hb = OffboardControlMode()
             hb.timestamp = self.stamp_us()
@@ -134,7 +138,7 @@ def main(argv=None):
     ap.add_argument("--alt", type=float, default=5.0, help="height above take-off [m]")
     ap.add_argument("--tol", type=float, default=0.5, help="corner reached within [m]")
     ap.add_argument("--rate", type=float, default=20.0, help="setpoint rate [Hz]")
-    ap.add_argument("--timeout", type=float, default=300.0, help="mission limit, PX4 seconds")
+    ap.add_argument("--timeout", type=float, default=300.0, help="mission limit [s, wall]")
     args = ap.parse_args(argv)
     rclpy.init()
     node = SquareFlight(args)
@@ -143,7 +147,7 @@ def main(argv=None):
             rclpy.spin_once(node, timeout_sec=0.1)
     except KeyboardInterrupt:
         node.result = node.result or "interrupted"
-    res = {"result": node.result, "phases_px4_s": node.phases,
+    res = {"result": node.result, "phases_s": node.phases,
            "home": list(node.ms.home) if node.ms.home else None,
            "side_m": args.side, "alt_m": args.alt}
     args.out.parent.mkdir(parents=True, exist_ok=True)

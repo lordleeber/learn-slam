@@ -49,3 +49,25 @@ def test_env_without_px4_msgs_build_says_how_to_build_it(tmp_path):
     r = run(["bash", "-c", f'source "{SCRIPTS / "px4_env.sh"}" || exit 7'], env=env)
     assert r.returncode == 7
     assert "build_px4_msgs.sh" in r.stderr
+
+
+def test_env_adds_the_ros_gz_build_when_there(tmp_path):
+    inst = tmp_path / "inst"
+    (inst / "share" / "px4_msgs").mkdir(parents=True)
+    (inst / "share" / "px4_msgs" / "local_setup.bash").write_text("true\n")
+    rg = tmp_path / "rosgz"
+    (rg / "lib").mkdir(parents=True)
+    env = {"LEARN_SLAM_ROS2": str(fake_ros(tmp_path)), "LEARN_SLAM_PX4_MSGS": str(inst),
+           "LEARN_SLAM_ROS_GZ": str(rg), "AMENT_PREFIX_PATH": "/x", "LD_LIBRARY_PATH": "/y",
+           "PYTHONPATH": "/z"}
+    r = run(["bash", "-c", f'set -euo pipefail; source "{SCRIPTS / "px4_env.sh"}"; '
+             'echo "$AMENT_PREFIX_PATH|$LD_LIBRARY_PATH|$PYTHONPATH"'], env=env)
+    assert r.returncode == 0, r.stderr
+    a, l, p = r.stdout.strip().split("|")
+    assert a.split(":")[0] == str(rg)
+    assert l.split(":")[0] == str(rg / "lib")
+    assert p.split(":")[0] == str(rg / "lib" / "python3.12" / "site-packages")
+    # absent: nothing added, no error
+    env["LEARN_SLAM_ROS_GZ"] = str(tmp_path / "none")
+    r = run(["bash", "-c", f'source "{SCRIPTS / "px4_env.sh"}" && echo "$AMENT_PREFIX_PATH"'], env=env)
+    assert r.returncode == 0 and str(tmp_path / "none") not in r.stdout

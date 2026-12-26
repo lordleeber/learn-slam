@@ -90,3 +90,24 @@ def test_sih_run_that_times_out_is_recorded_and_cleaned_up(tmp_path):
     rj = json.loads((out / "run1" / "run.json").read_text())
     assert rj["status"] == "timeout"
     assert own_leftovers(out) == []
+
+
+BRIDGE = REPO / "build" / "ros2" / "ros_gz" / "install" / "lib" / "ros_gz_bridge" / "parameter_bridge"
+have_gz = have_sitl and shutil.which("gz") is not None and BRIDGE.exists() \
+    and (PX4_BIN.parent / "px4-gz_bridge").exists()
+
+
+@pytest.mark.skipif(not have_gz, reason="needs Gazebo Harmonic, PX4 built with the gz bridge, ros_gz")
+def test_gz_run_flies_and_records_cameras_imu_and_truth(tmp_path):
+    out = tmp_path / "o"
+    r = go("--sim", "gz", "--runs", "1", "--out", str(out), "--timeout", "400", timeout=600)
+    assert r.returncode == 0, r.stdout + r.stderr
+    rj = json.loads((out / "run1" / "run.json").read_text())
+    assert rj["status"] == "ok", rj
+    counts = rj["bag"]["topics"]
+    for t in ("/stereo/left/image_raw", "/stereo/right/image_raw", "/stereo/imu",
+              "/model/x500_stereo_0/pose", "/clock", "/fmu/out/vehicle_local_position_v1"):
+        assert counts.get(t, 0) > 100, (t, counts)
+    meta = json.loads((out / "meta.json").read_text())
+    assert len(meta["world_origin"]) == 3
+    assert own_leftovers(out) == []

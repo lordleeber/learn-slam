@@ -829,3 +829,41 @@ def test_real_lock_pins_px4_px4_msgs_and_xrce_agent():
         assert need in names, need
     empy = next(p for p in pins if p.lower().startswith("empy=="))
     assert empy.split("==")[1].startswith("3."), "PX4 needs empy < 4"
+
+
+def test_real_lock_pins_ros_gz_and_what_it_needs_from_jazzy_releases():
+    # ros_gz is not in the ROS 2 Jazzy binary archive; it is built from
+    # source (scripts/build_ros_gz.sh) at the versions ROS Jazzy releases
+    # (ros/rosdistro jazzy/distribution.yaml, checked 2026-12-26), against
+    # the system's Gazebo Harmonic (the vendor packages find it and skip
+    # their own build).
+    lock = SCRIPTS / "third_party.lock"
+    rows = {}
+    for l in lock.read_text().splitlines():
+        if l and not l.startswith("#"):
+            name, *kv = l.split()
+            rows[name] = dict(x.split("=", 1) for x in kv)
+    want = {
+        "gz_tools_vendor": ("https://github.com/gazebo-release/gz_tools_vendor", "192128159739e49143c2fa31d5be59c71f285ddb"),
+        "gz_msgs_vendor": ("https://github.com/gazebo-release/gz_msgs_vendor", "6016bae281f2196e3522e0d2b0729eed9f4b5402"),
+        "gz_transport_vendor": ("https://github.com/gazebo-release/gz_transport_vendor", "01d9b13d589d4e9f36638228ee79a4b3dd402f4c"),
+        "actuator_msgs": ("https://github.com/rudislabs/actuator_msgs", "4594004f568b81aa5222c02f4784e6be6baa81ba"),
+        "gps_umd": ("https://github.com/swri-robotics/gps_umd", "b1126e493ae87f0d1769c6fbfe8f1ae9f7709e62"),
+        "marine_msgs": ("https://github.com/apl-ocean-engineering/marine_msgs", "14bddb417a51767600e3feada3bc7fc378d0e6f9"),
+        "vision_msgs": ("https://github.com/ros-perception/vision_msgs", "e77fa2d97d69abaaa546592892d2d5d16cec9977"),
+        "ros_gz": ("https://github.com/gazebosim/ros_gz", "b87d7523400a695a10d47ca7b8cb5fa86d5b8d9d"),
+    }
+    for name, (url, commit) in want.items():
+        assert rows[name]["kind"] == "source", name
+        assert (rows[name]["url"], rows[name]["commit"]) == (url, commit), name
+    # Gazebo Harmonic itself comes from apt (packages.osrfoundation.org, as
+    # PX4's Tools/setup/ubuntu.sh installs it): listed next to the lock
+    apt = SCRIPTS / rows["px4"]["apt_file"]
+    pkgs = [l.split("#")[0].strip() for l in apt.read_text().splitlines()]
+    assert "gz-harmonic" in pkgs and "cppzmq-dev" in pkgs
+
+
+def test_build_ros_gz_fails_with_hint_when_a_source_is_missing(tmp_path):
+    r = run(["bash", SCRIPTS / "build_ros_gz.sh"], env={"LEARN_SLAM_THIRD_PARTY": str(tmp_path)})
+    assert r.returncode == 1
+    assert "setup_third_party.sh" in r.stderr and "gz_tools_vendor" in r.stderr

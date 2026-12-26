@@ -55,6 +55,15 @@
 #   fetches the Fast CDR / Fast DDS / foonathan_memory versions its own
 #   CMakeLists pins, at build time from GitHub; installed to
 #   third_party/opt/xrce_agent so that Fast DDS never shadows ROS 2's.
+#   ros_gz: not in the ROS 2 Jazzy archive (it has only gz_cmake/math/utils
+#   vendor packages), so built from source by scripts/build_ros_gz.sh, at
+#   the versions ros/rosdistro jazzy/distribution.yaml releases (checked
+#   2026-12-26, tag -> commit): ros_gz 1.0.25, gz_tools_vendor 0.0.8,
+#   gz_msgs_vendor 0.0.8, gz_transport_vendor 0.0.11 (they find the system
+#   Gazebo Harmonic from px4-gz.apt and build nothing of their own), and the
+#   message packages ros_gz_bridge needs that the archive lacks:
+#   actuator_msgs 0.0.1, gps_umd 4.1.0 (gps_msgs), marine_msgs 2.1.0
+#   (marine_acoustic_msgs), vision_msgs 4.1.1.
 # Build choices that keep the result the same on every machine:
 #   USE_CUDA=OFF (Ceres would otherwise pick CUDA up only where it is
 #   installed), GTSAM_BUILD_WITH_MARCH_NATIVE=OFF (binaries portable, and
@@ -70,6 +79,14 @@ pangolin kind=cmake url=https://github.com/stevenlovegrove/Pangolin commit=3667b
 orbslam3 kind=orbslam3 url=https://github.com/UZ-SLAMLab/ORB_SLAM3 commit=4452a3c4ab75b1cde34e5505a36ec3f9edcdc4c4 deps=pangolin apt=libopencv-dev,libeigen3-dev,libboost-serialization-dev,libssl-dev
 ros2    kind=archive url=https://github.com/ros2/ros2/releases/download/release-jazzy-20260618/ros2-jazzy-20260618-linux-noble-amd64.tar.bz2 sha256=1c0a5605c75dec05f6dba5806d8b9e121acd47df4e04b2ee3e765b81a12d429c check=setup.bash apt_file=ros2-jazzy.apt
 px4py   kind=pip   requirements=requirements-px4-lock.txt venv=px4-venv apt=python3-venv
-px4     kind=source url=https://github.com/PX4/PX4-Autopilot commit=d6f12ad1c4f70ad3230afd7d86e971421e02fef4 submodules=recursive apt=
+px4     kind=source url=https://github.com/PX4/PX4-Autopilot commit=d6f12ad1c4f70ad3230afd7d86e971421e02fef4 submodules=recursive apt_file=px4-gz.apt
 px4_msgs kind=source url=https://github.com/PX4/px4_msgs commit=86d8239e962f6939e05c3737784f60c02fa884db apt=
 xrce_agent kind=cmake url=https://github.com/eProsima/Micro-XRCE-DDS-Agent commit=73622810d984349b80bbac0ef55fc0b694d62222 prefix=xrce_agent apt= cmake=-DCMAKE_INSTALL_RPATH=$ORIGIN/../lib
+gz_tools_vendor kind=source url=https://github.com/gazebo-release/gz_tools_vendor commit=192128159739e49143c2fa31d5be59c71f285ddb apt=
+gz_msgs_vendor kind=source url=https://github.com/gazebo-release/gz_msgs_vendor commit=6016bae281f2196e3522e0d2b0729eed9f4b5402 apt=
+gz_transport_vendor kind=source url=https://github.com/gazebo-release/gz_transport_vendor commit=01d9b13d589d4e9f36638228ee79a4b3dd402f4c apt=
+actuator_msgs kind=source url=https://github.com/rudislabs/actuator_msgs commit=4594004f568b81aa5222c02f4784e6be6baa81ba apt=
+gps_umd kind=source url=https://github.com/swri-robotics/gps_umd commit=b1126e493ae87f0d1769c6fbfe8f1ae9f7709e62 apt=
+marine_msgs kind=source url=https://github.com/apl-ocean-engineering/marine_msgs commit=14bddb417a51767600e3feada3bc7fc378d0e6f9 apt=
+vision_msgs kind=source url=https://github.com/ros-perception/vision_msgs commit=e77fa2d97d69abaaa546592892d2d5d16cec9977 apt=
+ros_gz kind=source url=https://github.com/gazebosim/ros_gz commit=b87d7523400a695a10d47ca7b8cb5fa86d5b8d9d apt=

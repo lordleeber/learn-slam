@@ -62,3 +62,44 @@ def test_no_odometry_publisher_and_a_pose_publisher():
     assert not any("OdometryPublisher" in (p or "") for p in plugins)
     assert "OdometryPublisher" not in MODEL.read_text().replace("NO OdometryPublisher", "")
     assert "gz::sim::systems::PosePublisher" in plugins
+
+
+# ---- the airframe (ROADMAP step-4: "建立對應 airframe 並以 PX4_SIM_MODEL 啟動") ----
+# PX4 v1.17.0 picks the startup script by PX4_SYS_AUTOSTART from
+# ROMFS/px4fmu_common/init.d-posix/airframes/ (only the ones its CMakeLists
+# lists are installed). x500_stereo flies with x500's parameters (same body,
+# motors, mass within 0.05 kg), so its airframe sets the model and sources
+# 4001_gz_x500, the way upstream's 4002_gz_x500_depth does. It comes in as
+# a patch to PX4 (patches/px4/), never by hand in third_party/src/px4.
+import re
+import subprocess
+
+PATCH = REPO / "patches" / "px4" / "0001-airframe-4090-gz-x500-stereo.patch"
+PX4_SRC = REPO / "third_party" / "src" / "px4"
+
+
+def added_files(patch_text):
+    return re.findall(r"^\+\+\+ b/(\S+)", patch_text, re.M)
+
+
+def test_px4_patch_adds_the_stereo_airframe_and_lists_it():
+    text = PATCH.read_text()
+    files = added_files(text)
+    af = "ROMFS/px4fmu_common/init.d-posix/airframes/4090_gz_x500_stereo"
+    assert af in files
+    assert "ROMFS/px4fmu_common/init.d-posix/airframes/CMakeLists.txt" in files
+    body = text.split(f"+++ b/{af}", 1)[1].split("diff --git", 1)[0]
+    added = "\n".join(l[1:] for l in body.splitlines() if l.startswith("+"))
+    i_model = added.index("PX4_SIM_MODEL=${PX4_SIM_MODEL:=x500_stereo}")
+    i_src = added.index(". ${R}etc/init.d-posix/airframes/4001_gz_x500")
+    assert i_model < i_src   # 4001's own := must not win
+    assert "+\t4090_gz_x500_stereo" in text
+
+
+def test_px4_patch_applies_to_the_pinned_tree():
+    if not (PX4_SRC / ".git").exists():
+        import pytest
+        pytest.skip("PX4 not fetched")
+    fwd = subprocess.run(["git", "-C", PX4_SRC, "apply", "--check", PATCH], capture_output=True)
+    rev = subprocess.run(["git", "-C", PX4_SRC, "apply", "-R", "--check", PATCH], capture_output=True)
+    assert fwd.returncode == 0 or rev.returncode == 0, fwd.stderr

@@ -64,9 +64,21 @@ source "$REPO/scripts/px4_env.sh"
 [[ -x $PX4_BUILD/bin/px4 ]] || die "no PX4 SITL at $PX4_BUILD/bin/px4; run scripts/build_px4_sitl.sh"
 [[ -x $XRCE_AGENT ]] || die "no MicroXRCEAgent at $XRCE_AGENT; run scripts/setup_third_party.sh xrce_agent"
 if [[ $SIM == gz ]]; then
-    command -v gz >/dev/null 2>&1 || die "Gazebo Harmonic (gz) is not installed; --sim gz needs it"
+    command -v gz >/dev/null 2>&1 || die "Gazebo Harmonic (gz) is not installed (scripts/px4-gz.apt); --sim gz needs it"
     [[ -e $PX4_BUILD/bin/px4-gz_bridge ]] || die "PX4 was built without the Gazebo bridge; run scripts/build_px4_sitl.sh --require-gz"
+    [[ -f $PX4_BUILD/etc/init.d-posix/airframes/4090_gz_x500_stereo ]] \
+        || die "PX4 lacks airframe 4090_gz_x500_stereo (patches/px4/0001); run scripts/setup_third_party.sh px4, then scripts/build_px4_sitl.sh --require-gz"
+    ros2 pkg prefix ros_gz_bridge >/dev/null 2>&1 || die "ros_gz_bridge not found; run scripts/build_ros_gz.sh"
+    # PX4's gz_env.sh appends to variables that may be unset (set -u)
+    GZ_SIM_RESOURCE_PATH=${GZ_SIM_RESOURCE_PATH:-} GZ_SIM_SYSTEM_PLUGIN_PATH=${GZ_SIM_SYSTEM_PLUGIN_PATH:-}
+    # shellcheck disable=SC1091
+    source "$PX4_BUILD/rootfs/gz_env.sh"
 fi
+# the Gazebo world's origin (default.sdf's spherical_coordinates), given to
+# PX4 too (px4-rc.gzsim sets it in Gazebo), so the truth's origin is known
+HOME_LAT=${PX4_HOME_LAT:-47.397971057728974}
+HOME_LON=${PX4_HOME_LON:-8.546163739800146}
+HOME_ALT=${PX4_HOME_ALT:-0}
 DAEMON_BEFORE=$(pgrep -f '_ros2_daemon' || true)
 
 # ---- process groups (rule 8), as run_ros2_euroc.sh ---------------------------
@@ -99,7 +111,7 @@ OUT=$(cd "$OUT" && pwd)
     echo "  \"date_utc\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\", \"sim\": \"$SIM\", \"runs\": $RUNS,"
     echo "  \"timeout_s\": $TIMEOUT, \"side_m\": $SIDE, \"alt_m\": $ALT, \"nproc\": $(nproc),"
     echo "  \"px4_commit\": \"$(git -C "$PX4_BUILD/../.." rev-parse HEAD 2>/dev/null || printf unknown)\","
-    echo "  \"home\": \"${PX4_HOME_LAT:-default},${PX4_HOME_LON:-default},${PX4_HOME_ALT:-default}\""
+    echo "  \"world_origin\": [$HOME_LAT, $HOME_LON, $HOME_ALT], \"gz_sim\": \"$(gz sim --versions 2>/dev/null | head -1 || true)\""
     echo "}"
 } > "$OUT/meta.json"
 
@@ -116,8 +128,61 @@ start_sim_sih() {  # dir port dom -> sets SIM_PGS
     SIM_PGS=("$!")
 }
 
-start_sim_gz() {
-    die "--sim gz: not wired up yet (Gazebo Harmonic is not installed on this machine)"
+# Gazebo: PX4's own gz environment (build/.../rootfs/gz_env.sh: worlds,
+# PX4's models and plugins), with the repo's sim/models first, so the
+# airframe 4090_gz_x500_stereo (patches/px4/0001) spawns sim/models/x500_stereo.
+# The world is started here, not by PX4 (PX4_GZ_STANDALONE=1), because
+# cameras without a display need `--headless-rendering` (EGL), which PX4's
+# px4-rc.gzsim does not pass. GZ_PARTITION keeps each run's gz-transport
+# topics apart; GZ_IP=127.0.0.1 keeps them on this machine.
+GZ_WORLD=default
+MODEL=x500_stereo_0
+GZ_BRIDGE_TOPICS=(
+    "/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock"
+    "/stereo/left/image_raw@sensor_msgs/msg/Image[gz.msgs.Image"
+    "/stereo/right/image_raw@sensor_msgs/msg/Image[gz.msgs.Image"
+    "/stereo/left/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo"
+    "/stereo/right/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo"
+    "/stereo/imu@sensor_msgs/msg/Imu[gz.msgs.IMU"
+    "/model/$MODEL/pose@geometry_msgs/msg/PoseStamped[gz.msgs.Pose"
+)
+TOPICS_GZ=(/clock /stereo/left/image_raw /stereo/right/image_raw /stereo/left/camera_info
+           /stereo/right/camera_info /stereo/imu "/model/$MODEL/pose")
+start_sim_gz() {  # dir port dom -> sets SIM_PGS; returns 1 if the world never came up
+    local d=$1 port=$2 dom=$3 i
+    local -a genv=(GZ_IP=127.0.0.1 GZ_PARTITION="learnslam_$$_$RUN_NO"
+        PX4_GZ_MODELS="$REPO/sim/models" GZ_SIM_RESOURCE_PATH="$REPO/sim/models:$PX4_GZ_MODELS:$PX4_GZ_WORLDS"
+        GZ_SIM_SYSTEM_PLUGIN_PATH="$PX4_GZ_PLUGINS" GZ_SIM_SERVER_CONFIG_PATH="$PX4_GZ_SERVER_CONFIG")
+    ( exec setsid env "${genv[@]}" gz sim -s -r --headless-rendering -v 2 "$PX4_GZ_WORLDS/$GZ_WORLD.sdf" \
+        > "$d/gz.log" 2>&1 ) &
+    SIM_PGS=("$!")
+    for i in $(seq 1 120); do
+        if env "${genv[@]}" gz topic -l 2>/dev/null | grep -q "^/world/$GZ_WORLD/clock"; then break; fi
+        if gone "${SIM_PGS[0]}"; then return 1; fi
+        sleep 0.5
+    done
+    ((i < 120)) || return 1
+    mkdir -p "$d/px4"
+    ( cd "$d/px4" && exec setsid env "${genv[@]}" ROS_DOMAIN_ID="$dom" PX4_UXRCE_DDS_PORT="$port" \
+        PX4_GZ_STANDALONE=1 PX4_GZ_WORLD="$GZ_WORLD" PX4_SYS_AUTOSTART=4090 HEADLESS=1 \
+        PX4_HOME_LAT="$HOME_LAT" PX4_HOME_LON="$HOME_LON" PX4_HOME_ALT="$HOME_ALT" \
+        "$PX4_BUILD/bin/px4" "$PX4_BUILD/etc" -s etc/init.d-posix/rcS -d > "$d/px4.log" 2>&1 ) &
+    SIM_PGS+=("$!")
+    # No ground station here: x500's airframe sets NAV_DLL_ACT 2 (data-link
+    # loss -> RTL) with param set-default, so PX4 refuses to arm ("No
+    # connection to the GCS"). An env PX4_PARAM_NAV_DLL_ACT=0 does not help:
+    # rcS applies it before the airframe, and 0 is the parameter's built-in
+    # default, so the airframe's set-default 2 wins. Set it once PX4 is up.
+    for i in $(seq 1 120); do
+        if grep -q "Startup script returned successfully" "$d/px4.log" 2>/dev/null; then break; fi
+        if gone "${SIM_PGS[1]}"; then return 1; fi
+        sleep 0.5
+    done
+    ((i < 120)) || return 1
+    (cd "$d/px4" && "$PX4_BUILD/bin/px4-param" set NAV_DLL_ACT 0) >> "$d/px4_param.log" 2>&1 || return 1
+    ( exec setsid env "${genv[@]}" ROS_DOMAIN_ID="$dom" ROS_LOG_DIR="$d/roslog" \
+        ros2 run ros_gz_bridge parameter_bridge "${GZ_BRIDGE_TOPICS[@]}" > "$d/bridge.log" 2>&1 ) &
+    SIM_PGS+=("$!")
 }
 
 bag_counts() {  # bag dir -> JSON object topic -> count (from metadata.yaml)
@@ -146,9 +211,11 @@ run_one() {  # i
     ( exec setsid "$XRCE_AGENT" udp4 -p "$port" > "$d/agent.log" 2>&1 ) &
     agent_pg=$!; ACTIVE+=("$agent_pg")
     SIM_PGS=()
-    "start_sim_$SIM" "$d" "$port" "$dom"
+    local started=yes
+    "start_sim_$SIM" "$d" "$port" "$dom" || started=no
     ACTIVE+=("${SIM_PGS[@]}")
     local topics=("${TOPICS_PX4[@]}")
+    [[ $SIM == gz ]] && topics+=("${TOPICS_GZ[@]}")
     ( exec setsid env ROS_DOMAIN_ID="$dom" ROS_LOG_DIR="$d/roslog" ros2 bag record -s mcap \
         -o "$d/bag" "${topics[@]}" > "$d/bag_record.log" 2>&1 ) &
     rec_pg=$!; ACTIVE+=("$rec_pg")
@@ -156,7 +223,8 @@ run_one() {  # i
         --out "$d/flight.json" --side "$SIDE" --alt "$ALT" --timeout "$TIMEOUT" \
         > "$d/flight.log" 2>&1 ) &
     flight_pg=$!; ACTIVE+=("$flight_pg")
-    while kill -0 "$flight_pg" 2>/dev/null; do
+    if [[ $started == no ]]; then status=start_failed; echo "  the simulator did not start (see $d)" >&2; fi
+    while [[ $status == ok ]] && kill -0 "$flight_pg" 2>/dev/null; do
         if (( $(date +%s) >= deadline )); then status=timeout; break; fi
         local g
         for g in "$agent_pg" "${SIM_PGS[@]}" "$rec_pg"; do

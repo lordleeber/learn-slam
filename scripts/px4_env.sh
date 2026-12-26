@@ -9,7 +9,8 @@
 # -u is switched off while sourcing it and restored afterwards.
 # Exports (unless already set): PX4_BUILD   PX4's SITL build dir (scripts/build_px4_sitl.sh)
 #          XRCE_AGENT  the MicroXRCEAgent binary (setup_third_party.sh xrce_agent)
-# Env: LEARN_SLAM_PX4_MSGS (default <repo>/build/ros2/px4_msgs/install), and
+# Env: LEARN_SLAM_PX4_MSGS (default <repo>/build/ros2/px4_msgs/install),
+#      LEARN_SLAM_ROS_GZ (default <repo>/build/ros2/ros_gz/install), and
 #      what ros2_env.sh reads.
 # shellcheck shell=bash
 
@@ -26,6 +27,14 @@ case $- in *u*) _lp_had_u=1; set +u ;; *) _lp_had_u=0 ;; esac
 # shellcheck disable=SC1091
 source "$_lp_msgs/share/px4_msgs/local_setup.bash"
 ((_lp_had_u)) && set -u
+# ros_gz from scripts/build_ros_gz.sh (plain CMake install, so no setup file
+# of its own: the three paths by hand), only where it was built
+_lp_rgz=${LEARN_SLAM_ROS_GZ:-$_lp_repo/build/ros2/ros_gz/install}
+if [[ -d $_lp_rgz/lib ]]; then
+    export AMENT_PREFIX_PATH=$_lp_rgz${AMENT_PREFIX_PATH:+:$AMENT_PREFIX_PATH}
+    export LD_LIBRARY_PATH=$_lp_rgz/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+    export PYTHONPATH=$_lp_rgz/lib/python3.12/site-packages${PYTHONPATH:+:$PYTHONPATH}
+fi
 export PX4_BUILD=${PX4_BUILD:-$_lp_repo/third_party/src/px4/build/px4_sitl_default}
 export XRCE_AGENT=${XRCE_AGENT:-$_lp_repo/third_party/opt/xrce_agent/bin/MicroXRCEAgent}
-unset _lp_repo _lp_msgs _lp_had_u
+unset _lp_repo _lp_msgs _lp_had_u _lp_rgz

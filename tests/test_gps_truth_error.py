@@ -100,3 +100,14 @@ def test_cli_reads_csvs_applies_window_and_writes_json(tmp_path):
     assert res["horizontal"]["max"] == pytest.approx(0.2, abs=1e-6)
     assert res["vertical"]["median"] == pytest.approx(0.0, abs=1e-6)
     assert res["window_s"] == [10.0, 19.0]
+
+
+def test_ned_truth_with_its_own_origin_is_shifted_the_same_way():
+    # PX4's ULog has the Gazebo truth already in NED around the world origin
+    # (vehicle_local_position_groundtruth, from GZBridge, with ref_lat/lon/alt)
+    dlat = math.degrees(1.0 / R)
+    ekf = (HOME[0] + dlat, HOME[1], HOME[2] + 0.5)
+    ned = g.truth_ned_in_ekf_frame(np.array([[3.0, 4.0, -5.0]]), HOME, ekf)
+    assert ned[0] == pytest.approx([2.0, 4.0, -4.5], abs=1e-6)
+    enu = g.truth_in_ekf_frame(np.array([[4.0, 3.0, 5.0]]), HOME, ekf)
+    assert enu[0] == pytest.approx(ned[0])

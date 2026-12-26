@@ -47,14 +47,21 @@ def project(ref_lat, ref_lon, lat, lon):
     return x, y
 
 
-def truth_in_ekf_frame(enu, world, ekf_ref):
-    """Gazebo ENU positions (N,3) -> NED in the EKF's frame.
-    world, ekf_ref: (lat, lon, alt) of the Gazebo world origin / EKF origin."""
-    enu = np.asarray(enu, float).reshape(-1, 3)
-    ned = np.c_[enu[:, 1], enu[:, 0], -enu[:, 2]]
+def truth_ned_in_ekf_frame(ned, world, ekf_ref):
+    """Truth in NED around the world origin (N,3) -> NED in the EKF's frame.
+    world, ekf_ref: (lat, lon, alt) of the world origin / the EKF origin.
+    (PX4's ULog topic vehicle_local_position_groundtruth is such a NED
+    truth: GZBridge's Gazebo pose, with the world origin as ref_lat/lon/alt.)"""
+    ned = np.asarray(ned, float).reshape(-1, 3)
     on, oe = project(ekf_ref[0], ekf_ref[1], world[0], world[1])
     # world origin in the EKF frame: (on, oe), and world_alt - ref_alt up
     return ned + np.array([on, oe, -(world[2] - ekf_ref[2])])
+
+
+def truth_in_ekf_frame(enu, world, ekf_ref):
+    """Gazebo ENU positions (N,3) -> NED in the EKF's frame."""
+    enu = np.asarray(enu, float).reshape(-1, 3)
+    return truth_ned_in_ekf_frame(np.c_[enu[:, 1], enu[:, 0], -enu[:, 2]], world, ekf_ref)
 
 
 def _interp(t_est, t_truth, v_truth, max_gap_s):
