@@ -160,7 +160,7 @@ summary{cursor:pointer;font-weight:600}
 <tr><td>lockstep、ULog</td><td>SITL 裡 PX4 的時鐘跟著模擬器走（模擬器慢，PX4 也慢）；ULog 是 PX4 自己的紀錄檔</td><td>GPS 誤差要用 PX4 自己的時鐘量（§7）</td></tr>
 </table></div></div>
 
-<div class="box"><b>這一章停在哪個版本</b>還沒合併：章裡的節錄取自 <code>step-4</code> 分支。合併後會改成釘在合併 commit。</div>
+<div class="box"><b>這一章停在哪個版本</b>step-4 的合併 commit <code>6edb82a</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout 6edb82a</code>。</div>
 
 <div class="box warn"><b>這一章的數字是在哪台機器量的</b>和 step-3 同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、15.7 GiB RAM、<b>沒有 GPU</b>）。ROADMAP 原本說 Gazebo 要在有 GPU 的工作站跑；poyi 決定先記錄這台的數字。相機畫面全部是 CPU 的軟體算圖，模擬只跑到真實時間的 0.42～0.48 倍。</div>
 
@@ -180,7 +180,7 @@ summary{cursor:pointer;font-weight:600}
 
 <h2 id="s3">3. 第三方：PX4、Gazebo、px4_msgs、agent、ros_gz</h2>
 <p>和前幾步一樣，所有第三方都由 <code>scripts/setup_third_party.sh</code> 照 <code>scripts/third_party.lock</code> 重建，不放進 repo。PX4 有兩個新需求：它有 39 個 git 子模組，而且它不是「cmake install」的東西，要在它自己的樹裡用 <code>make</code> 編。所以多了一種元件 <code>kind=source</code>：只抓到釘住的 commit（含子模組）、套 patch，不建。</p>
-<figure class="code" data-src="scripts/setup_third_party.sh" data-rev="WORKTREE"><figcaption><code>scripts/setup_third_party.sh:451–489</code>（工作目錄）— 只抓、套 patch；子模組不在記錄的 commit 就停</figcaption><pre data-start="451" data-hl="456,472,480,482"><code>do_source() {
+<figure class="code" data-src="scripts/setup_third_party.sh" data-rev="6edb82af335c5029934cb9e0550a705592bae8b8"><figcaption><code>scripts/setup_third_party.sh:451–489</code>（6edb82a）— 只抓、套 patch；子模組不在記錄的 commit 就停</figcaption><pre data-start="451" data-hl="456,472,480,482"><code>do_source() {
     local name=$1 url=${F[$1.url]} commit=${F[$1.commit]} sub=${F[$1.submodules]:-}
     local src=$TP/src/$name stamp=$TP/stamps/$name missing=no
     fetch_source "$name" "$url" "$commit" "$src"
@@ -221,7 +221,7 @@ summary{cursor:pointer;font-weight:600}
 }
 </code></pre></figure>
 <p>子模組被人手動移到別的 commit，等於改了原始碼：腳本停下來，請你把改動存成 patch。</p>
-<figure class="code" data-src="scripts/setup_third_party.sh" data-rev="WORKTREE"><figcaption><code>scripts/setup_third_party.sh:433–441</code>（工作目錄）— git 自己給每個子模組 $sha1（記錄的 commit）</figcaption><pre data-start="433" data-hl="436"><code>check_submodules_pinned() {  # name src
+<figure class="code" data-src="scripts/setup_third_party.sh" data-rev="6edb82af335c5029934cb9e0550a705592bae8b8"><figcaption><code>scripts/setup_third_party.sh:433–441</code>（6edb82a）— git 自己給每個子模組 $sha1（記錄的 commit）</figcaption><pre data-start="433" data-hl="436"><code>check_submodules_pinned() {  # name src
     local name=$1 src=$2 bad
     # git sets $displaypath and $sha1 (the recorded commit) per submodule
     bad=$(git -C "$src" submodule foreach --quiet --recursive \
@@ -242,7 +242,7 @@ $bad
 <tr><td>ros_gz</td><td>1.0.25 ＋ 8 個它要的套件（Jazzy 發行的版本）</td><td><code>scripts/build_ros_gz.sh</code>：ROS 2 的二進位包裡沒有它，照順序用純 CMake 編</td></tr>
 </table></div>
 <p>PX4 編 SITL 時會檢查有沒有 Gazebo；找不到時<b>不報錯</b>，只是不編 Gazebo bridge，等到起飛時 gz 的 airframe 才失敗。所以 <code>build_px4_sitl.sh --require-gz</code> 編完檢查那個模組在不在：</p>
-<figure class="code" data-src="scripts/build_px4_sitl.sh" data-rev="WORKTREE"><figcaption><code>scripts/build_px4_sitl.sh:42–50</code>（工作目錄）— 用 px4py venv 的 Python 編；沒有 gz bridge 就停</figcaption><pre data-start="42" data-hl="42,45,46"><code>PATH=$VENV/bin:$PATH make -C "$PX4" -j "$JOBS" px4_sitl_default
+<figure class="code" data-src="scripts/build_px4_sitl.sh" data-rev="6edb82af335c5029934cb9e0550a705592bae8b8"><figcaption><code>scripts/build_px4_sitl.sh:42–50</code>（6edb82a）— 用 px4py venv 的 Python 編；沒有 gz bridge 就停</figcaption><pre data-start="42" data-hl="42,45,46"><code>PATH=$VENV/bin:$PATH make -C "$PX4" -j "$JOBS" px4_sitl_default
 out=$PX4/build/px4_sitl_default/bin
 [[ -x $out/px4 ]] || die "make finished but $out/px4 is missing"
 if [[ $REQUIRE_GZ == yes &amp;&amp; ! -e $out/px4-gz_bridge ]]; then
@@ -262,7 +262,7 @@ echo "built: $out/px4"
 <tr><td>PX4 自己的 IMU</td><td>x500 原本的 250 Hz，只有白雜訊、沒有偏差</td><td>不動它：飛控那邊和所有 x500 機體一樣</td></tr>
 <tr><td>真值</td><td>PosePublisher 發 <code>/model/x500_stereo_0/pose</code>，100 Hz</td><td>只給基線比對用，不進 PX4</td></tr>
 </table></div>
-<figure class="code" data-src="sim/models/x500_stereo/model.sdf" data-rev="WORKTREE"><figcaption><code>sim/models/x500_stereo/model.sdf:13–22</code>（工作目錄）— 模型檔頭：IMU 雜訊怎麼換算成 Gazebo 的參數</figcaption><pre data-start="13" data-hl="17,19"><code>  vio_imu (G10): 200 Hz on stereo_link, noise from EuRoC's ADIS16448
+<figure class="code" data-src="sim/models/x500_stereo/model.sdf" data-rev="6edb82af335c5029934cb9e0550a705592bae8b8"><figcaption><code>sim/models/x500_stereo/model.sdf:13–22</code>（6edb82a）— 模型檔頭：IMU 雜訊怎麼換算成 Gazebo 的參數</figcaption><pre data-start="13" data-hl="17,19"><code>  vio_imu (G10): 200 Hz on stereo_link, noise from EuRoC's ADIS16448
   calibration (Kalibr imu config): gyro noise density 1.6968e-4 rad/s/sqrt(Hz),
   random walk 1.9393e-5 rad/s^2/sqrt(Hz); accel 2.0e-3 m/s^2/sqrt(Hz),
   3.0e-3 m/s^3/sqrt(Hz). Gazebo takes a per-sample stddev (density x
@@ -275,7 +275,7 @@ echo "built: $out/px4"
 </code></pre></figure>
 <p>Gazebo 的雜訊模型要的是「每一筆的標準差」與「Gauss-Markov 偏差」，EuRoC 給的是「雜訊密度」與「隨機漫步」：每筆標準差＝密度×√頻率；隨機漫步用一個很長的相關時間（1000 s）近似，偏差標準差≈σ<sub>rw</sub>·√(τ/2)。</p>
 <p>PX4 要用 <code>PX4_SYS_AUTOSTART</code> 選 airframe。新機體和 x500 同一個身體、同一組參數，所以 airframe 只設模型名，再沿用 x500 的那一份（上游 <code>4002_gz_x500_depth</code> 也是這樣寫）。它是 PX4 原始碼裡的新檔案，所以照慣例存成 patch：</p>
-<figure class="code" data-src="patches/px4/0001-airframe-4090-gz-x500-stereo.patch" data-rev="WORKTREE"><figcaption><code>patches/px4/0001-airframe-4090-gz-x500-stereo.patch:22–24</code>（工作目錄）— 先設模型名再 source 4001：4001 自己的 := 就不會蓋掉它</figcaption><pre data-start="22" data-hl="22"><code>+PX4_SIM_MODEL=${PX4_SIM_MODEL:=x500_stereo}
+<figure class="code" data-src="patches/px4/0001-airframe-4090-gz-x500-stereo.patch" data-rev="6edb82af335c5029934cb9e0550a705592bae8b8"><figcaption><code>patches/px4/0001-airframe-4090-gz-x500-stereo.patch:22–24</code>（6edb82a）— 先設模型名再 source 4001：4001 自己的 := 就不會蓋掉它</figcaption><pre data-start="22" data-hl="22"><code>+PX4_SIM_MODEL=${PX4_SIM_MODEL:=x500_stereo}
 +
 +. ${R}etc/init.d-posix/airframes/4001_gz_x500
 </code></pre></figure>
@@ -290,7 +290,7 @@ echo "built: $out/px4"
 <tr><td>square</td><td>依序四個角（邊長 20 m）</td><td>每個角到達 0.5 m 內就換下一個</td></tr>
 <tr><td>land</td><td>停送設定點，每秒重送 NAV_LAND 直到 PX4 接手</td><td>落地且 PX4 自己解除武裝 → 結束</td></tr>
 </table></div>
-<figure class="code" data-src="tools/px4_square_mission.py" data-rev="WORKTREE"><figcaption><code>tools/px4_square_mission.py:129–138</code>（工作目錄）— 切模式與解鎖：指令可能丟，重送但不超過每秒一次</figcaption><pre data-start="129" data-hl="134,135,136,137"><code>        if self.phase == "prestream":
+<figure class="code" data-src="tools/px4_square_mission.py" data-rev="6edb82af335c5029934cb9e0550a705592bae8b8"><figcaption><code>tools/px4_square_mission.py:129–138</code>（6edb82a）— 切模式與解鎖：指令可能丟，重送但不超過每秒一次</figcaption><pre data-start="129" data-hl="134,135,136,137"><code>        if self.phase == "prestream":
             out = Output("prestream", Setpoint(self.home))
             if s.nav_state == NAV_OFFBOARD and s.arming_state == ARMED:
                 self.phase = "takeoff"
@@ -310,7 +310,7 @@ INFO  [uxrce_dds_client] successfully created rt/fmu/out/vehicle_status_v1 data 
 
 <h2 id="s6">6. 一鍵飛一趟：run_sitl_gps_square.sh</h2>
 <p>每一趟用自己的 <code>ROS_DOMAIN_ID</code>、自己的 UDP port、全新的 PX4 工作目錄，Gazebo 的訊息也用自己的 <code>GZ_PARTITION</code>，連跑好幾趟也不會互相干擾。</p>
-<figure class="code" data-src="scripts/run_sitl_gps_square.sh" data-rev="WORKTREE"><figcaption><code>scripts/run_sitl_gps_square.sh:159–199</code>（工作目錄）— Gazebo、PX4、bridge 的啟動順序</figcaption><pre data-start="159" data-hl="164,179,195"><code>start_sim_gz() {  # dir port dom -&gt; sets SIM_PGS; returns 1 if the world never came up
+<figure class="code" data-src="scripts/run_sitl_gps_square.sh" data-rev="6edb82af335c5029934cb9e0550a705592bae8b8"><figcaption><code>scripts/run_sitl_gps_square.sh:159–199</code>（6edb82a）— Gazebo、PX4、bridge 的啟動順序</figcaption><pre data-start="159" data-hl="164,179,195"><code>start_sim_gz() {  # dir port dom -&gt; sets SIM_PGS; returns 1 if the world never came up
     local d=$1 port=$2 dom=$3 i
     local -a genv=(GZ_IP=127.0.0.1 GZ_PARTITION="learnslam_$$_$RUN_NO"
         PX4_GZ_MODELS="$REPO/sim/models" GZ_SIM_RESOURCE_PATH="$REPO/sim/models:$PX4_GZ_MODELS:$PX4_GZ_WORLDS"
@@ -372,7 +372,7 @@ done: /root/work/learn-slam/out/sitl_gps_square</pre></div>
 <h2 id="s7">7. 量：GPS 誤差、感測器頻率、時間戳</h2>
 <h3>真值和估計要在同一個座標系、同一個時鐘</h3>
 <p>Gazebo 的世界是 ENU（x 東、y 北、z 上），原點在世界設定的經緯度；PX4 的 <code>vehicle_local_position</code> 是 NED（x 北、y 東、z 下），原點是 EKF 自己用頭幾筆 GPS 定的，<b>不是</b>世界原點。所以真值要先轉成 NED，再用 PX4 自己的投影（球面的方位等距投影，半徑 6371000 m）搬到 EKF 原點：</p>
-<figure class="code" data-src="tools/gps_truth_error.py" data-rev="WORKTREE"><figcaption><code>tools/gps_truth_error.py:50–58</code>（工作目錄）— 世界原點在 EKF 座標裡的位置</figcaption><pre data-start="50" data-hl="56,58"><code>def truth_ned_in_ekf_frame(ned, world, ekf_ref):
+<figure class="code" data-src="tools/gps_truth_error.py" data-rev="6edb82af335c5029934cb9e0550a705592bae8b8"><figcaption><code>tools/gps_truth_error.py:50–58</code>（6edb82a）— 世界原點在 EKF 座標裡的位置</figcaption><pre data-start="50" data-hl="56,58"><code>def truth_ned_in_ekf_frame(ned, world, ekf_ref):
     """Truth in NED around the world origin (N,3) -&gt; NED in the EKF's frame.
     world, ekf_ref: (lat, lon, alt) of the world origin / the EKF origin.
     (PX4's ULog topic vehicle_local_position_groundtruth is such a NED
