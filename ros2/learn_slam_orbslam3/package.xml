@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>learn_slam_orbslam3</name>
+  <version>0.3.0</version>
+  <description>learn-slam step-3: thin ROS 2 Jazzy wrapper, EuRoC images + IMU in,
+    nav_msgs/Odometry out, around the ORB-SLAM3 v1.0 that scripts/setup_third_party.sh builds.</description>
+  <maintainer email="noreply@example.com">learn-slam</maintainer>
+  <!-- this package's sources; the orbslam3_node binary links ORB-SLAM3 (GPLv3) -->
+  <license>MIT</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>rclcpp</depend>
+  <depend>sensor_msgs</depend>
+  <depend>nav_msgs</depend>
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

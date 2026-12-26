@@ -1,0 +1,206 @@
+{
+  "_source": "docs/baseline.md step-2 section (scripts/run_orbslam3_euroc.sh, 5 runs per combination, 2026-12-24, cloud container); ATE RMSE in m, the values behind that table. ATE did not change when the stereo reference became the rectified cam0 in the self-review (positions are the same).",
+  "_tolerance": "ROADMAP rule 6: consistent if the new median lies within the baseline min..max, or within 0.01 m of the baseline median; failures compared separately.",
+  "combos": [
+    {
+      "seq": "MH_01_easy",
+      "mode": "mono",
+      "reference": "cam0",
+      "align": "sim3",
+      "runs": 5,
+      "failed": 0,
+      "ate_rmse_m": {
+        "median": 0.023897085542750534,
+        "min": 0.01633471873277869,
+        "max": 0.029818204101662235
+      },
+      "ate_rmse_m_all": [
+        0.024003835159435508,
+        0.023897085542750534,
+        0.01716062967626877,
+        0.029818204101662235,
+        0.01633471873277869
+      ],
+      "coverage": {
+        "median": 0.9991852254209669,
+        "min": 0.9991852254209669,
+        "max": 0.9991852254209669
+      }
+    },
+    {
+      "seq": "MH_01_easy",
+      "mode": "stereo",
+      "reference": "cam0_rect",
+      "align": "se3",
+      "runs": 5,
+      "failed": 0,
+      "ate_rmse_m": {
+        "median": 0.029916346262980602,
+        "min": 0.026479777647605094,
+        "max": 0.044007836234440566
+      },
+      "ate_rmse_m_all": [
+        0.043108709126603265,
+        0.027121220070351663,
+        0.026479777647605094,
+        0.044007836234440566,
+        0.029916346262980602
+      ],
+      "coverage": {
+        "median": 1.0,
+        "min": 1.0,
+        "max": 1.0
+      }
+    },
+    {
+      "seq": "MH_01_easy",
+      "mode": "mono_inertial",
+      "reference": "body",
+      "align": "se3",
+      "runs": 5,
+      "failed": 0,
+      "ate_rmse_m": {
+        "median": 0.04582536071015089,
+        "min": 0.027153597494441125,
+        "max": 0.06982943074217603
+      },
+      "ate_rmse_m_all": [
+        0.0692173796648429,
+        0.027153597494441125,
+        0.06982943074217603,
+        0.04582536071015089,
+        0.03228284496887865
+      ],
+      "coverage": {
+        "median": 0.9665942422596415,
+        "min": 0.6708310700706138,
+        "max": 0.9725692558392178
+      }
+    },
+    {
+      "seq": "MH_01_easy",
+      "mode": "stereo_inertial",
+      "reference": "body",
+      "align": "se3",
+      "runs": 5,
+      "failed": 0,
+      "ate_rmse_m": {
+        "median": 0.04274674625199796,
+        "min": 0.03680107252563057,
+        "max": 0.045348821677690505
+      },
+      "ate_rmse_m_all": [
+        0.03680107252563057,
+        0.043296893709167956,
+        0.04274674625199796,
+        0.045348821677690505,
+        0.037535209925992616
+      ],
+      "coverage": {
+        "median": 0.9989136338946225,
+        "min": 0.9755567626290059,
+        "max": 0.9989136338946225
+      }
+    },
+    {
+      "seq": "V1_02_medium",
+      "mode": "mono",
+      "reference": "cam0",
+      "align": "sim3",
+      "runs": 5,
+      "failed": 0,
+      "ate_rmse_m": {
+        "median": 0.02630936667150981,
+        "min": 0.014041516781456853,
+        "max": 0.8409132686933638
+      },
+      "ate_rmse_m_all": [
+        0.05077840212267251,
+        0.014041516781456853,
+        0.8409132686933638,
+        0.02630936667150981,
+        0.014644693312087939
+      ],
+      "coverage": {
+        "median": 0.9438596491228071,
+        "min": 0.9362573099415205,
+        "max": 0.9438596491228071
+      }
+    },
+    {
+      "seq": "V1_02_medium",
+      "mode": "stereo",
+      "reference": "cam0_rect",
+      "align": "se3",
+      "runs": 5,
+      "failed": 0,
+      "ate_rmse_m": {
+        "median": 0.045304615385056556,
+        "min": 0.037843844929818723,
+        "max": 0.08380767520198523
+      },
+      "ate_rmse_m_all": [
+        0.06352255614609847,
+        0.037843844929818723,
+        0.045304615385056556,
+        0.04347796353717799,
+        0.08380767520198523
+      ],
+      "coverage": {
+        "median": 1.0,
+        "min": 1.0,
+        "max": 1.0
+      }
+    },
+    {
+      "seq": "V1_02_medium",
+      "mode": "mono_inertial",
+      "reference": "body",
+      "align": "se3",
+      "runs": 5,
+      "failed": 0,
+      "ate_rmse_m": {
+        "median": 0.026682083791151282,
+        "min": 0.017046474706284193,
+        "max": 0.04516848885476442
+      },
+      "ate_rmse_m_all": [
+        0.026682083791151282,
+        0.04516848885476442,
+        0.029516075882011557,
+        0.017046474706284193,
+        0.022019107680469063
+      ],
+      "coverage": {
+        "median": 0.8859649122807017,
+        "min": 0.8695906432748538,
+        "max": 0.9280701754385965
+      }
+    },
+    {
+      "seq": "V1_02_medium",
+      "mode": "stereo_inertial",
+      "reference": "body",
+      "align": "se3",
+      "runs": 5,
+      "failed": 0,
+      "ate_rmse_m": {
+        "median": 0.017259577822345155,
+        "min": 0.016173043377466882,
+        "max": 0.01862602625864307
+      },
+      "ate_rmse_m_all": [
+        0.018597465089866084,
+        0.01684370977995319,
+        0.016173043377466882,
+        0.01862602625864307,
+        0.017259577822345155
+      ],
+      "coverage": {
+        "median": 0.9473684210526315,
+        "min": 0.9473684210526315,
+        "max": 0.9473684210526315
+      }
+    }
+  ]
+}

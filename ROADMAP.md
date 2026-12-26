@@ -46,7 +46,7 @@
 | 元件 | 版本 | 狀態 | 查證來源 |
 |---|---|---|---|
 | OS | Ubuntu 24.04 LTS | stable | — |
-| ROS 2 | Jazzy Jalisco | 2024-05-23 發布，EOL 2029-05-31 | [endoflife.date/ros-2](https://endoflife.date/ros-2) |
+| ROS 2 | Jazzy Jalisco | 2024-05-23 發布，EOL 2029-05-31。step-3 起用官方二進位包 `release-jazzy-20260618`（packages.ros.org 在雲端容器連不到），釘在 `scripts/third_party.lock` | [endoflife.date/ros-2](https://endoflife.date/ros-2)、[ros2/ros2 releases](https://github.com/ros2/ros2/releases) |
 | ROS 2（後備） | Humble Hawksbill | **EOL 2027-05-31** | [endoflife.date/ros-2](https://endoflife.date/ros-2) |
 | Gazebo | Harmonic | LTS，2023-09 發布，EOL 2029-05 | [Gazebo Releases](https://gazebosim.org/docs/all/releases) |
 | Gazebo × ROS 2 配對 | Jazzy ↔ Harmonic | 官方建議組合 | [Installing Gazebo with ROS](https://gazebosim.org/docs/all/ros_installation) |
@@ -59,7 +59,7 @@
 | EKF2 外部視覺參數 | `EKF2_EV_CTRL`（bitmask：0 水平位置、1 垂直位置、2 3D 速度、3 yaw；預設 0＝關）、`EKF2_HGT_REF`（0 氣壓、1 GPS、2 測距、3 視覺；預設 1）、`EKF2_GPS_CTRL`（預設 7）、`EKF2_EV_DELAY`（預設 0 ms）、`EKF2_EV_NOISE_MD` | 讀自 v1.17.0 參數定義檔 | [params_external_vision.yaml](https://github.com/PX4/PX4-Autopilot/blob/v1.17.0/src/modules/ekf2/params_external_vision.yaml)、[External Position Estimation](https://docs.px4.io/v1.17/en/ros/external_position_estimation.html) |
 | ORB-SLAM3 | v1.0（`master` 最後一個 commit `4452a3c4`，2022-02-10；另有 `c++14_comp` 分支最後在 2022-09-27。這一版之前寫的「上游最後更新 2024-07」在 git 歷史裡找不到對應的 commit） | **未在 24.04 官方測過**：README 只寫 16.04/18.04；`CMakeLists.txt` 寫死 `-std=c++11`、`find_package(OpenCV 4.4)`。step-2 實測：OpenCV 4.6 可用，要 3 個 patch（C++17、bool 的 `++`、關畫面開關） | [UZ-SLAMLab/ORB_SLAM3](https://github.com/UZ-SLAMLab/ORB_SLAM3) |
 | Pangolin | 0.9.6（2026-08-18，`3667bb76`） | ORB-SLAM3 的 viewer 相依；0.9 的標頭要 C++17。安裝時要設 `CMAKE_INSTALL_RPATH=$ORIGIN`，否則範例程式載不到它的間接相依（step-2） | [stevenlovegrove/Pangolin](https://github.com/stevenlovegrove/Pangolin) |
-| ORB-SLAM3 ROS 2 wrapper | Mechazo11/ros2_orb_slam3 | README：主分支只支援 Humble，另有 `jazzy` 分支；唯一提到 Jazzy 的 | [Mechazo11/ros2_orb_slam3](https://github.com/Mechazo11/ros2_orb_slam3) |
+| ORB-SLAM3 ROS 2 wrapper | 本 repo 的 `ros2/learn_slam_orbslam3`（step-3 起，決策 3 第三選項） | 原定的 Mechazo11 `jazzy` 分支（`0ab45b1`，2026-12-25 讀碼）只有單目、不發任何位姿，見決策 3 | [Mechazo11/ros2_orb_slam3](https://github.com/Mechazo11/ros2_orb_slam3) |
 | wrapper（後備） | suchetanrs/ORB-SLAM3-ROS2-Docker | README：Ubuntu 22.04 + Humble，Docker | [suchetanrs/ORB-SLAM3-ROS2-Docker](https://github.com/suchetanrs/ORB-SLAM3-ROS2-Docker) |
 | wrapper（參考） | zang09/ORB_SLAM3_ROS2 | README：Ubuntu 22.04 + Humble | [zang09/ORB_SLAM3_ROS2](https://github.com/zang09/ORB_SLAM3_ROS2) |
 | VIO 對照 | OpenVINS、VINS-Fusion | 仍維護（OpenVINS 2025-11 有更新；VINS-Fusion 2024-05） | [rpng/open_vins](https://github.com/rpng/open_vins)、[VINS-Fusion](https://github.com/HKUST-Aerial-Robotics/VINS-Fusion) |
@@ -106,6 +106,7 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 | G13 | `gz_x500_vision` 機體的 OdometryPublisher 會經 GZBridge 把 Gazebo **真值**直接發到 `vehicle_visual_odometry`（v1.17.0 `GZBridge.cpp`）。拿它當「完美視覺」對照很好，但若同時送自己的 SLAM，兩個來源會搶同一個 topic | 資料來源衝突 | step-5、17 |
 | G14 | PX4 沒有現成的原始雙目＋IMU 機體，要自建模型（以 x500 為基底） | 模擬模型 | step-4 |
 | G15 | `VehicleOdometry` 的 `pose_frame` 選 NED 或 FRD：FRD 表示 yaw 與真北有固定偏差，影響與 GPS 並存時的對齊 | 座標系 | step-17 |
+| G16 | （step-3 實測發現）ORB-SLAM3 即時發出的位姿在 IMU 初始化（含兩次細化）與迴環、地圖合併時重新定義世界座標，串流會跳；存檔的軌跡沒有這個問題。wrapper 在統計檔記下座標系變動的幀（地圖 id、`InformNewBigChange` 與 `ApplyScaledRotation` 的次數，patch 0005；`System::MapChanged()` 漏掉 IMU 初始化，`Map::GetMapChangeIndex()` 每次 local BA 都會加） | 座標系／整合 | step-17（推論：可對應 `VehicleOdometry.reset_counter`，要讀 v1.17.0 EKF2 確認） |
 
 ## 4. 選型決策
 
@@ -126,6 +127,7 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 - **後備**：suchetanrs 的 Docker（22.04 + Humble）。**注意 Humble 在 2027-05-31 EOL**，後備只是過渡，不能當長期方案。
 - **觸發條件**：step-3 超過 3 個工作天仍無法讓下游訂閱端穩定收到 odometry。
 - **第三選項**：自己寫薄 wrapper（只做影像＋IMU 進、odometry＋tf 出），工作量較大但介面最清楚。
+- **step-3 實作中改採第三選項（2026-12-25）**：讀 Mechazo11 `jazzy` 分支（`0ab45b1`）的原始碼：只有單目（`sensorType` 寫死 MONOCULAR）；`TrackMonocular` 的回傳值丟掉、沒有任何發布者；影像由它自己的 Python driver 從磁碟讀 PNG，時間戳另走一個 topic；自帶一份改過的 ORB-SLAM3；Pangolin 視窗寫死打開；要 `cv_bridge`（Jazzy 二進位包沒有）。這些改完等於重寫，而後備（Docker Humble）要 Docker、Humble 2027-05 EOL。第三選項的 wrapper 連 step-2 那一份 ORB-SLAM3，精度差異只會來自 ROS 2 這一層。tf 沒做（step-3 的驗收用不到；之後要時另加）。
 
 ### 決策 4：進飛控走 uXRCE-DDS 的 `/fmu/in/vehicle_visual_odometry`，MAVLink `ODOMETRY` 為後備
 
@@ -258,17 +260,25 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 **目標**：ROS 2 Jazzy 上重播 EuRoC，SLAM 節點輸出的 odometry 在**獨立訂閱端**被收到且精度與 step-2 一致。
 
 **內容**
-- [ ] `scripts/convert_euroc_bag.sh`：用 `rosbags-convert` 轉 ROS 2 bag，記錄轉換後 topic、型別、時間戳是否保留（G4）
-- [ ] 建置 Mechazo11 wrapper 的 `jazzy` 分支（決策 3），修改放 `patches/`
-- [ ] 讀 wrapper 與 ORB-SLAM3 原始碼，寫明輸出位姿是 T_cw 還是 T_wc、相對相機還是機體（G6）
-- [ ] `tools/odom_recorder`：獨立訂閱節點，記錄收到的每筆 odometry 與到達時間，QoS 設定寫明（G5）
-- [ ] `scripts/run_ros2_euroc.sh`：bag play ＋ SLAM ＋ recorder，自我終結
+- [x] `scripts/convert_euroc_bag.sh`：用 `rosbags-convert` 轉 ROS 2 bag，記錄轉換後 topic、型別、時間戳是否保留（G4）
+- [x] ~~建置 Mechazo11 wrapper 的 `jazzy` 分支（決策 3），修改放 `patches/`~~ → 讀碼後改走決策 3 第三選項：自寫薄 wrapper `ros2/learn_slam_orbslam3`，連 step-2 的 ORB-SLAM3；對 ORB-SLAM3 的修改放 `patches/orbslam3/0004`、`0005`（拿 IMU 位姿、數座標系變動；不改行為）
+- [x] 讀 wrapper 與 ORB-SLAM3 原始碼，寫明輸出位姿是 T_cw 還是 T_wc、相對相機還是機體（G6）
+- [x] `tools/odom_recorder`：獨立訂閱節點，記錄收到的每筆 odometry 與到達時間，QoS 設定寫明（G5）
+- [x] `scripts/run_ros2_euroc.sh`：bag play ＋ SLAM ＋ recorder，自我終結
 
-**驗收標準**
-- 訂閱端收到的筆數 ≥ 影像幀數的 95%，頻率與時間戳單調性有統計。
-- 訂閱端記錄的軌跡 ATE 與 step-2 同組合的中位數差異在規則 6 容差內。
+**驗收標準**（2026-12-26 依實測改寫，poyi 同意；原本兩條見下方說明）
+- 傳輸：每一次執行，訂閱端收到的筆數都等於節點發出的筆數，header.stamp 嚴格遞增，頻率與延遲有統計；coverage（收到 ÷ 影像幀數）不低於 step-2 同組合存檔覆蓋率的最小值減 0.05。
+- 精度：節點存的軌跡 ATE 中位數與 step-2 同組合在規則 6 容差內；訂閱端「最後一次座標系變動之後的那一段」佔收到的位姿 30% 以上的組合，也在規則 6 容差內。MH_01_easy stereo 的 step-2 範圍改用同一台不經 ROS 跑 15 次的 0.0283～0.0587 m。雙目與慣性模式 2 m 以上的跳動都要落在節點標記的那一幀；其餘跳動（單目、2 m 以下）記下來，交給 step-17（G16）。
 - 刻意把 recorder 改成不相容 QoS，確認收到 0 筆，把這個現象記成坑（證明驗收真的量到下游）。
 - 觸發條件（決策 3）沒達成就照後備走，並在基線段落記錄。
+
+**驗收狀態（2026-12-26，雲端容器，第四批 `82b8250`，詳見 `docs/baseline.md` step-3 段）**
+- [x] 傳輸：40/40 次收到＝節點發出、時間戳全部嚴格遞增、頻率中位數 19.80～20.01 Hz、延遲有統計；coverage 最小值 0.849～1.000，8 組都不低於 step-2 存檔覆蓋率最小值減 0.05（最接近的 V1_02 mono：0.902 對 0.886）。
+- [x] 精度：存檔的軌跡 8/8 組在規則 6 內；最後一段佔 30% 以上的 7 組全部在規則 6 內（V1_02 stereo 只佔 18%，不比）；雙目與慣性模式 2 m 以上的跳動 9 次全部落在標記那一幀。
+- [x] 不相容 QoS：節點發 1620 筆，訂閱端 0 筆，incompatible QoS 事件 1 次（DURABILITY）；記成坑。
+- [x] 決策 3：首選讀碼後不能用，後備要 Docker 且 Humble 將 EOL，走第三選項（自寫薄 wrapper），已記在決策 3 與基線段落。
+
+**改寫前的兩條（照字面沒過，2026-12-26 改寫）**：「訂閱端收到的筆數 ≥ 影像幀數的 95%」——傳輸一筆不漏，但 ORB-SLAM3 初始化期間不發位姿，4 組只有 0.849～0.947，step-2 存檔也一樣低；「訂閱端記錄的軌跡 ATE 與 step-2 一致」——慣性模式在 IMU 初始化前後換座標系，收到的全部只有 3/8 組一致（G16）。MH_01 stereo 偏高查過是 ORB-SLAM3 每次重跑的變異（基線段 §7）。
 
 ### step-4：PX4 v1.17.0 SITL ＋ Gazebo Harmonic，自建雙目＋IMU 機體，GPS 飛行基線
 
@@ -436,6 +446,7 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 
 **內容**
 - [ ] 轉換節點：相機光學座標 → FLU/ENU → NED/FRD（G7），決定 `pose_frame` 用 NED 還是 FRD 並寫明理由（G15）；時間戳依 step-5 讀碼的結論填 `timestamp_sample`（G8）
+- [ ] SLAM 重新定義世界座標時的跳動（G16，step-3 量到 IMU 初始化時跳 1～2 m）：轉換節點怎麼處理（丟掉初始化前的位姿、用 `reset_counter` 告訴 EKF2，或其他），讀 v1.17.0 EKF2 處理 reset 的程式碼後決定，對照 step-3 基線
 - [ ] 發布到 `/fmu/in/vehicle_visual_odometry`（決策 4），機體改用 step-4 的自建模型（不是 `x500_vision`，避免兩個來源，G13）
 - [ ] 先寫測試：已知位姿通過轉換節點後的 NED 值與四元數，從 px4_msgs 的欄位定義與 v1.17.0 GZBridge 的換算長，不從自己的實作長
 - [ ] 參數沿用 step-5 的 `px4_params_ev.sh`，GPS 先保持開啟

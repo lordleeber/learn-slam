@@ -46,6 +46,7 @@ def test_missing_gpu_tools_are_reported_not_invented(tmp_path):
         assert not (bindir / tool).exists()
     env = {"PATH": f"{bindir}:/usr/bin:/bin", "ROS_DISTRO": "",
            "CHECK_ENV_ROS_ROOT": str(tmp_path / "no-ros"),
+           "CHECK_ENV_ROS_ARCHIVE": str(tmp_path / "no-archive"),
            "CHECK_ENV_CUDA_ROOT": str(tmp_path / "no-cuda")}
     if any(os.path.exists(f"/usr/bin/{t}") for t in ["nvidia-smi", "nvcc", "gz", "ros2"]):
         return  # this machine really has them in /usr/bin; nothing to test here
@@ -115,3 +116,19 @@ def test_missing_lscpu_and_df_do_not_abort(tmp_path):
     rows = table_rows(r.stdout)
     assert "未偵測到" in rows["CPU"][2]
     assert "OS" in rows and "Python" in rows
+
+
+def test_reports_the_ros2_archive_that_setup_third_party_unpacked(tmp_path):
+    # step-3: ROS 2 Jazzy comes from the binary archive in third_party/opt/ros2
+    # (setup_third_party.sh, kind=archive), not from /opt/ros. Its distro is
+    # in share/ros_environment/environment/1.ros_distro.sh, as ROS ships it.
+    arc = tmp_path / "ros2"
+    env_dir = arc / "share" / "ros_environment" / "environment"
+    env_dir.mkdir(parents=True)
+    (arc / "setup.bash").write_text("# fake\n")
+    (env_dir / "1.ros_distro.sh").write_text("# generated\n\nexport ROS_DISTRO=jazzy\n")
+    r = run(["bash", SCRIPT], env={"ROS_DISTRO": "", "CHECK_ENV_ROS_ROOT": str(tmp_path / "no-ros"),
+                                   "CHECK_ENV_ROS_ARCHIVE": str(arc)}, timeout=120)
+    assert r.returncode == 0, r.stderr
+    cell = table_rows(r.stdout)["ROS 2"][2]
+    assert "jazzy" in cell and str(arc) in cell, cell

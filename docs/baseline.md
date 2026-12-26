@@ -311,3 +311,262 @@ MH_01 0.0229 → 0.0204 m、V1_02 0.0586 → 0.0541 m；批次當時的 stereo R
 - **原本以為** 下載一次就會完成 → Machine Hall 下載到約 12.0 GB 時 `curl: (56) Recv failure: Connection reset by peer`；重跑 `fetch_euroc.sh`
   續傳成功，sha256 與 `scripts/euroc.sha256` 相符。這次等前一個程序結束才重跑（step-1 的坑）。
 - **原本以為** 上游在 2024-07 還有更新（ROADMAP 原本的寫法）→ `master` 最後一個 commit 是 2022-02-10；`c++14_comp` 分支 2022-09-27。
+
+
+## step-3：EuRoC 進 ROS 2 Jazzy，在獨立訂閱端量（2026-12-25）
+
+**機器**：和 step-1、step-2 同一種雲端 Ubuntu 24.04 容器（4 個邏輯核心、15.7 GiB RAM、**沒有 GPU**），又是另一個容器實例
+（兩步之間重建過，資料與第三方都照 repo 重新抓、重新建）。`python3` 是 3.13.18；這次 `.venv` 用
+`LEARN_SLAM_PYTHON=python3.12` 建（ROS 2 Jazzy 只支援 3.12）。本段數字都在這台、`step-3` 分支上量。
+
+#### 環境盤點（scripts/check_env.sh，2026-12-25 18:10 UTC）
+
+| 項目 | 查法 | 結果 |
+|---|---|---|
+| OS | /etc/os-release | Ubuntu 24.04.5 LTS |
+| Kernel | uname -r | 6.18.44-fc-v5705 |
+| CPU | lscpu, nproc | Intel(R) Xeon(R) Processor @ 2.10GHz（4 個邏輯核心） |
+| RAM | /proc/meminfo MemTotal | 15.7 GiB |
+| Disk（repo 所在分割區） | df -h | 14G 可用 / 252G |
+| GPU | nvidia-smi --query-gpu=name | 未偵測到 |
+| VRAM | nvidia-smi --query-gpu=memory.total | 未偵測到 |
+| NVIDIA driver | nvidia-smi --query-gpu=driver_version | 未偵測到 |
+| CUDA | nvcc --version；nvidia-smi 標頭 | 未偵測到 |
+| ROS 2 | $ROS_DISTRO，ls /opt/ros，third_party/opt/ros2 | jazzy（二進位包，/root/work/learn-slam/third_party/opt/ros2） |
+| Gazebo | gz sim --version | 未偵測到 |
+| gcc | gcc --version | gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0 |
+| g++ | g++ --version | g++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0 |
+| CMake | cmake --version | cmake version 3.28.3 |
+| Python | python3 --version | Python 3.13.18 |
+| git | git --version | git version 2.43.0 |
+| Eigen3（apt） | dpkg-query libeigen3-dev | 3.4.0-4build0.1 |
+| OpenCV（apt） | dpkg-query libopencv-dev | 4.6.0+dfsg-13.1ubuntu1 |
+
+### 1. ROS 2 Jazzy（scripts/setup_third_party.sh ros2）
+
+- 來源：github.com/ros2/ros2 的發行 `release-jazzy-20260618`（tag → `a38203a7da336eb123122bc241f53e78d2a0284f`，當時最新的 Jazzy），
+  檔案 `ros2-jazzy-20260618-linux-noble-amd64.tar.bz2`（786,964,988 bytes，sha256 `1c0a5605c75dec05f6dba5806d8b9e121acd47df4e04b2ee3e765b81a12d429c`，
+  第一次下載時算的；GitHub 沒有公布 checksum）。解到 `third_party/opt/ros2`（2.8 GB）。packages.ros.org 在這台連不到（403）。
+- 系統相依：照 ROS 2 文件用 rosdep（PyPI 的 rosdep，`-s` 模擬）算出 66 個 apt 套件，4 個只在 packages.ros.org 上（拿掉，理由在
+  `scripts/ros2-jazzy.apt` 檔頭），補上 Ubuntu 的 `python3-catkin-pkg`。
+- 驗證：talker／listener 互通；rclpy 在 python3.12 下載得起來。
+- 新 clone（`/tmp/fresh3`，`1273fa9`）上 `scripts/setup_third_party.sh ros2` 兩次：第一次下載、核對、解開 2 分 8 秒；第二次
+  `[skip] ros2: unpacked from 1c0a5605c75d, stamp matches, setup.bash present`，0.7 秒。之後 `source scripts/ros2_env.sh` 下 `ros2 --help` 與
+  `import rclpy` 都成功。下載檔留在 `third_party/downloads/`（751 MB）。
+
+**對照方法與容差**：釘 URL＋sha256，決定性；sha256 不符就停（不重抓）。
+
+### 2. EuRoC 的 ROS 2 bag（scripts/convert_euroc_bag.sh，G4）
+
+量法：`scripts/convert_euroc_bag.sh MH_01_easy V1_02_medium`：房間 zip 的 sha256 要等於 `scripts/euroc.sha256`；
+`rosbags-convert 0.11.11 --dst-storage mcap --dst-typestore ros2_jazzy`；`tools/inspect_euroc_bag.py` 逐筆對照 ASL。
+
+| 序列 | topic | 型別 | 筆數 | ASL 列數 | header.stamp − ASL [ns] | 收到 − stamp [ms]（最小／中位數／最大） |
+|---|---|---|---|---|---|---|
+| MH_01_easy | /cam0/image_raw | sensor_msgs/msg/Image | 3682 | 3682 | −84～44 | 29.41 / 36.07 / 89.44 |
+| MH_01_easy | /cam1/image_raw | sensor_msgs/msg/Image | 3682 | 3682 | −84～44 | 25.49 / 40.10 / 82.37 |
+| MH_01_easy | /imu0 | sensor_msgs/msg/Imu | 36820 | 36820 | −84～108 | −1.91 / 25.23 / 102.00 |
+| V1_02_medium | /cam0/image_raw | sensor_msgs/msg/Image | 1710 | 1710 | −104～24 | 16.75 / 33.10 / 69.25 |
+| V1_02_medium | /cam1/image_raw | sensor_msgs/msg/Image | 1711 | 1711 | −104～24 | 12.03 / 18.94 / 57.00 |
+| V1_02_medium | /imu0 | sensor_msgs/msg/Imu | 17100 | 17100 | −104～88 | −10.16 / 15.64 / 71.32 |
+
+- 每段序列每台相機的第一、中間、最後一張影像，像素和 ASL 的 PNG 逐 byte 相同；`/imu0` 每一筆的 6 個值和 `imu0/data.csv` 相同（最大差 0）。
+- frame_id：影像 `cam0`／`cam1`，IMU **`imu4`**（VI-Sensor 的編號，不是 ASL 資料夾名 imu0）。`offered_qos_profiles` 是空的。
+- 其他 topic（不對照）：MH_01 `/leica/position`（3099 筆）；V1_02 `/vicon/firefly_sbx/firefly_sbx`（9418）、`/fcu/imu`（17103）、
+  `/fcu/motor_speed`（17102，型別 `asctec_hl_comm/msg/MotorSpeed`，Jazzy 沒有，rosbags 從來源複製了定義）。
+- MCAP 大小：MH_01 2.67 GB、V1_02 1.25 GB；轉一段約 6 s，大部分時間在算房間 zip 的 sha256。
+
+**對照方法與容差**：筆數相等；header.stamp 與 ASL 相差 ≤ 128 ns（半個 float64 格距，見踩坑）；IMU 值相差 ≤ 1e-9；取樣像素逐 byte 相同。
+任何一項不符，轉出的 bag 不留。
+
+### 3. wrapper（ros2/learn_slam_orbslam3）與 odometry 的語意（G6）
+
+| 項目 | 值 | 依據 |
+|---|---|---|
+| 進 | `/cam0/image_raw`、`/cam1/image_raw`（雙目）、`/imu0`（慣性）；RELIABLE、VOLATILE、KEEP_LAST 100／100／2000 | `node.cpp` |
+| 出 | `/learn_slam/orbslam3/odom`，`nav_msgs/Odometry`，RELIABLE、VOLATILE、KEEP_LAST 100；只發追蹤狀態 OK（2）的幀 | `node.cpp` |
+| header.stamp | 該幀 cam0 影像的 header.stamp（EuRoC：曝光中點、感測器時鐘），不是算完的時刻 | `node.cpp` |
+| frame_id | `orbslam3_world`：ORB-SLAM3 的地圖座標（純視覺：第一個關鍵影格的相機；慣性：IMU 初始化時改成重力對齊） | ORB-SLAM3 v1.0 |
+| child_frame_id、pose | mono `cam0`＝T_w_c0；stereo `cam0_rect`＝T_w_r1；慣性 `imu0`＝T_w_b | `Track*` 回傳 T_c_w（`mCurrentFrame.mTcw`），相機模式取反矩陣；慣性用 patch 0004 的 `GetCurrentFrameImuPose()`（`Frame::GetImuPose`，含 `Settings.cc` 對校正的 Tbc 修正） |
+| twist、covariance | 全部 0＝沒有估計 | `node.cpp` |
+| IMU 區間 | 照 `stereo_inertial_euroc.cc` 111–113、168–176 行：幀 0 不給、幀 1 從最後一筆 ≤ t0 到 t1、之後 (t(k−1), t(k)] | `imu_window.hpp`；實跑每幀 0、11、10、10…筆 |
+| 雙目配對 | header.stamp 相等；配不到的丟掉並計數（V1_02 的 cam1 多 1 張 → `unpaired_dropped` 1） | `node.cpp` |
+| 地圖變更 | 每幀讀地圖 id 與 `Map::GetMapChangeIndex()`（patch 0005），變了就記進 `node_stats.json` 的 `map_changes` | `orbslam3_engine.cpp` |
+
+### 4. 40 次批次：bag play → 節點 → 獨立訂閱端（scripts/run_ros2_euroc.sh）
+
+量法：`scripts/run_ros2_euroc.sh`（預設：MH_01_easy、V1_02_medium × 四種模式 × 5 次，`--timeout 900`，`--idle-exit 5`），
+程式版本 `82b8250`（第四批），2026-12-26 05:39～07:23 UTC，跑的時候沒有做其他吃 CPU 的事。容器 CPU 是 Intel Xeon @ 2.30GHz
+（第三批時是 @ 2.10GHz：容器在兩批之間被換過，見 §7）。每次執行三個程序各自 `setsid`、各自一個 `ROS_DOMAIN_ID`，
+`ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`；`ros2 bag play --delay 3` 只放 `/cam0/image_raw`、`/cam1/image_raw`、`/imu0`。
+評估的參考與對齊和 step-2 一樣（mono：cam0、Sim(3)；stereo：校正後 cam0、SE(3)；慣性：`data.csv` 的機體、SE(3)），三種軌跡：
+
+- **online**：訂閱端收到的每一筆（下游實際拿到的，當下的估計）。
+- **最後一段**：online 從最後一次座標系變動起的部分。變動＝節點的標記（patch 0005）或相鄰兩筆差 > 0.5 m；至少要 10 筆，太短就往前取一段（`skipped_tail`）。
+- **final**：節點結束時 ORB-SLAM3 存的 `f_traj.txt`（迴環、BA 之後，step-2 量的就是這種）。
+
+| 序列 | 模式 | 失敗 | step-2 ATE [m] | final ATE [m] | online ATE [m] | 最後一段 ATE 中位數 [m]（佔收到的幾成） | 規則 6：final／最後一段／online |
+|---|---|---|---|---|---|---|---|
+| MH_01_easy | mono | 0 | 0.0239 (0.0163–0.0298) | 0.0243 (0.0213–0.0281) | 0.0254 (0.0188–0.0278) | 0.0254 (1.00) | 一致／一致／一致 |
+| MH_01_easy | stereo | 0 | 0.0299 (0.0265–0.0440) | 0.0404 (0.0315–0.0539) | 0.0434 (0.0334–0.0515) | 0.0434 (1.00) | 一致／一致／一致 |
+| MH_01_easy | mono_inertial | 0 | 0.0458 (0.0272–0.0698) | 0.0499 (0.0363–0.0621) | 1.2577 (0.3284–10.6760) | 0.0525 (0.64) | 一致／一致／不一致 |
+| MH_01_easy | stereo_inertial | 0 | 0.0427 (0.0368–0.0453) | 0.0368 (0.0341–0.0486) | 0.1705 (0.0781–0.9281) | 0.0394 (0.91) | 一致／一致／不一致 |
+| V1_02_medium | mono | 0 | 0.0263 (0.0140–0.8409) | 0.0156 (0.0137–0.1182) | 0.0234 (0.0221–0.8394) | 0.0177 (0.50) | 一致／一致／一致 |
+| V1_02_medium | stereo | 0 | 0.0453 (0.0378–0.0838) | 0.0376 (0.0337–0.0651) | 0.1464 (0.0796–0.1817) | 0.0188 (0.18) | 一致／不一致／不一致 |
+| V1_02_medium | mono_inertial | 0 | 0.0267 (0.0170–0.0452) | 0.0209 (0.0179–0.0265) | 0.7397 (0.1901–0.9456) | 0.0215 (0.77) | 一致／一致／不一致 |
+| V1_02_medium | stereo_inertial | 0 | 0.0173 (0.0162–0.0186) | 0.0175 (0.0164–0.0187) | 0.4296 (0.3483–0.5737) | 0.0203 (0.50) | 一致／一致／不一致 |
+
+| 序列 | 模式 | 收到＝發出 | coverage 最小（step-2 存檔最小） | 頻率中位數 [Hz] | 延遲中位數 [ms]（5 次的中位數） | 延遲最大 [ms]（5 次最大） | 跳動 > 0.5 m（中位數／最多） | 沒標到的跳動（最多） | 標記（中位數） |
+|---|---|---|---|---|---|---|---|---|---|
+| MH_01_easy | mono | 5/5 | 0.994 (0.999) | 20.01 | 18.9 | 120.9 | 0／0 | 0 | 0 |
+| MH_01_easy | stereo | 5/5 | 1.000 (1.000) | 20.00 | 29.9 | 81.4 | 0／0 | 0 | 0 |
+| MH_01_easy | mono_inertial | 5/5 | 0.849 (0.671) | 19.92 | 22.7 | 91.2 | 5／12 | 1 | 13 |
+| MH_01_easy | stereo_inertial | 5/5 | 0.999 (0.976) | 20.00 | 32.8 | 96.8 | 1／3 | 0 | 6 |
+| V1_02_medium | mono | 5/5 | 0.902 (0.936) | 20.01 | 12.0 | 57.0 | 0／2 | 1 | 2 |
+| V1_02_medium | stereo | 5/5 | 0.999 (1.000) | 20.01 | 21.4 | 46.2 | 0／0 | 0 | 4 |
+| V1_02_medium | mono_inertial | 5/5 | 0.915 (0.870) | 19.80 | 18.8 | 82.7 | 2／3 | 0 | 10 |
+| V1_02_medium | stereo_inertial | 5/5 | 0.947 (0.947) | 20.00 | 29.5 | 76.8 | 2／2 | 0 | 8 |
+
+- 40 次 0 次失敗；每一次訂閱端收到的筆數都等於節點發出的筆數（`node_stats.json` 的 `odom_published`），header.stamp 嚴格遞增，頻率 19.80～20.01 Hz（每組 5 次的中位數）。
+- 節點收到 bag 裡的每一張影像與每一筆 IMU（`rx_cam0`＝cam0 張數），每張都處理了；V1_02 的 cam1 多 1 張、配不到，丟掉（`unpaired_dropped` 1）。
+  佇列最長 2 張。沒發位姿的幀＝追蹤狀態不是 OK（多半是 NOT_INITIALIZED），所以 coverage 和 step-2 存檔的覆蓋率是同一件事。
+- 追蹤一幀的時間中位數：mono 15.4、stereo 22.1、mono_inertial 16.6、stereo_inertial 25.6 ms（`node_stats.json` 的 `track_ms`）；延遲＝同一個 stamp 的 odometry 到達時間減影像到達時間，兩個都是 recorder 自己的時鐘。
+- 跳動與標記：59 次超過 0.5 m 的跳動裡，51 次和標記是同一幀（時間戳相同）；有公制尺度的模式（stereo 與慣性）2 m 以上的 9 次全部在標記的同一幀。標記之後 0.1 s 以上才跳的 8 次：
+  單目＋IMU 與雙目＋IMU 6 次（0.52～1.55 m，其中 4 次前 2 秒內沒有標記）、V1_02 mono 2 次（0.50 與 7.30，前者前 2 秒內沒有標記）。
+  單目的位置是 ORB-SLAM3 自己的單位，沒有公制尺度（V1_02 mono 第 5 次的 Sim(3) 尺度約 0.28，7.30 約是實際的 2 m），那一次是追蹤丟失、開了新地圖之後 0.55 s 才跳，0.5 m、2 m 的門檻對單目都沒有意義。
+  第三批（patch 0005 還沒數全域慣性 BA 那一次）是 71 次裡 30 次晚、13 次前 2 秒沒有標記。
+- MH_01 stereo：這一批 final 中位數 0.0404 m，落在 step-2 的範圍裡；第三批是 0.0486。同一組合在這台不經 ROS 跑 15 次的範圍是 0.0283～0.0587（§7），兩批都在裡面。
+
+**對照方法與容差**：final 與最後一段的 ATE 中位數用規則 6 比 step-2 同組合（落在 step-2 的最小～最大之間，或和中位數差 ≤ 1 cm）。
+傳輸：訂閱端收到＝節點發出；coverage 和 step-2 存檔的覆蓋率比（同一台機器上的 ORB-SLAM3，初始化花幾幀是它自己的事）。
+
+### 5. QoS 不相容（G5）
+
+量法：`scripts/run_ros2_euroc.sh --runs 1 --seqs V1_02_medium --modes stereo_inertial --qos-mismatch`（recorder 的 durability 改成 TRANSIENT_LOCAL，
+節點發 VOLATILE）。
+
+- 節點照常發了 1620 筆（`node_stats.json` 的 `odom_published`），訂閱端 **0 筆**，狀態記成 `no_odometry`；兩邊都沒有印錯誤。
+- recorder 註冊的 incompatible QoS 事件記到 1 次，`RMW_QOS_POLICY_DURABILITY`；它看到發布者宣告 RELIABLE、VOLATILE。
+- 節點存的軌跡照樣 ATE 0.0173 m：只看節點這一側會判成通過。
+
+### 6. 前幾版座標系標記與批次（沒採用，留作紀錄）
+
+| 批次 | 程式版本 | 標記用的值 | 結果 |
+|---|---|---|---|
+| 第一批（40 次） | `4a6bd08` | `System::MapChanged()` | MH_01 四種模式都是 0 次標記，慣性模式的 online ATE 卻最大 18.3 m；V1_02 只標到後段的迴環 |
+| 第二批（停在第 15 次） | `1f3a8c0` | 地圖 id ＋ `Map::GetMapChangeIndex()` | MH_01 單目＋IMU 一次執行標了幾百次（每次 local BA 都加），最後一段只剩幾幀、評估不出來 |
+| 試跑（4 次） | `1f3a8c0` 後的工作目錄 | 地圖 id ＋ 第一個關鍵影格 ＋ `mnBigChangeIdx` ＋ `ApplyScaledRotation` 次數 | 跳動全部有標記，但串流晚 0.05～0.7 s 才跳 |
+| 第三批（40 次） | `1273fa9` | 同上 | 71 次跳動有 30 次比標記晚 0.1 s 以上、13 次前 2 秒沒有標記；final 7/8、最後一段 6/8 和 step-2 一致（MH_01 stereo final 0.0486 不一致）。表在下面 |
+
+第一批、第三批的傳輸數字和第四批同一個量級（訂閱端收到＝節點發出 40/40）。
+
+第三批（`1273fa9`，2026-12-25 16:17～18:01 UTC，容器 @ 2.10GHz）的兩張表，原樣保留：
+
+| 序列 | 模式 | 失敗 | step-2 ATE [m] | final ATE [m] | online ATE [m] | 最後一段 ATE 中位數 [m]（佔收到的幾成） | 規則 6：final／最後一段／online |
+|---|---|---|---|---|---|---|---|
+| MH_01_easy | mono | 0 | 0.0239 (0.0163–0.0298) | 0.0202 (0.0182–0.0308) | 0.0252 (0.0238–0.0328) | 0.0252 (1.00) | 一致／一致／一致 |
+| MH_01_easy | stereo | 0 | 0.0299 (0.0265–0.0440) | 0.0486 (0.0359–0.0955) | 0.0487 (0.0393–0.1023) | 0.0487 (1.00) | 不一致／不一致／不一致 |
+| MH_01_easy | mono_inertial | 0 | 0.0458 (0.0272–0.0698) | 0.0689 (0.0358–0.0813) | 1.3766 (0.8430–7.3314) | 0.0636 (0.63) | 一致／一致／不一致 |
+| MH_01_easy | stereo_inertial | 0 | 0.0427 (0.0368–0.0453) | 0.0408 (0.0363–0.0440) | 0.3330 (0.0978–0.6605) | 0.0437 (0.91) | 一致／一致／不一致 |
+| V1_02_medium | mono | 0 | 0.0263 (0.0140–0.8409) | 0.0168 (0.0143–0.0649) | 0.0242 (0.0225–0.8489) | 0.0189 (0.37) | 一致／一致／一致 |
+| V1_02_medium | stereo | 0 | 0.0453 (0.0378–0.0838) | 0.0365 (0.0318–0.0659) | 0.1405 (0.0586–0.1468) | 0.0157 (0.18) | 一致／不一致／不一致 |
+| V1_02_medium | mono_inertial | 0 | 0.0267 (0.0170–0.0452) | 0.0211 (0.0158–0.0319) | 0.5691 (0.2670–3.2470) | 0.0203 (0.74) | 一致／一致／不一致 |
+| V1_02_medium | stereo_inertial | 0 | 0.0173 (0.0162–0.0186) | 0.0187 (0.0149–0.0244) | 0.5900 (0.3222–3.9265) | 0.0207 (0.39) | 一致／一致／不一致 |
+
+| 序列 | 模式 | 收到＝發出 | coverage 最小（step-2 存檔最小） | 頻率中位數 [Hz] | 延遲中位數 [ms]（5 次的中位數） | 延遲最大 [ms]（5 次最大） | 跳動 > 0.5 m（中位數／最多） | 沒標到的跳動（最多） | 標記（中位數） |
+|---|---|---|---|---|---|---|---|---|---|
+| MH_01_easy | mono | 5/5 | 0.994 (0.999) | 20.01 | 15.1 | 93.8 | 0／0 | 0 | 0 |
+| MH_01_easy | stereo | 5/5 | 1.000 (1.000) | 20.00 | 28.9 | 79.8 | 0／0 | 0 | 0 |
+| MH_01_easy | mono_inertial | 5/5 | 0.856 (0.671) | 19.90 | 21.8 | 112.4 | 5／5 | 1 | 12 |
+| MH_01_easy | stereo_inertial | 5/5 | 0.999 (0.976) | 20.00 | 30.8 | 113.6 | 1／2 | 0 | 3 |
+| V1_02_medium | mono | 5/5 | 0.899 (0.936) | 19.78 | 12.9 | 79.6 | 2／7 | 5 | 2 |
+| V1_02_medium | stereo | 5/5 | 1.000 (1.000) | 20.01 | 20.0 | 56.1 | 0／1 | 1 | 4 |
+| V1_02_medium | mono_inertial | 5/5 | 0.926 (0.870) | 19.87 | 16.9 | 90.5 | 4／6 | 0 | 7 |
+| V1_02_medium | stereo_inertial | 5/5 | 0.947 (0.947) | 20.00 | 27.5 | 79.0 | 2／4 | 1 | 5 |
+
+### 7. 調查（2026-12-26，poyi：「先查清楚再合併」）
+
+第三批之後有兩件事沒有答案：MH_01 stereo 為什麼比 step-2 偏高，慣性模式為什麼有跳動沒標到。這一段的實驗都在 Intel Xeon @ 2.30GHz 的容器上做。
+一份帶計時記錄的 ORB-SLAM3 副本與分析腳本放在專案資料夾的 `step3-evidence/investigation/`，**不進 repo**。
+
+**MH_01 stereo 偏高：是 ORB-SLAM3 每次重跑的差異，不是 ROS 2**
+
+| 實驗 | 次數 | ATE 中位數 [m]（最小～最大） |
+|---|---|---|
+| step-2（2026-12-24，CPU 型號沒記下來） | 5 | 0.0299（0.0265～0.0440） |
+| 不經 ROS（`run_orbslam3_euroc.sh`），和下一列一輪一輪交錯跑 | 10 | 0.0404（0.0294～0.0578） |
+| 經 ROS（`run_ros2_euroc.sh`，final），交錯跑 | 10 | 0.0444（0.0353～0.0518） |
+| 經 ROS，`ros2 bag play --rate 0.5`（半速） | 5 | 0.0433（0.0349～0.0509） |
+| 不經 ROS，連跑（`--runs 15`，`out/orbslam3_mh01_stereo15`） | 15 | 0.0415（0.0283～0.0587） |
+
+- 交錯跑的兩組差別不顯著（Mann–Whitney U，p＝0.24）；step-2 的 5 次和這台不經 ROS 的 15 次也不顯著（p＝0.27）。
+- 半速沒有變好：不是 CPU 來不及處理。
+- step-3 量過的 65 次 MH_01 stereo（經與不經 ROS）都沒有迴環（log 沒有 `Loop detected`），ATE 全是累積的漂移，所以每次差很多；step-2 那 5 次剛好有 3 次在低的那一邊。
+- 第三批時的容器（@ 2.10GHz）上，不經 ROS 5 次和經 ROS 10 次（不是交錯跑）的差別是 p＝0.028。這可能是那台機器或那段時間的差異，沒有再查。
+
+**沒標到的跳動：IMU 初始化會搬兩次地圖，patch 0005 原本只數第一次**
+
+- 方法：在 ORB-SLAM3 副本的 `LocalMapping::InitializeIMU`、`ScaleRefinement`、`LoopClosing::CorrectLoop`、全域 BA 結尾印出「追蹤執行緒當時處理到哪一幀」，
+  跑 MH_01、V1_02 × mono_inertial、stereo_inertial 各 3 次與 V1_02 stereo 3 次，把每次跳動對上事件。
+- 結果：IMU 初始化先 `ApplyScaledRotation`（有數），接著全域慣性 BA 算完、用結果換掉每個關鍵影格的位姿（沒數），兩者相隔 0.05～0.85 s。
+  1.2～22 m 的大跳動都在第二次之後 1 幀。迴環修正與全域 BA 都在事件後 1 幀就標到，V1_02 stereo 的迴環沒有超過 0.5 m 的跳動。
+- 另一種：IMU 初始化失敗（`Not enough motion for initializing. Reseting...`）時，地圖重設前 1 幀會先發出一筆錯的位姿（1.7 m），標記在重設之後。
+- 在副本裡也數第二次，同樣 12 次慣性執行：45 次跳動有 38 次落在標記的同一幀，沒有前 2 秒標不到的（之前 28 次裡 17 次、2 次標不到）。
+  剩下 7 次都是單目＋IMU、1.3 m 以內、晚 0.3～1.5 s，原因沒追。
+- 修法放進 patch 0005（`82b8250`，先補測試），第四批（§4）就是用它跑的。
+
+### 踩坑（原本以為 → 實際）
+
+- **原本以為** 照 ROS 2 文件用 apt 從 packages.ros.org 裝 → 這台連不到（403）。改用 github.com/ros2/ros2 的官方二進位包（`kind=archive`，URL＋sha256 釘住），
+  系統相依用 rosdep 算出、寫成 `scripts/ros2-jazzy.apt`。第一次下載在中途 `Connection reset by peer`，用 `curl -C -` 續傳。
+- **原本以為** `python3` 就是 Ubuntu 24.04 的 3.12 → 這台的 `python3` 是 3.13（alternatives），rclpy 只有 3.12 的二進位：`No module named 'rclpy._rclpy_pybind11'`。
+  `scripts/ros2_env.sh` 在 `python3` 不是 3.12 時放一個 python3.12 的連結在 PATH 前面；`.venv` 用 `LEARN_SLAM_PYTHON=python3.12` 重建。
+  step-2 的數字是在 3.13 的 venv 量的（evo 與 numpy 都是純數值計算，推論不影響 ATE）。
+- **原本以為** 可以在 `set -u` 的腳本裡直接 `source setup.bash` → `COLCON_TRACE: unbound variable`。`ros2_env.sh` 在 source 前後關、開 `-u`。
+- **原本以為** ASL 的 `data.csv` 與 bag 的 header.stamp 逐 ns 相同 → 第一次真轉檔兩段序列全部判不符：ASL 的時間戳經過 float64，差最多 108 ns
+  （1.4e18 ns 附近的 float64 格距是 256 ns）。容差定成 128 ns，先補測試。
+- **原本以為** Mechazo11 的 `jazzy` 分支能直接用（決策 3 的首選）→ 讀碼（`0ab45b1`）：只有單目節點、`Tcw` 算完不發任何 topic、Python 端讀 PNG 檔再發、
+  時間戳走另一個 topic、QoS depth 1、自帶改過的 ORB-SLAM3、強制開 Pangolin。改走決策 3 的第三選項：自寫薄 wrapper，連 step-2 那一份 ORB-SLAM3。
+- **原本以為** 慣性模式的 IMU 位姿可以自己用設定檔的 `IMU.T_b_c1` 乘 → `Settings.cc` 在雙目＋IMU 且要校正時把 Tbc 換成 `Tbc * T_r1_u1⁻¹`（0.62°）。
+  改用 ORB-SLAM3 自己的 `Frame::GetImuPose()`（patch 0004 的唯讀函式）。
+- **原本以為** 節點閒置時先 `rclcpp::shutdown()` 再處理佇列沒關係 → worker 之後的 publish 丟例外。改成先標記串流結束、等 worker 處理完再 shutdown。
+- **原本以為** `System::MapChanged()` 會告訴我座標系換了 → 它只讀 `mnBigChangeIdx`（迴環、全域 BA），IMU 初始化不改它；第一批 MH_01 慣性模式 online ATE 最大 18 m、標記 0 次。
+- **原本以為** 改讀 `Map::GetMapChangeIndex()` 就涵蓋 IMU 初始化 → 它也涵蓋每一次 local BA（`Optimizer.cc`），一次執行標了幾百次。第二批停在第 15 次重來。
+  patch 0005 改成數四個值：地圖 id、地圖的第一個關鍵影格（單目＋IMU 在初始化前會把地圖清掉重來，MH_01 一次試跑 6 次）、`mnBigChangeIdx`、
+  新加在 `Map::ApplyScaledRotation` 的計數器。先補測試（`test_orbslam3_patch_0005_reports_world_frame_changes_not_every_local_ba`）。
+- **原本以為** 標記的那一幀就是串流換座標系的那一幀 → 第三批 40 次裡，有標記的跳動最多晚 0.75 s（15 幀）。
+  從標記切的最後一段混進舊座標的幾幀，MH_01 單目＋IMU 的 ATE 0.60 m（存檔 0.05 m）；改成標記與跳動都切（`--split-at-jumps`）。
+  當時推論是「追蹤要重新對上地圖點才換過去」，**這個推論錯了**：調查（§7）量到 IMU 初始化會搬兩次地圖，第二次（全域慣性 BA 換掉關鍵影格位姿）沒數到。
+- **原本以為** 殘留檢查用「命令列含輸出資料夾」就夠 → 我自己另一個在看 log 的 shell 也含那個路徑，乾淨的批次被判成有殘留。改成只認節點與 recorder（先補測試）。
+- **原本以為** 這一步不會再踩「背景在跑時改腳本」→ 又踩了兩次：`setup_third_party.sh` 在背景重建時改它（`line 392: ocal: command not found`），
+  試跑時改 `run_ros2_euroc.sh`（最後彙整那段 `syntax error`）。已寫進 CLAUDE.md。
+
+### 驗收（ROADMAP step-3，2026-12-26 改寫後的標準；第四批的數字）
+
+poyi 看過照字面的結果與調查後，同意把前兩條改成下面的寫法（改寫前的結果留在下一張表）。
+
+| 標準 | 結果 |
+|---|---|
+| 傳輸：每次收到＝發出、stamp 嚴格遞增、頻率與延遲有統計；coverage ≥ step-2 存檔覆蓋率最小值 − 0.05 | 通過：40/40 收到＝發出；coverage 最小值 0.849～1.000，8 組都夠（最接近的 V1_02 mono 0.902 對 0.886） |
+| 精度：存檔軌跡、佔 30% 以上的最後一段照規則 6 比 step-2（MH_01 stereo 用 15 次的 0.0283～0.0587 m）；雙目與慣性模式 2 m 以上的跳動落在標記那一幀 | 通過：存檔 8/8；最後一段 7/7（V1_02 stereo 只佔 18%，不比）；跳動 9/9 |
+| 不相容 QoS 收到 0 筆並記成坑 | 通過（§5） |
+| 決策 3 | 第三選項：自寫薄 wrapper |
+
+### 驗收（照改寫前的字面；第四批的數字）
+
+| 標準 | 結果 |
+|---|---|
+| 訂閱端收到的筆數 ≥ 影像幀數的 95%，頻率與時間戳單調性有統計 | **照字面沒過**：MH_01 mono_inertial（最小 0.849）、V1_02 mono（0.902）、mono_inertial（0.915）、stereo_inertial（0.947）低於 95%。傳輸本身 40/40 收到＝發出；少的是 ORB-SLAM3 追蹤還沒 OK 的幀，step-2 存檔的覆蓋率也一樣低（0.671、0.936、0.870、0.947）。頻率與單調性有統計，全部單調 |
+| 訂閱端記錄的軌跡 ATE 與 step-2 同組合的中位數差異在規則 6 容差內 | **照字面沒過**：收到的全部（online）3/8 組一致（慣性模式在 IMU 初始化前後換座標系，G16）。存檔 8/8、最後一段 7/8 一致；V1_02 stereo 的最後一段只佔 18%，比存檔還準（0.0188 對 0.0376） |
+| 刻意把 recorder 改成不相容 QoS，確認收到 0 筆，記成坑 | 通過（§5；教學頁 §7 與常見錯誤） |
+| 觸發條件（決策 3）沒達成就照後備走，並在基線段落記錄 | 首選（Mechazo11）讀碼後不能用，後備（suchetanrs Docker、Humble）要 Docker 且 Humble 2027-05 EOL，走決策 3 的第三選項：自寫薄 wrapper（ROADMAP 決策 3 已記） |
+
+### 沒驗到的
+
+- **工作站上的數字**：全部在雲端容器量；Ubuntu 24.04 原生的 apt 版 ROS 2 也沒試（這台連不到 packages.ros.org）。
+- **還沒標準的跳動**（第四批）：慣性模式 6 次 0.52～1.55 m 的跳動比標記晚 0.1 s 以上（4 次前 2 秒沒有標記）；IMU 初始化失敗時地圖重設前那一筆錯的位姿；
+  V1_02 mono 的 2 次（其中 7.30 單位那次在追蹤丟失之後 0.55 s）。原因都沒追，排到 step-17。
+- MH_01 stereo 經 ROS 是不是真的多一點：交錯 10＋10 次差別不顯著（p＝0.24），但在 @ 2.10GHz 那台、非交錯時是 p＝0.028，沒有再查。
+- step-2 用的 CPU 型號沒記下來，step-3 中途容器也被換過一次（@ 2.10GHz → @ 2.30GHz）；兩台的數字沒有分開重量。
+- 延遲在別的 RMW（例如 CycloneDDS）或跨機器時的表現沒量；這裡全部是 Jazzy 預設的 Fast DDS、同一台、`LOCALHOST` discovery。
+- `docs/step03.html` 的渲染沒有人眼看過（只過了 `scripts/check_book.py`）。

@@ -415,6 +415,70 @@ def test_orbslam3_patches_say_they_are_gplv3():
         assert re.match(r"\d{4}-[a-z0-9-]+\.patch$", p.name), p.name
 
 
+def test_orbslam3_patch_0005_reports_world_frame_changes_not_every_local_ba():
+    # Measured in step-3 (second batch): Map::GetMapChangeIndex() is bumped by
+    # every local BA (Optimizer.cc: LocalBundleAdjustment, LocalInertialBA, ...),
+    # so the node reported a "map change" every few frames (MH_01
+    # mono_inertial: several hundred per run) and the last segment was a few
+    # frames long. The world frame of the published poses moves only at
+    # (a) a new map (Atlas: map id) or the active map reset and initialised
+    # again (same map, new first keyframe: Map::GetInitKFid; measured on MH_01
+    # mono_inertial, six resets before the IMU initialisation), (b)
+    # Map::InformNewBigChange (loop
+    # correction, end of a global BA), (c) Map::ApplyScaledRotation (IMU
+    # initialisation, VIBA 1/2, scale refinement, inertial map merge). Nothing
+    # counts (c), so patch 0005 adds a counter there and the getter reports
+    # (a), (b), (c), never the local-BA counter.
+    patch = (SCRIPTS.parent / "patches" / "orbslam3" / "0005-system-getter-for-map-change.patch").read_text()
+    files = re.split(r"^diff --git ", patch, flags=re.M)[1:]
+    by_file = {f.split()[0][2:]: f for f in files}
+    added = lambda f: [l[1:] for l in by_file[f].splitlines() if l.startswith("+") and not l.startswith("+++")]
+    code = [l for f in by_file for l in added(f) if not l.strip().startswith("//")]
+    assert not any("GetMapChangeIndex" in l or "mnMapChange" in l for l in code), "local-BA counter"
+    # (c): the counter is incremented inside Map::ApplyScaledRotation
+    map_cc = by_file["src/Map.cc"]
+    hunks = re.split(r"^@@", map_cc, flags=re.M)[1:]
+    inc = [h for h in hunks if "ApplyScaledRotation" in h
+           and any(l.startswith("+") and "++" in l for l in h.splitlines())]
+    assert inc, "no counter incremented in Map::ApplyScaledRotation"
+    # the getter reports all three
+    system_cc = "\n".join(added("src/System.cc"))
+    for what in ("GetId()", "GetInitKFid()", "GetLastBigChangeIdx()", "GetScaledRotationIdx()"):
+        assert what in system_cc, what
+
+
+def test_orbslam3_patch_0005_also_counts_the_full_inertial_ba_map_update():
+    # Measured in step-3 (investigation, instrumented copy, 12 inertial runs):
+    # LocalMapping::InitializeIMU moves the map twice. First
+    # ApplyScaledRotation (counted), then, 0.05-0.85 s later, the full
+    # inertial BA's "Updating map" block replaces every keyframe pose with the
+    # BA result. The big jumps (1.2-22 m) all came one frame after the second,
+    # which nothing counted, so the mark came up to 0.85 s early. Counting the
+    # end of InitializeIMU too: 38 of 45 jumps on a mark, none unmarked.
+    patch = (SCRIPTS.parent / "patches" / "orbslam3" / "0005-system-getter-for-map-change.patch").read_text()
+    files = re.split(r"^diff --git ", patch, flags=re.M)[1:]
+    by_file = {f.split()[0][2:]: f for f in files}
+    lm = by_file.get("src/LocalMapping.cc")
+    assert lm, "patch 0005 does not touch LocalMapping.cc"
+    hunks = re.split(r"^@@", lm, flags=re.M)[1:]
+    # the increment sits in InitializeIMU (hunk header names the function),
+    # right before the map's own IncreaseChangeIndex at its end
+    hits = [h for h in hunks if "InitializeIMU" in h.splitlines()[0]
+            and any(l.startswith("+") and "IncreaseScaledRotationIdx()" in l for l in h.splitlines())]
+    assert hits, "InitializeIMU's map update is not counted"
+    body = hits[0].splitlines()
+    i = next(k for k, l in enumerate(body) if l.startswith("+") and "IncreaseScaledRotationIdx()" in l)
+    assert any("IncreaseChangeIndex" in l for l in body[i + 1:i + 3]), "not at the end of InitializeIMU"
+    assert "IncreaseScaledRotationIdx" in "\n".join(l for l in by_file["include/Map.h"].splitlines() if l.startswith("+"))
+    # self-review: the definition must be in the patch too (else only the
+    # ORB-SLAM3 link fails), taking the map's mutex like the getter
+    map_cc = "\n".join(l[1:] for l in by_file["src/Map.cc"].splitlines() if l.startswith("+"))
+    body = map_cc.split("void Map::IncreaseScaledRotationIdx()", 1)
+    assert len(body) == 2, "Map.cc does not define IncreaseScaledRotationIdx"
+    fn = body[1].split("}", 1)[0]
+    assert "unique_lock<mutex> lock(mMutexMap);" in fn and "mnScaledRotationIdx++" in fn
+
+
 def test_interrupted_vocabulary_unpack_does_not_block_the_next_run(orb_world, tmp_path):
     # Review finding (step-2): the unpack wrote Vocabulary/ORBvoc.txt.partial
     # INSIDE the source tree; upstream's .gitignore does not ignore it (it has
@@ -430,3 +494,131 @@ def test_interrupted_vocabulary_unpack_does_not_block_the_next_run(orb_world, tm
     r = setup(orb_world)
     assert r.returncode == 0, r.stdout + r.stderr
     assert (orb_src(orb_world) / "Vocabulary" / "ORBvoc.txt").read_text() == "fake vocabulary\n"
+
+
+# ---- kind=archive (step-3: the ROS 2 Jazzy binary archive) -------------------
+# Spec (ROADMAP step-3, rule 9): packages.ros.org is not reachable from the
+# baseline machine, so ROS 2 Jazzy comes from the official release archive on
+# github.com/ros2/ros2 (ros2-jazzy-<date>-linux-noble-amd64.tar.bz2, one
+# top-level directory ros2-linux/). Pinned by URL + sha256 (the release has no
+# published checksum, like EuRoC: the first download's hash is the reference),
+# unpacked to third_party/opt/<name>/ without its top-level directory; the
+# apt packages it needs at run time are listed in a file next to the lock.
+import hashlib
+import tarfile
+
+
+def make_archive(path, top="fake-linux", body="echo fake ros\n"):
+    src = path.parent / ("content-" + path.name)
+    if src.exists():
+        shutil.rmtree(src)
+    (src / top).mkdir(parents=True)
+    (src / top / "setup.bash").write_text(body)
+    (src / top / "lib").mkdir()
+    (src / top / "lib" / "libfake.so").write_text("not really\n")
+    with tarfile.open(path, "w:bz2") as t:
+        t.add(src / top, arcname=top)
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+@pytest.fixture
+def arc_world(tmp_path):
+    arc = tmp_path / "srv" / "fake-linux-noble-amd64.tar.bz2"
+    arc.parent.mkdir()
+    sha = make_archive(arc)
+    apt = tmp_path / "fakeros.apt"
+    apt.write_text("# runtime packages, one per line\n\n")
+    lock = tmp_path / "third_party.lock"
+    lock.write_text(f"fakeros kind=archive url=file://{arc} sha256={sha} "
+                    f"apt_file={apt.name} check=setup.bash\n")
+    w = {"root": tmp_path, "arc": arc, "sha": sha, "lock": lock, "apt": apt,
+         "tp": tmp_path / "third_party"}
+    w["env"] = {"LEARN_SLAM_LOCK": str(lock), "LEARN_SLAM_THIRD_PARTY": str(w["tp"]),
+                "LEARN_SLAM_PATCHES": str(tmp_path / "patches")}
+    return w
+
+
+def test_archive_kind_downloads_checks_and_unpacks_without_top_dir(arc_world):
+    r = setup(arc_world)
+    assert r.returncode == 0, r.stdout + r.stderr
+    root = arc_world["tp"] / "opt" / "fakeros"
+    assert (root / "setup.bash").read_text() == "echo fake ros\n"
+    assert (root / "lib" / "libfake.so").exists()
+    assert not (root / "fake-linux").exists()
+    assert "[build] fakeros" in r.stdout
+
+
+def test_archive_second_run_skips(arc_world):
+    assert setup(arc_world).returncode == 0
+    marker = arc_world["tp"] / "opt" / "fakeros" / "setup.bash"
+    mtime = marker.stat().st_mtime_ns
+    r = setup(arc_world)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "[skip] fakeros" in r.stdout
+    assert marker.stat().st_mtime_ns == mtime
+
+
+def test_archive_with_wrong_sha256_fails_loud_and_installs_nothing(arc_world):
+    bad = "0" * 64
+    arc_world["lock"].write_text(arc_world["lock"].read_text().replace(arc_world["sha"], bad))
+    r = setup(arc_world)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "sha256" in r.stderr and arc_world["sha"] in r.stderr
+    assert not (arc_world["tp"] / "opt" / "fakeros").exists()
+
+
+def test_archive_missing_check_file_is_unpacked_again(arc_world):
+    assert setup(arc_world).returncode == 0
+    (arc_world["tp"] / "opt" / "fakeros" / "setup.bash").unlink()
+    r = setup(arc_world)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "[build] fakeros" in r.stdout
+    assert (arc_world["tp"] / "opt" / "fakeros" / "setup.bash").exists()
+
+
+def test_archive_new_release_replaces_old_tree(arc_world, tmp_path):
+    # a new ROS 2 release has a new file name (it carries the date)
+    assert setup(arc_world).returncode == 0
+    new = arc_world["arc"].with_name("fake-linux-noble-amd64-v2.tar.bz2")
+    new_sha = make_archive(new, body="echo new ros\n")
+    arc_world["lock"].write_text(arc_world["lock"].read_text()
+                                 .replace(arc_world["sha"], new_sha)
+                                 .replace(arc_world["arc"].name, new.name))
+    r = setup(arc_world)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (arc_world["tp"] / "opt" / "fakeros" / "setup.bash").read_text() == "echo new ros\n"
+
+
+def test_archive_apt_file_package_missing_fails_with_hint(arc_world):
+    arc_world["apt"].write_text("learn-slam-no-such-package-xyz\n")
+    r = setup(arc_world)
+    assert r.returncode == 1
+    assert "apt-get install" in r.stderr and "learn-slam-no-such-package-xyz" in r.stderr
+
+
+def test_archive_cached_download_with_other_sha256_is_not_used(arc_world):
+    # same URL, lock changed: the kept download no longer matches -> stop,
+    # never quietly download again or unpack the old file
+    assert setup(arc_world).returncode == 0
+    arc_world["lock"].write_text(arc_world["lock"].read_text().replace(arc_world["sha"], "1" * 64))
+    r = setup(arc_world)
+    assert r.returncode == 1 and "Delete" in r.stderr
+
+
+def test_archive_lock_errors(arc_world):
+    arc_world["lock"].write_text(arc_world["lock"].read_text().replace("sha256=", "sha=", 1))
+    r = setup(arc_world)
+    assert r.returncode == 1 and "sha256" in r.stderr
+
+
+def test_real_lock_pins_ros2_jazzy_archive():
+    lock = SCRIPTS / "third_party.lock"
+    lines = [l for l in lock.read_text().splitlines() if l.startswith("ros2 ")]
+    assert len(lines) == 1
+    f = dict(x.split("=", 1) for x in lines[0].split()[1:])
+    assert f["kind"] == "archive"
+    assert re.fullmatch(r"[0-9a-f]{64}", f["sha256"])
+    assert "jazzy" in f["url"] and f["url"].startswith("https://github.com/ros2/ros2/releases/download/")
+    apt = SCRIPTS / f["apt_file"]
+    pkgs = [l.strip() for l in apt.read_text().splitlines() if l.strip() and not l.startswith("#")]
+    assert pkgs and all(re.fullmatch(r"[a-z0-9][a-z0-9.+-]+", p) for p in pkgs)

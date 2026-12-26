@@ -15,7 +15,16 @@ build、測試、PR 流程與 repo 慣例只寫在這裡，不要散到 PR 描�
   （step-4 起的 Gazebo）在 Ubuntu 24.04 工作站跑。實際硬體與工具鏈版本以 `docs/baseline.md`
   裡 `scripts/check_env.sh` 的輸出為準，不在這裡寫數字；換機器量的數字，基線段落要寫明是哪台。
 - Python：系統的 `python3`（24.04 是 3.12；evo 需要 ≥ 3.11）。要用別的版本時設
-  `LEARN_SLAM_PYTHON=python3.12`。
+  `LEARN_SLAM_PYTHON=python3.12`。**先看 `python3 -V`**：step-2、step-3 的雲端容器把 `python3` 指到 3.13
+  （update-alternatives），`setup_third_party.sh` 預設就用 3.13 建 `.venv`（step-2 就是這樣跑的，evo 可以用）；
+  但鎖定檔是在 3.12 上凍結的，ROS 2 Jazzy 也只支援 3.12。step-3 起建議 `LEARN_SLAM_PYTHON=python3.12 scripts/setup_third_party.sh`。
+- ROS 2 Jazzy：`setup_third_party.sh` 的 `ros2` 元件（`kind=archive`）從 github.com/ros2/ros2 的官方發行包解到
+  `third_party/opt/ros2/`（packages.ros.org 在雲端容器連不到）；它需要的 apt 套件列在 `scripts/ros2-jazzy.apt`。
+  用的時候 `source scripts/ros2_env.sh`，不要直接 source `third_party/opt/ros2/setup.bash`：後者在 `set -u`
+  下會停（`COLCON_TRACE: unbound variable`），而且 `python3` 不是 3.12 時 rclpy 載不起來；`ros2_env.sh` 兩個都處理，
+  並把 discovery 限在本機（`ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`）。
+- **腳本在背景跑的時候不要改它**：bash 邊跑邊讀腳本檔，改了會讀到錯位的內容（step-2 的批次、step-3 的
+  `setup_third_party.sh` 都踩過，後者印出 `ocal: command not found` 才停）。
 - 第三方相依一律由腳本重建，不放進 repo：
 
 ```bash
@@ -23,6 +32,9 @@ scripts/check_env.sh                 # 盤點機器，輸出 Markdown（貼進 d
 scripts/setup_third_party.sh         # 依 scripts/third_party.lock 建 evo（.venv）、Ceres、GTSAM、Sophus、Pangolin、ORB-SLAM3
 scripts/fetch_euroc.sh               # 下載並檢查 MH_01_easy、V1_01_easy、V1_02_medium
 scripts/run_orbslam3_euroc.sh        # ORB-SLAM3 四種模式 × EuRoC，每組跑 N 次並評估（step-2 基線，約 100 分鐘）
+scripts/convert_euroc_bag.sh         # EuRoC 的 ROS 1 bag → ROS 2（MCAP），逐筆對照 ASL 資料（step-3，G4）
+scripts/build_ros2_pkgs.sh           # 編 ros2/learn_slam_orbslam3（純 CMake，不用 colcon）
+scripts/run_ros2_euroc.sh            # ros2 bag play → SLAM 節點 → 獨立 recorder，四種模式 × 2 序列 × 5 次（step-3 基線）
 ```
 
 - `setup_third_party.sh` 缺系統套件時會停下並印出 `sudo apt-get install ...`，不會自己裝。
@@ -44,6 +56,10 @@ scripts/run_orbslam3_euroc.sh        # ORB-SLAM3 四種模式 × EuRoC，每組�
 ```bash
 .venv/bin/python -m pytest            # 在 repo 根目錄；全部離線可跑，不需要資料集
 ```
+
+- `tests/test_run_ros2_euroc.py` 要 ROS 2（`setup_third_party.sh ros2`），沒裝時整個檔案 skip；它會自己用
+  `build_ros2_pkgs.sh --fake-only` 編一份假引擎節點（`fake_slam_node`，不連 ORB-SLAM3），走完真的 bag 轉檔、
+  `ros2 bag play`、節點、recorder 整條路，約 2 分鐘。
 
 - `tests/` 是 pytest。腳本的測試用假的上游（`file://` 的 git repo、假的 EuRoC zip），不連網。
 - 新功能先寫會紅的測試（ROADMAP 規則 3）。跨模組的測試從對方的規格或原始碼長。
@@ -78,5 +94,8 @@ scripts/run_orbslam3_euroc.sh        # ORB-SLAM3 四種模式 × EuRoC，每組�
 - **腳本**：`set -euo pipefail`；「已完成」要用明確條件判斷才跳過；不寫 `A && B || echo 跳過`；
   背景程序要 timeout ＋ trap，訊號送 process group，退出前 `pgrep` 確認沒有殘留。
 - **座標系與時間戳**：跨模組傳遞的位姿，註解寫清楚座標系、相對誰、什麼時刻（規則 11）。
+  step-3 的 odometry 介面寫在 `ros2/learn_slam_orbslam3/src/node.cpp` 檔頭（topic、QoS、stamp、frame_id、child_frame_id）。
+- **ROS 2 package**：放 `ros2/<package>/`，用 `scripts/build_ros2_pkgs.sh` 編到 `build/ros2/`；節點的測試用假引擎，
+  真引擎的行為量在基線批次。
 - **授權**：本 repo MIT（`LICENSE`）。不 vendor 第三方；連結 ORB-SLAM3 的成品若要發布，那部分遵守 GPLv3。
 - 不要把工作站的私人資訊（主機名稱、帳號、內網位址）寫進 repo；`check_env.sh` 不輸出主機名稱。

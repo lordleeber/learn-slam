@@ -10,6 +10,8 @@
 # Usage: scripts/check_env.sh            (prints to stdout)
 #        scripts/check_env.sh > /tmp/env.md
 # Env: CHECK_ENV_TIMEOUT, CHECK_ENV_ROS_ROOT (default /opt/ros),
+#      CHECK_ENV_ROS_ARCHIVE (default <repo>/third_party/opt/ros2: the ROS 2
+#      binary archive setup_third_party.sh unpacks, step-3),
 #      CHECK_ENV_CUDA_ROOT (default /usr/local/cuda)
 set -euo pipefail
 
@@ -17,6 +19,7 @@ TMO=${CHECK_ENV_TIMEOUT:-10}
 ROS_ROOT=${CHECK_ENV_ROS_ROOT:-/opt/ros}
 CUDA_ROOT=${CHECK_ENV_CUDA_ROOT:-/usr/local/cuda}
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+ROS_ARCHIVE=${CHECK_ENV_ROS_ARCHIVE:-$REPO/third_party/opt/ros2}
 NOTFOUND=未偵測到
 
 # run_probe CMD... : prints the command's stdout; on timeout prints a marker.
@@ -108,6 +111,14 @@ if [[ -n ${ROS_DISTRO:-} ]]; then
 elif [[ -n $installed_ros ]]; then
     ros="${installed_ros}（裝在 $ROS_ROOT，目前 shell 未 source）"
 fi
+if [[ -f $ROS_ARCHIVE/setup.bash ]]; then
+    # the distro as the archive itself sets it (ros_environment's env hook)
+    hook=$ROS_ARCHIVE/share/ros_environment/environment/1.ros_distro.sh
+    arc=
+    if [[ -f $hook ]]; then arc=$(sed -n 's/^export ROS_DISTRO=//p' "$hook" | head -n1); fi
+    arc="${arc:-版本不明}（二進位包，$ROS_ARCHIVE）"
+    if [[ $ros == "$NOTFOUND" ]]; then ros=$arc; else ros="$ros；$arc"; fi
+fi
 gz=$NOTFOUND
 if command -v gz >/dev/null 2>&1; then
     v=$(run_probe gz sim --version)
@@ -144,7 +155,7 @@ row "GPU" "$gpu" "nvidia-smi --query-gpu=name"
 row "VRAM" "$vram" "nvidia-smi --query-gpu=memory.total"
 row "NVIDIA driver" "$driver" "nvidia-smi --query-gpu=driver_version"
 row "CUDA" "$cuda" "nvcc --version；nvidia-smi 標頭"
-row "ROS 2" "$ros" "\$ROS_DISTRO，ls $ROS_ROOT"
+row "ROS 2" "$ros" "\$ROS_DISTRO，ls $ROS_ROOT，third_party/opt/ros2"
 row "Gazebo" "$gz" "gz sim --version"
 row "gcc" "$(first_line gcc --version)" "gcc --version"
 row "g++" "$(first_line g++ --version)" "g++ --version"

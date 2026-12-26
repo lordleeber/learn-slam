@@ -11,7 +11,8 @@
 |---|---|---|
 | 1 | repo 骨架、環境盤點、評估工具基線 | 完成。基線記錄在雲端容器（Ubuntu 24.04、4 核、15.7 GiB RAM、**無 GPU**）實測的數據 |
 | 2 | ORB-SLAM3 重建腳本與 EuRoC 離線基線 | 完成。同一台雲端容器實測：四種模式 × MH_01_easy、V1_02_medium，各 5 次 |
-| 3–20 | 見 ROADMAP §6 | 未開始 |
+| 3 | EuRoC ROS 2 bag 與 Jazzy wrapper 基線 | 完成。同一台雲端容器實測 40 次；驗收標準依實測改寫過兩條（見 ROADMAP step-3） |
+| 4–20 | 見 ROADMAP §6 | 未開始 |
 
 step-1 已驗證與未驗證的部分：
 
@@ -32,6 +33,16 @@ step-2 已驗證與未驗證的部分：
 | ORB-SLAM3 的 Pangolin 畫面（viewer） | 沒驗：容器沒有螢幕，批次一律關畫面 |
 | 工作站上的 ORB-SLAM3 基線 | 還沒量（step-4 前在工作站重跑一次，和雲端容器的數字對照） |
 
+step-3 已驗證與未驗證的部分：
+
+| 項目 | 狀態 |
+|---|---|
+| `scripts/setup_third_party.sh ros2`（ROS 2 Jazzy 官方二進位包） | 雲端容器在新 clone 上跑兩次：第一次 2 分鐘、第二次跳過 |
+| `scripts/convert_euroc_bag.sh`（EuRoC → ROS 2 MCAP，逐筆對照） | 雲端容器轉了 MH_01_easy、V1_02_medium |
+| `scripts/run_ros2_euroc.sh`（bag play ＋ 節點 ＋ 獨立訂閱端） | 雲端容器跑完 40 次，每次收到＝發出；不相容 QoS 收到 0 筆；結果在 `docs/baseline.md` step-3 段 |
+| 即時位姿在 ORB-SLAM3 換座標系時會跳（G16） | 量到了、節點會標記；沒處理（step-17） |
+| 工作站上的數字 | 還沒量 |
+
 ## 快速開始
 
 在 repo 根目錄：
@@ -44,6 +55,10 @@ scripts/fetch_euroc.sh                    # 下載 EuRoC（約 19 GB 壓縮檔�
 scripts/baseline_eval_traj.sh             # 評估工具特性化，預設用 MH_01_easy 真值
 scripts/setup_third_party.sh pangolin orbslam3   # ORB-SLAM3（GPLv3，只建在 third_party/，不進 repo）
 scripts/run_orbslam3_euroc.sh             # ORB-SLAM3 EuRoC 基線：4 種模式 × 2 段序列 × 5 次，約 100 分鐘
+scripts/setup_third_party.sh ros2         # ROS 2 Jazzy 官方二進位包（缺 apt 套件會告訴你要裝什麼）
+scripts/convert_euroc_bag.sh MH_01_easy V1_02_medium   # EuRoC 轉成 ROS 2 bag
+scripts/build_ros2_pkgs.sh                # 編 ros2/learn_slam_orbslam3（ORB-SLAM3 要先照鎖定檔重建）
+scripts/run_ros2_euroc.sh                 # ROS 2 基線：同 step-2 的 40 次，在獨立訂閱端量，約 105 分鐘
 ```
 
 評估一條軌跡（對齊方式一定要指定：`none`、`se3`、`sim3`）：
@@ -61,9 +76,10 @@ scripts/run_orbslam3_euroc.sh             # ORB-SLAM3 EuRoC 基線：4 種模式
 | `ROADMAP.md` | 規劃：目標、選型、工作流程規則、20 個 step |
 | `CLAUDE.md` | build／測試指令、PR 流程、repo 慣例 |
 | `scripts/` | 環境盤點、第三方重建、資料下載、基線編排（含 `run_orbslam3_euroc.sh`） |
-| `tools/` | `eval_traj.py`（evo 包裝）、`perturb_traj.py`、`euroc_cam_gt.py`（cam0 真值）、`summarize_orbslam3.py` |
+| `tools/` | `eval_traj.py`（evo 包裝）、`perturb_traj.py`、`euroc_cam_gt.py`（cam0 真值）、`summarize_orbslam3.py`、`inspect_euroc_bag.py`、`odom_recorder.py`、`odom_stats.py`、`summarize_ros2_euroc.py` |
 | `tests/` | pytest |
-| `patches/` | 對第三方原始碼的本地修改：`orbslam3/0001～0003`（GPLv3） |
+| `patches/` | 對第三方原始碼的本地修改：`orbslam3/0001～0005`（GPLv3） |
+| `ros2/` | ROS 2 package：`learn_slam_orbslam3`（ORB-SLAM3 薄 wrapper，影像＋IMU 進、odometry 出） |
 | `docs/` | `baseline.md`（append-only 基線紀錄）、教學頁 `index.html`、`stepNN.html` |
 
 ## 已知坑
@@ -73,6 +89,8 @@ scripts/run_orbslam3_euroc.sh             # ORB-SLAM3 EuRoC 基線：4 種模式
 逐序列下載網址不能用了；壓縮檔是在 Mac 上做的，裡面的 `__MACOSX/` 與 `.DS_Store` 要排除。
 step-2 最重要的兩條：ORB-SLAM3 的單目存的是**左相機**位姿、雙目存的是**校正（rectify）後的左相機**位姿，要比 `tools/euroc_cam_gt.py` 產生的對應真值，
 不能直接比 EuRoC 的 IMU 真值；Pangolin 要裝成 `CMAKE_INSTALL_RPATH=$ORIGIN`，否則範例程式載不到 `libpango_windowing.so.0`。
+step-3 最重要的兩條：驗收要量在**獨立的訂閱端**（QoS 不相容時節點照發、訂閱端 0 筆，兩邊都不報錯）；ORB-SLAM3 即時發出的位姿在 IMU 初始化與迴環時換座標系、會跳，
+`System::MapChanged()` 抓不到 IMU 初始化，`Map::GetMapChangeIndex()` 又每次 local BA 都加，要用 patch 0005 數。
 
 ## 授權
 

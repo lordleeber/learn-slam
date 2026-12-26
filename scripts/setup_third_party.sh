@@ -14,6 +14,8 @@
 #   third_party/build/<name>   CMake build tree
 #   third_party/install/       shared install prefix (CMAKE_PREFIX_PATH)
 #   third_party/stamps/<name>  what was built: commit, args, patch hashes
+#   third_party/downloads/     archives for kind=archive (kept, checked by sha256)
+#   third_party/opt/<name>     a kind=archive component, unpacked
 #   .venv/                     Python venv for kind=pip
 #
 # Idempotent: a component is skipped ONLY when its stamp matches what the
@@ -71,6 +73,10 @@ while read -r name rest || [[ -n ${name:-} ]]; do  # keep a last line with no ne
                [[ ${F[$name.commit]} =~ ^[0-9a-f]{40}$ ]] \
                    || die "$LOCK: $name commit must be a full 40-hex hash" ;;
         pip)   [[ -n ${F[$name.requirements]:-} ]] || die "$LOCK: $name needs requirements=" ;;
+        archive) for k in url sha256 check; do
+                   [[ -n ${F[$name.$k]:-} ]] || die "$LOCK: $name needs $k="; done
+               [[ ${F[$name.sha256]} =~ ^[0-9a-f]{64}$ ]] \
+                   || die "$LOCK: $name sha256 must be 64 lower-case hex digits" ;;
         *)     die "$LOCK: $name has unknown kind '${F[$name.kind]:-}'" ;;
     esac
     IFS=, read -r -a ds <<< "${F[$name.deps]:-}"
@@ -103,6 +109,12 @@ need_cmd() { command -v "$1" >/dev/null 2>&1 || die "missing command '$1' ($2)";
 missing_apt=()
 for n in "${SELECTED[@]}"; do
     IFS=, read -r -a pkgs <<< "${F[$n.apt]:-}"
+    if [[ -n ${F[$n.apt_file]:-} ]]; then  # one package per line, # comments
+        af=$LOCK_DIR/${F[$n.apt_file]}
+        [[ -f $af ]] || die "$n: apt_file not found: $af"
+        mapfile -t more < <(sed -e 's/#.*//' -e 's/[[:space:]]//g' -e '/^$/d' "$af")
+        pkgs+=("${more[@]}")
+    fi
     for p in "${pkgs[@]}"; do
         [[ -z $p ]] && continue
         status=$(dpkg-query -W -f='${Status}' "$p" 2>/dev/null) || status=
@@ -112,6 +124,8 @@ for n in "${SELECTED[@]}"; do
         cmake|orbslam3) need_cmd git "apt-get install git"; need_cmd cmake "apt-get install cmake"
                need_cmd c++ "apt-get install build-essential"
                need_cmd tar "apt-get install tar" ;;
+        archive) need_cmd curl "apt-get install curl"; need_cmd tar "apt-get install tar"
+               need_cmd bzip2 "apt-get install bzip2" ;;
         pip)   need_cmd "$PYTHON" "apt-get install python3"
                "$PYTHON" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' \
                    || die "$PYTHON is $("$PYTHON" -V 2>&1); evo needs Python >= 3.11" ;;
@@ -382,8 +396,49 @@ PY
     mv "$stamp.tmp" "$stamp"
 }
 
+# ---- kind=archive ------------------------------------------------------------
+# A prebuilt binary archive (step-3: ROS 2 Jazzy from github.com/ros2/ros2
+# releases, because packages.ros.org is not reachable everywhere). Pinned by
+# url + sha256; unpacked into $TP/opt/<name> WITHOUT the archive's single
+# top-level directory. "Complete" = stamp (url, sha256) matches and the
+# check= file exists inside. The download is kept in $TP/downloads and
+# reused only when its sha256 matches; a mismatch is fatal (never silently
+# re-downloaded: a server that changed the file must be noticed).
+do_archive() {
+    local name=$1 url=${F[$1.url]} sha=${F[$1.sha256]} check=${F[$1.check]}
+    local dl=$TP/downloads dest=$TP/opt/$name stamp=$TP/stamps/$name
+    local file=$dl/${url##*/} want have
+    want=$(echo "name=$name"; echo "kind=archive"; echo "url=$url"; echo "sha256=$sha")
+    if [[ -f $stamp ]] && [[ $(cat "$stamp") == "$want" ]] && [[ -e $dest/$check ]]; then
+        echo "[skip] $name: unpacked from ${sha:0:12}, stamp matches, $check present"
+        return 0
+    fi
+    echo "[build] $name: $url"
+    rm -f -- "$stamp"
+    mkdir -p "$dl" "$TP/opt"
+    if [[ ! -f $file ]]; then
+        echo "  downloading $url"
+        curl -fL --retry 5 -C - -sS -o "$file.part" "$url"
+        mv "$file.part" "$file"
+    fi
+    have=$(sha256_of < "$file")
+    [[ $have == "$sha" ]] || die "$name: $file has sha256 $have, the lock pins $sha.
+  Delete $file and run again; if the server really changed the file, update
+  the lock in its own commit."
+    local tmp=$dest.partial
+    [[ -e $tmp ]] && safe_rm "$tmp"
+    mkdir -p "$tmp"
+    tar -xaf "$file" -C "$tmp" --strip-components=1
+    [[ -e $tmp/$check ]] || die "$name: $check not found in the unpacked archive"
+    [[ -e $dest ]] && safe_rm "$dest"
+    mv "$tmp" "$dest"
+    printf '%s\n' "$want" > "$stamp.tmp"
+    mv "$stamp.tmp" "$stamp"
+}
+
 for n in "${SELECTED[@]}"; do
     case ${F[$n.kind]} in
+        archive)  do_archive "$n" ;;
         cmake)    do_cmake "$n" ;;
         orbslam3) do_orbslam3 "$n" ;;
         pip)      do_pip "$n" ;;
