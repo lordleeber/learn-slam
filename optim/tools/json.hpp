@@ -1,0 +1,39 @@
+// json.hpp — the few JSON writers the step-7 tools need (no library).
+#pragma once
+#include <cmath>
+#include <cstdio>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace learn_slam::json {
+// NaN and Inf are not JSON numbers: written as the strings Python's json
+// module reads back as floats (NaN, Infinity), so a bad value is never hidden.
+inline std::string num(double v) {
+  if (std::isnan(v)) return "NaN";
+  if (std::isinf(v)) return v > 0 ? "Infinity" : "-Infinity";
+  char b[32];
+  std::snprintf(b, sizeof b, "%.17g", v);
+  return b;
+}
+inline std::string str(const std::string& s) {
+  std::string o = "\"";
+  for (char c : s) {
+    if (c == '"' || c == '\\') o += '\\';
+    if (static_cast<unsigned char>(c) < 0x20) {
+      char b[8];
+      std::snprintf(b, sizeof b, "\\u%04x", c);
+      o += b;
+      continue;
+    }
+    o += c;
+  }
+  return o + "\"";
+}
+template <class V>
+std::string arr(const V& v) {
+  std::string o = "[";
+  for (size_t i = 0; i < size_t(v.size()); ++i) o += (i ? ", " : "") + num(v[i]);
+  return o + "]";
+}
+}  // namespace learn_slam::json
