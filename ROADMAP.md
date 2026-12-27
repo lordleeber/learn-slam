@@ -362,12 +362,22 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 **目標**：會把估測問題寫成非線性最小平方，理解 GN 與 LM 的差別與 Schur 補。
 
 **內容**
-- [ ] 手刻 GN、LM 擬合 y = exp(ax² + bx + c)
-- [ ] 用 [Ceres](https://ceres-solver.readthedocs.io/latest/nnls_tutorial.html) 解 [BAL](https://grail.cs.washington.edu/projects/bal) 小資料集
+- [x] 手刻 GN、LM 擬合 y = exp(ax² + bx + c)（`optim/src/curve_fit.cpp`；slambook 第 6 講的資料與起點，和 Ceres 解同一組殘差比對）
+- [x] 用 [Ceres](https://ceres-solver.readthedocs.io/latest/nnls_tutorial.html) 解 [BAL](https://grail.cs.washington.edu/projects/bal) 小資料集（`optim/src/bal.cpp`、`scripts/run_bal.sh`；BAL 官網連不到，用 Ceres 原始碼附的 `problem-16-22106-pre.txt`，SHA-256 釘在 `scripts/bal.sha256`）
 
 **驗收標準**
-- 手刻 GN 每個參數收斂誤差 < 0.05，並輸出 cost 曲線。
+- 手刻 GN 每個參數收斂誤差 < 1e-6（對同一組殘差的 Ceres 最小平方解），並輸出 cost 曲線；對真值的差與雜訊造成的標準差記入基線。（2026-12-27 poyi 選定：原本寫「每個參數收斂誤差 < 0.05」，照字面對真值比時量到的是雜訊，slambook 的設定下標準差 0.13～0.18。）
 - BAL 最佳化後平均重投影誤差下降一個數量級以上；`DENSE_SCHUR` 與 `SPARSE_SCHUR` 耗時對照記入基線。
+
+**實作筆記（2026-12-27）**
+- C++17，放在 `optim/`，`scripts/build_optim.sh` 建到 `build/optim`；測試拿 Ceres 當對方規格（同一組殘差的 Ceres 解、Ceres 附的 BAL 殘差 `snavely_reprojection_error.h`）。
+- LM 的阻尼照 Madsen、Nielsen、Tingleff（2004）演算法 3.16。從 (−5, 0, 0) 起，GN 第一步就讓 exp() 溢位；LM 連續拒絕 5 步、μ 加大之後才前進，最後收斂。
+- 角軸旋轉在 θ < 0.25 用 Taylor 級數（同 step-6）：一階近似 I + hat(w) 的導數差 O(θ)，Ceres 2.2 的 `AngleAxisRotatePoint` 在 θ ≈ 1e-10～1e-8 的導數也不準（`docs/baseline.md` step-7 §4）。
+- 只有 16 台相機，Schur 補後的系統只有 144×144，DENSE_SCHUR 比 SPARSE_SCHUR 快；不做 Schur（SPARSE_NORMAL_CHOLESKY）線性解法慢 4.8 倍。
+
+**驗收狀態（2026-12-27，雲端容器，詳見 `docs/baseline.md` step-7 段）**
+- [x] 手刻 GN 對 Ceres 最小平方解的差最大 2.6e-11（門檻 1e-6）；cost 曲線已輸出（11 次，1.6e6 → 60.258）。對真值的差 0.144、0.198、0.059，雜訊造成的標準差 0.127、0.180、0.063，已記入基線。
+- [x] BAL 平均重投影誤差 6.717 → 0.423 px（降為 1/15.9，DENSE_SCHUR 與 SPARSE_SCHUR 相同）；耗時（1 執行緒，5 次中位數）DENSE_SCHUR 0.883 s、SPARSE_SCHUR 0.948 s，4 執行緒 0.569 s、0.603 s，已記入基線。
 
 ### step-8：GTSAM 位姿圖與邊緣化
 

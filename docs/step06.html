@@ -118,7 +118,7 @@ summary{cursor:pointer;font-weight:600}
 </head>
 <body>
 <div class="wrap">
-<nav class="book"><a href="index.html">↑ 目錄</a><a href="step05.html">← Step 5</a><span class="off">Step 7（還沒寫）→</span></nav>
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step05.html">← Step 5</a><a href="step07.html">Step 7 →</a></nav>
 
 <span class="badge">Step 6</span>
 <h1>SO(3)/SE(3) 手刻：exp、log、伴隨、左右 Jacobian，拿 Sophus 當對方規格來測</h1>
@@ -401,7 +401,7 @@ Mat3 JlInv(const Vec3&amp; phi) { return JrInv(-phi); }
 <details><summary>4. Jacobian 的相對誤差為什麼只到 1e-11，不是 1e-15？</summary><p>對照的是中心差分，它的截斷誤差約 h²（h = 1e-5 → 1e-10），捨入誤差約 ε/h。數字反映的是數值微分的精度，不是實作的精度。</p></details>
 <details><summary>5. 和 Sophus 比的測試，為什麼 SE(3) Exp 的容差是 1e-8·(1 + |ρ|)，不是更嚴？</summary><p>因為 Sophus 自己在接近 0 時就差到這個量級（§6）。要檢查自己的實作到底準不準，用另一個獨立的參考（long double 冪級數），容差 1e-12·(1 + |ρ|)。</p></details>
 
-<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step05.html">← Step 5</a><span class="off">Step 7（還沒寫）→</span></nav>
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step05.html">← Step 5</a><a href="step07.html">Step 7 →</a></nav>
 </div>
 <script>
 // Line numbers for source excerpts: line i of an excerpt shows (data-start + i),

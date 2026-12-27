@@ -44,6 +44,8 @@ scripts/run_sitl_perfect_ev_hold.sh  # x500_vision 的 Gazebo 真值當外部視
 tools/sitl_ev_report.py <batch>      # 融合旗標、定點漂移、估計誤差、反例時間點（全部從 PX4 的 ULog）
 tools/time_lag.py <run dir>          # 估計和真值的時間差（step-4 的 0.12 s 是 EKF2_GPS_DELAY 預設 110 ms）
 scripts/build_lie.sh                 # step-6：lie/（SO(3)/SE(3) 手刻）建到 build/lie；build/lie/lie_tests（GoogleTest，對 Sophus）、lie_check（驗收數字 JSON）
+scripts/build_optim.sh               # step-7：optim/（GN／LM 手刻、BAL）建到 build/optim；optim_tests（GoogleTest，對 Ceres）、curve_fit_run、bal_solve（JSON）
+scripts/run_bal.sh [OUTDIR]          # step-7：先核對 scripts/bal.sha256，再用 Ceres 解 BAL，存 out/bal/<時間>/result.json
 ```
 
 - step-4 的 PX4 環境：`source scripts/px4_env.sh`（ros2_env.sh ＋ px4_msgs ＋ ros_gz，匯出 `PX4_BUILD`、`XRCE_AGENT`）。
@@ -56,6 +58,7 @@ scripts/build_lie.sh                 # step-6：lie/（SO(3)/SE(3) 手刻）建�
   `failure gps off` 在 Gazebo Harmonic 沒人處理；飛行中關 GPS 用 `param set EKF2_GPS_CTRL 0`。
   兩支 SITL run 腳本共用 `scripts/sitl_common.sh`（程序群組、Gazebo／PX4 啟動、殘留檢查）。批次跑著時別在別的指令裡寫到 `<out>/run<i>/` 的路徑：殘留檢查會把它當成殘留。
 - step-6 的 `lie/` 是 C++17、只用 Eigen 當矩陣型別；不要加 `-ffast-math`（會破壞接近 0／π 的分支）。和 Sophus 比之外，SE(3) Exp 另用 long double 冪級數當參考：Sophus 1.24.6 在 θ ≈ 1e-8 時自己就差到 8e-8。
+- step-7 的 `optim/` 拿 Ceres 當對方規格；BAL 檔用 Ceres 原始碼（`third_party/src/ceres/data/`）附的那份，因為 BAL 官網從雲端容器連不到。和 Ceres 比參數時容差不能比 √(eps) 量級（約 1e-8）更緊：最小值附近 cost 在 double 下是平的。量耗時時不要同時跑別的重工作。
 - `setup_third_party.sh` 缺系統套件時會停下並印出 `sudo apt-get install ...`，不會自己裝。
   目前需要：`python3-venv libeigen3-dev libgoogle-glog-dev libgflags-dev libsuitesparse-dev liblapack-dev libblas-dev`，
   Pangolin 與 ORB-SLAM3 另外要 `libgl1-mesa-dev libegl1-mesa-dev libwayland-dev libxkbcommon-dev wayland-protocols
