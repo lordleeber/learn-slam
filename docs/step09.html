@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step 9：相機模型、標定、兩視圖幾何</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* learn-slam book — shared styles (every chapter inlines this same file).
+   Dark only, desktop, 1080px. Palette after a metro map: each line colour is
+   one kind of actor, fixed for the whole book (see the legend on index.html). */
+:root{
+  color-scheme:dark;
+  --bg:#0e1116; --panel:#161b23; --panel2:#1c2330; --rule:#2a3342;
+  --ink:#e8ecf2; --muted:#9aa6b8; --dim:#6b778a;
+  --ours:#4d8dff;     /* our scripts and tools (blue line)          */
+  --third:#ffb400;    /* third-party programs: evo, CMake, git, curl */
+  --sys:#19c27a;      /* the machine: OS, apt packages, GPU driver   */
+  --ext:#ff5147;      /* outside sources: GitHub, ETH, PyPI          */
+  --ok:#19c27a; --bad:#ff5147; --key:#ffcf5c;
+  --mono:"JetBrains Mono","Noto Sans Mono",ui-monospace,monospace;
+  --sans:"Figtree","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.7 var(--sans);overflow-x:clip}
+.wrap{max-width:67.5rem;margin:0 auto;padding:0 1.25rem}
+a{color:#8fb6ff;text-underline-offset:3px}
+h1,h2,h3,h4{line-height:1.2;margin:2.2em 0 .6em}
+h1{font-size:46px;font-weight:800;line-height:1.05;margin:.3em 0 .4em}
+h2{font-size:30px;font-weight:800;padding-top:.6em;border-top:1px solid var(--rule)}
+h3{font-size:21px;font-weight:700}
+h4{font-size:17px;font-weight:700;color:var(--muted);margin-top:1.6em}
+p,li{margin:.5em 0}
+code{font-family:var(--mono);font-size:.88em;background:var(--panel2);padding:.08em .35em;border-radius:4px;overflow-wrap:anywhere}
+strong.ok{color:var(--ok)} strong.bad{color:var(--bad)} strong.key{color:var(--key)}
+
+/* top and bottom navigation */
+nav.book{display:flex;justify-content:space-between;gap:1rem;padding:14px 0;font-size:15px;border-bottom:1px solid var(--rule)}
+nav.book.bottom{border-bottom:0;border-top:1px solid var(--rule);margin-top:3rem}
+nav.book .off{color:var(--dim)}
+
+/* chapter head */
+.badge{display:inline-block;background:var(--ours);color:#fff;font-weight:800;font-size:14px;padding:3px 12px;border-radius:999px;margin-top:2.2rem}
+.lede{font-size:19px;color:#cfd6e2}
+.guide{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:1.4rem 0}
+.guide div{background:var(--panel);border-radius:10px;padding:14px 16px}
+.guide b{display:block;color:var(--muted);font-size:14px;font-weight:600;margin-bottom:4px}
+
+/* tables */
+.tw{overflow-x:auto;margin:1rem 0}
+table{border-collapse:collapse;width:100%;font-size:15.5px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--rule)}
+th{color:var(--muted);font-weight:600;font-size:14px}
+td.new{color:var(--ours);font-weight:700}
+
+/* boxes */
+.box{background:var(--panel);border-left:4px solid var(--ours);border-radius:0 10px 10px 0;padding:12px 18px;margin:1.2rem 0}
+.box.warn{border-left-color:var(--third)}
+.box.sim{border-left-color:var(--ext)}
+.box > b:first-child{display:block;margin-bottom:2px}
+
+/* command blocks vs output blocks: two different looks, one marker each */
+.cmd,.out{margin:1rem 0;border-radius:10px;overflow:hidden}
+.cmd .lab,.out .lab{font-size:13px;padding:5px 14px;color:var(--muted)}
+.cmd{background:#101a2c;border-left:4px solid var(--ours)}
+.cmd .lab::before{content:"貼上執行 · "; color:var(--ours);font-weight:700}
+.out{background:#0b0d11;border:1px solid var(--rule)}
+.out .lab::before{content:"輸出 · ";color:var(--third);font-weight:700}
+pre{margin:0;padding:12px 16px;overflow-x:auto;font:14px/1.55 var(--mono);color:#dfe5ee}
+.out pre{color:#c9d1dc}
+.n{display:inline-block;min-width:1.45em;height:1.45em;line-height:1.45em;text-align:center;border-radius:50%;background:var(--third);color:#111;font:700 12px var(--sans);margin-left:.4em}
+
+/* source excerpts */
+figure.code{margin:1.2rem 0;background:#0b0d11;border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+figure.code figcaption{font-size:13.5px;color:var(--muted);padding:6px 14px;border-bottom:1px solid var(--rule)}
+figure.code pre{padding:10px 0}
+figure.code .l{display:block;padding:0 16px 0 0}
+figure.code .l::before{content:attr(data-n);display:inline-block;width:3.4em;padding-right:1em;text-align:right;color:var(--dim);user-select:none}
+figure.code .l.hl{background:#1f2a3d;box-shadow:inset 3px 0 0 var(--ours)}
+figure.code .c{color:#7d8aa0}
+
+/* figures */
+figure.fig{margin:1.6rem 0;background:var(--panel);border-radius:12px;padding:14px;overflow-x:auto}
+figure.fig svg{width:100%;height:auto;display:block}
+figure.fig figcaption{font-size:14.5px;color:var(--muted);margin-top:8px}
+.s-box{fill:var(--panel2);stroke:var(--rule);stroke-width:1.5}
+.s-lbl{fill:var(--ink);font:13px var(--sans)}
+.s-sm{fill:var(--muted);font:11.5px var(--sans)}
+.s-mono{fill:var(--muted);font:11.5px var(--mono);font-variant-ligatures:none}
+.s-key{fill:var(--key);font:12.5px var(--mono);font-variant-ligatures:none}
+.s-ours{stroke:var(--ours)} .s-third{stroke:var(--third)} .s-sys{stroke:var(--sys)} .s-ext{stroke:var(--ext)}
+svg a{cursor:pointer} svg a:hover .s-box{stroke:var(--ink)}
+
+/* legend */
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14.5px;margin:.8rem 0}
+.legend span::before{content:"";display:inline-block;width:22px;height:5px;border-radius:3px;margin-right:7px;vertical-align:middle;background:var(--c)}
+
+/* common-mistakes grid */
+.mistakes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:1.2rem 0}
+.mistakes div{background:var(--panel);border-radius:10px;padding:14px 16px;font-size:15.5px}
+.mistakes h4{margin:0 0 6px;color:var(--ink);font-size:16px}
+.mistakes p{margin:.3em 0}
+.mistakes p b{color:var(--muted);font-weight:600}
+
+details{background:var(--panel);border-radius:10px;padding:10px 16px;margin:.6rem 0}
+summary{cursor:pointer;font-weight:600}
+
+/* index page */
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.card{display:block;background:var(--panel);border-radius:12px;padding:16px 18px;text-decoration:none;color:var(--ink);border-left:5px solid var(--ours)}
+.card.off{border-left-color:var(--rule);color:var(--dim)}
+.card b{display:block;font-size:18px;margin-bottom:4px}
+
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step08.html">← Step 8</a><span class="off">Step 10（還沒寫）→</span></nav>
+
+<span class="badge">Step 9</span>
+<h1>相機模型、標定、兩視圖幾何：從兩張照片算出相機怎麼動</h1>
+<p class="lede">到上一章為止，量測都是自己造的數字。這一章開始用影像：先寫<strong class="key">相機模型</strong>（3D 點怎麼變成像素），用 EuRoC 的棋盤格序列做<strong class="key">標定</strong>；再拿 MH_01 的兩張照片，經過匹配、<strong class="key">本質矩陣</strong>、三角化、PnP，算出相機的旋轉和平移方向，和真值比。最後在合成資料上看兩種<strong class="key">退化</strong>：純旋轉和共平面時，哪個模型會壞。</p>
+
+<h3>這一章動到的檔案</h3>
+<div class="tw"><table>
+<tr><th>小節</th><th>檔案</th><th>做什麼</th></tr>
+<tr><td><a href="#s1">§1</a></td><td class="new">scripts/fetch_euroc_calib.sh、tests/test_fetch_euroc_calib.py</td><td>下載 EuRoC 標定序列、核對雜湊</td></tr>
+<tr><td><a href="#s2">§2</a></td><td class="new">vision/include/learn_slam/camera.hpp、vision/src/camera.cpp</td><td>針孔＋畸變的投影與去畸變</td></tr>
+<tr><td><a href="#s3">§3</a></td><td class="new">vision/src/calib.cpp、vision/src/euroc.cpp、vision/tools/calib_run.cpp</td><td>棋盤格偵測、標定、重投影誤差；EuRoC 讀檔</td></tr>
+<tr><td><a href="#s4">§4</a>～<a href="#s5">§5</a></td><td class="new">vision/src/two_view.cpp、vision/src/geometry.cpp、vision/tools/two_view_run.cpp</td><td>匹配、本質矩陣、Sampson 精修、三角化、PnP</td></tr>
+<tr><td><a href="#s6">§6</a></td><td class="new">vision/src/two_view.cpp（<code>degeneracy</code>）、vision/tools/degeneracy_run.cpp</td><td>純旋轉、共平面的合成場景</td></tr>
+<tr><td><a href="#s7">§7</a></td><td class="new">vision/tests/*.cpp、tests/test_vision.py</td><td>GoogleTest 25 個；pytest 跑驗收</td></tr>
+<tr><td>—</td><td class="new">vision/CMakeLists.txt、scripts/build_vision.sh</td><td>建置</td></tr>
+<tr><td>—</td><td>tests/test_lie.py、tests/test_optim.py</td><td>step-8 自審排過來的小修：程式當掉時印出它的輸出</td></tr>
+<tr><td>—</td><td>scripts/euroc.sha256、ROADMAP.md、docs/baseline.md、README.md、CLAUDE.md</td><td>雜湊、打勾、基線與踩坑、進度、慣例</td></tr>
+</table></div>
+
+<div class="guide">
+<div><b>一句話</b>標定 cam0，留出的影像平均重投影誤差 0.18 px。MH_01 的 26 組兩影格：旋轉誤差全部 &lt; 1°（最大 0.51°），平移方向誤差中位數 2.1°，有 2 組超過 5°。純旋轉時只有單應矩陣是對的；共平面時 8 點法和 5 點法都錯，單應矩陣分解是對的。</div>
+<div><b>這一章的互動雙方</b>自己寫的相機模型、DLT、8 點法、Sampson 精修 ⇄ OpenCV 4.6（對方規格：<code>projectPoints</code>、<code>triangulatePoints</code>、<code>findFundamentalMat</code>、<code>calibrateCamera</code>）⇄ EuRoC 的真值與官方內參（第三方參考）。</div>
+<div><b>這一步不做</b>不標雙目外參、不做相機-IMU 標定、不跑 Kalibr；兩影格只用 MH_01 一條序列、一種間隔。</div>
+</div>
+
+<div class="box"><b>先認識幾個名詞</b>
+<div class="tw"><table>
+<tr><th>名詞</th><th>是什麼</th><th>這一章為什麼碰到它</th></tr>
+<tr><td>內參 K、畸變</td><td>焦距 fx、fy 與主點 cx、cy；鏡頭讓直線變彎的係數（徑向 k1、k2，切向 p1、p2）</td><td>§2、§3</td></tr>
+<tr><td>重投影誤差</td><td>把 3D 點用模型投影回影像，和實際偵測到的像素差幾個 px</td><td>§3 的驗收</td></tr>
+<tr><td>本質矩陣 E</td><td>E = [t]×R，兩張影像的對應點滿足 x₂ᵀ E x₁ = 0；從 E 能拆出 R 和 t 的方向（沒有長度）</td><td>§4</td></tr>
+<tr><td>RANSAC、MAGSAC++</td><td>從含錯誤匹配的資料裡找模型：反覆取最少的點、數有多少點同意。MAGSAC++ 不用一個硬門檻，對每個點按誤差加權</td><td>§4</td></tr>
+<tr><td>Sampson 誤差</td><td>點到「對極約束」的一階幾何距離（單位和座標一樣），比代數誤差 x₂ᵀEx₁ 有意義</td><td>§4 的精修</td></tr>
+<tr><td>三角化、PnP</td><td>兩個相機看同一點 → 點的 3D 位置；已知 3D 點和它在新影像的位置 → 新相機的位姿</td><td>§5</td></tr>
+<tr><td>單應矩陣 H</td><td>平面（或純旋轉）時兩張影像之間的 3×3 映射</td><td>§6</td></tr>
+</table></div></div>
+
+<div class="box"><b>這一章停在哪個版本</b>還在 PR 上，節錄取自工作目錄；合併後會釘到合併 commit。</div>
+
+<div class="box warn"><b>這一章的數字是在哪台機器量的</b>和前幾章同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、沒有 GPU），g++ 13.3.0、Eigen 3.4.0、GoogleTest 1.14.0、OpenCV 4.6.0（apt，step-2 為 ORB-SLAM3 裝的）。沒有裝新東西。</div>
+
+<h2 id="s1">1. 資料：EuRoC 的標定序列</h2>
+<p>EuRoC 除了飛行序列，還有一包拿來標定的原始資料：對著棋盤格、AprilGrid 拍的影像和 IMU。和 step-1 一樣，它現在放在 ETH Research Collection，一個 4.4 GB 的 <code>calibration_datasets.zip</code>，下載頁沒寫雜湊。這次找到它的 DSpace API（<code>/server/api/core/bitstreams/&lt;uuid&gt;</code>）每個檔都有 MD5，下載後先對 MD5，對上之後把 SHA-256 記進 <code>scripts/euroc.sha256</code>，之後的下載都比這個值。<code>scripts/fetch_euroc_calib.sh cam_checkerboard</code> 只解出棋盤格序列（cam0、cam1 各 2,376 張），跳過 ROS bag 和 Mac 壓縮時留下的垃圾檔。</p>
+<p>一個小坑：標定序列裡的 <code>sensor.yaml</code> 沒有內參，只有外參和解析度。它就是「拿來算內參的資料」。要和 EuRoC 公布的內參比，得讀飛行序列（例如 MH_01）的 <code>sensor.yaml</code>。</p>
+
+<h2 id="s2">2. 相機模型：投影與去畸變</h2>
+<p>EuRoC 用的是針孔加 radtan 畸變：3D 點 X 先除以深度得到正規化座標 (x, y)，再加徑向與切向畸變，最後乘上焦距、加主點。投影是一個式子；反過來的去畸變沒有封閉解，用高斯牛頓解 distort(x) = 目標，Jacobian 手推。</p>
+<figure class="code" data-src="vision/src/camera.cpp" data-rev="WORKTREE"><figcaption><code>vision/src/camera.cpp:16–29</code>（工作目錄）— 投影：正規化座標 → 畸變 → 像素</figcaption><pre data-start="16" data-hl="18,26"><code>Vec2 distort(const Camera&amp; c, const Vec2&amp; xn) {
+  const double x = xn.x(), y = xn.y(), r2 = x * x + y * y;
+  const double radial = 1 + c.k1 * r2 + c.k2 * r2 * r2;
+  return Vec2(x * radial + 2 * c.p1 * x * y + c.p2 * (r2 + 2 * x * x),
+              y * radial + c.p1 * (r2 + 2 * y * y) + 2 * c.p2 * x * y);
+}
+
+Vec2 project(const Camera&amp; c, const Vec3&amp; X) {
+  if (!(X.z() &gt; 0)) return Vec2::Constant(std::numeric_limits&lt;double&gt;::quiet_NaN());
+  const Vec2 d = distort(c, X.hnormalized());
+  return Vec2(c.fx * d.x() + c.cx, c.fy * d.y() + c.cy);
+}
+
+Vec2 undistort(const Camera&amp; c, const Vec2&amp; px) {
+</code></pre></figure>
+<p>測試拿 <code>cv::projectPoints</code> 和 <code>cv::undistortPoints</code> 比，一致到 1e-9 px。後面所有的幾何都在正規化座標上做：先用自己的 <code>undistort()</code> 把像素轉成去畸變的正規化座標，相機模型就只剩下「X 除以 Z」。</p>
+
+<h2 id="s3">3. 標定</h2>
+<p>棋盤格有 7×6 個內角點、間隔 0.06 m。每 5 張影像找一次（<code>findChessboardCorners</code> 加 <code>cornerSubPix</code>），476 張裡找到 347 張；在序列裡平均挑 60 張給 <code>calibrateCamera</code> 擬合，另外平均挑 60 張不參與擬合，用來檢查（留出）。畸變模型照 EuRoC 只估 k1、k2、p1、p2。</p>
+<figure class="code" data-src="vision/src/calib.cpp" data-rev="WORKTREE"><figcaption><code>vision/src/calib.cpp:85–95</code>（工作目錄）— 重投影誤差：用自己的 project()，不用 OpenCV 的</figcaption><pre data-start="85" data-hl="92"><code>std::vector&lt;double&gt; reprojection_errors(const Camera&amp; c, const Checkerboard&amp; b, const std::vector&lt;Corners&gt;&amp; frames,
+                                        const std::vector&lt;Eigen::Isometry3d&gt;&amp; T_CB) {
+  if (frames.size() != T_CB.size()) throw std::invalid_argument("reprojection_errors: one pose per frame");
+  const std::vector&lt;Vec3&gt; P = board_points(b);
+  std::vector&lt;double&gt; e;
+  for (size_t i = 0; i &lt; frames.size(); ++i) {
+    if (frames[i].size() != P.size()) throw std::invalid_argument("reprojection_errors: corner count");
+    for (size_t k = 0; k &lt; P.size(); ++k) e.push_back((project(c, T_CB[i] * P[k]) - frames[i][k]).norm());
+  }
+  return e;
+}
+</code></pre></figure>
+<div class="out"><div class="lab">雲端容器上實跑：build/vision/calib_run 的 JSON，用 step09_table.py 排成幾行（產生器旁的小程式，只排版不改數字）</div><pre>影像 2376，每 5 張找一次：試 476、找到 347；擬合 60、留出 60
+標定結果   fx 464.9  fy 463.9  cx 367.4  cy 245.8  k1 -0.2777  k2 0.0686  p1 8.451e-05  p2 -0.0004759
+EuRoC      fx 458.7  fy 457.3  cx 367.2  cy 248.4  k1 -0.2834  k2 0.07396  p1 0.0001936  p2 1.762e-05
+OpenCV 回傳的 RMS 0.2520 px
+擬合的影像（px）       平均 0.188  中位數 0.140  RMS 0.252  最大 2.69
+留出的影像（px）       平均 0.184  中位數 0.134  RMS 0.250  最大 3.39  <span class="n">1</span>
+留出、用 EuRoC 內參   平均 0.196  中位數 0.133  RMS 0.311  最大 3.35</pre></div>
+<p><span class="n">1</span> 是驗收看的數字：留出的 60 張、2,520 個角點，平均 0.184 px，門檻 0.5 px。自己的 <code>project()</code> 算出的 RMS 和 OpenCV 回傳的一致，表示兩邊的模型是同一個。和 EuRoC 公布的內參比，fx、fy 大約大 1.4%，這次沒查原因；拿 EuRoC 的內參去算同一批留出的影像，平均 0.196 px，兩組內參在這些影像上差不多好。</p>
+
+<h2 id="s4">4. 兩影格：從匹配到 R 和 t</h2>
+<p>流程：兩張影像各抽 2,000 個 ORB 特徵 → 匹配（最近和次近的距離比 &lt; 0.8，而且要雙向一致）→ 去畸變成正規化座標 → 估本質矩陣 → <code>recoverPose</code> 從 E 的四組解裡挑「點在兩台相機前面」的那組。E 只有 5 個自由度：旋轉 3 個、平移方向 2 個，平移的長度從兩張影像看不出來。</p>
+<p>規則在跑之前就定好：MH_01 從第 800 幀（離開起飛前的靜止段）起每 100 幀取一組，第 i 幀配第 i+10 幀（0.5 秒），第 i+20 幀留給 §5 的 PnP。真值是 EuRoC 的 T_WB，相機位姿要再乘 <code>sensor.yaml</code> 的 T_BS。真值基線短於 0.1 m 的 3 組另外列、不算。</p>
+<p>第一次照教科書用一般 RANSAC 跑，26 組的旋轉誤差大多很小，平移方向的誤差中位數卻是 5.3°，只有 12 組在 5° 以內。這是看了結果才改的方法（兩版都記在基線）：先換成 OpenCV 的 MAGSAC++，再用全部內點做一次精修，在 R 和 t/|t| 的 5 個自由度上用 Levenberg-Marquardt 最小化 Sampson 誤差的平方和。RANSAC 的模型只靠 5 個點，精修讓幾百個內點一起決定答案。</p>
+<figure class="code" data-src="vision/src/two_view.cpp" data-rev="WORKTREE"><figcaption><code>vision/src/two_view.cpp:70–83</code>（工作目錄）— 本質矩陣（MAGSAC++）→ recoverPose → 在內點上精修</figcaption><pre data-start="70" data-hl="72,75,83"><code>  // MAGSAC++ (OpenCV's USAC): on MH_01 it halves plain RANSAC's direction
+  // error (docs/baseline.md step-9)
+  const cv::Mat E = cv::findEssentialMat(a, b, 1.0, cv::Point2d(0, 0), cv::USAC_MAGSAC, 0.999, thr, mask);
+  if (E.rows != 3) throw std::runtime_error("two_view: no essential matrix");
+  cv::Mat R, t;
+  cv::recoverPose(E.rowRange(0, 3), a, b, R, t, 1.0, cv::Point2d(0, 0), mask);  // mask: inliers in front of both
+  r.R_ransac = to_eigen(R), r.t_ransac = to_eigen3(t).normalized();
+  r.inliers = cv::countNonZero(mask);
+  {  // the minimal-sample model, polished on all its inliers
+    std::vector&lt;Vec2&gt; ia, ib;
+    for (int k = 0; k &lt; mask.rows; ++k)
+      if (mask.at&lt;uchar&gt;(k)) ia.emplace_back(a[k].x, a[k].y), ib.emplace_back(b[k].x, b[k].y);
+    r.R = r.R_ransac, r.t = r.t_ransac;
+    refine_relative_pose(&amp;r.R, &amp;r.t, ia, ib);
+</code></pre></figure>
+<figure class="code" data-src="vision/src/geometry.cpp" data-rev="WORKTREE"><figcaption><code>vision/src/geometry.cpp:101–107</code>（工作目錄）— Sampson 誤差：代數誤差除以它對四個座標的梯度長度</figcaption><pre data-start="101" data-hl="106"><code>double sampson_error(const Mat3&amp; R, const Vec3&amp; t, const Vec2&amp; x1, const Vec2&amp; x2) {
+  const Mat3 E = skew(t.normalized()) * R;
+  const Vec3 a = x1.homogeneous(), b = x2.homogeneous();
+  const Vec3 Ea = E * a, Etb = E.transpose() * b;
+  const double d = Ea.head&lt;2&gt;().squaredNorm() + Etb.head&lt;2&gt;().squaredNorm();
+  return d &gt; 0 ? b.dot(Ea) / std::sqrt(d) : 0.0;
+}
+</code></pre></figure>
+<figure>
+<svg viewBox="0 0 1000 420" width="100%" role="img" aria-label="MH_01 26 組兩影格的 t 方向誤差：一般 RANSAC 中位數 5.3 度、MAGSAC 2.6 度、MAGSAC 加 Sampson 精修 2.1 度，精修後只有兩組超過 5 度">
+<line x1="70" y1="350.0" x2="980" y2="350.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="354.0" text-anchor="end">0°</text>
+<line x1="70" y1="270.0" x2="980" y2="270.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="274.0" text-anchor="end">5°</text>
+<line x1="70" y1="190.0" x2="980" y2="190.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="194.0" text-anchor="end">10°</text>
+<line x1="70" y1="110.0" x2="980" y2="110.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="114.0" text-anchor="end">15°</text>
+<line x1="70" y1="30.0" x2="980" y2="30.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="34.0" text-anchor="end">20°</text>
+<line x1="70" y1="270.0" x2="980" y2="270.0" stroke="var(--bad)" stroke-width="2" stroke-dasharray="6 4"/>
+<text class="s-sm" x="976" y="264.0" text-anchor="end">驗收 5°</text>
+<line x1="87.5" y1="209.7" x2="87.5" y2="302.1" stroke="var(--muted)" stroke-width="1"/>
+<circle cx="87.5" cy="209.7" r="4" fill="none" stroke="var(--third)" stroke-width="2"/>
+<rect x="84.0" y="193.3" width="7" height="7" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<circle cx="87.5" cy="302.1" r="4.5" fill="var(--ours)"/>
+<text class="s-sm" x="87.5" y="370" text-anchor="middle">900</text>
+<line x1="122.5" y1="198.8" x2="122.5" y2="192.3" stroke="var(--muted)" stroke-width="1"/>
+<circle cx="122.5" cy="198.8" r="4" fill="none" stroke="var(--third)" stroke-width="2"/>
+<rect x="119.0" y="154.4" width="7" height="7" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<circle cx="122.5" cy="192.3" r="4.5" fill="var(--ours)"/>
+<line x1="157.5" y1="319.9" x2="157.5" y2="332.7" stroke="var(--muted)" stroke-width="1"/>
+<circle cx="157.5" cy="319.9" r="4" fill="none" stroke="var(--third)" stroke-width="2"/>
+<rect x="154.0" y="331.3" width="7" height="7" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<circle cx="157.5" cy="332.7" r="4.5" fill="var(--ours)"/>
+<line x1="192.5" y1="296.0" x2="192.5" y2="325.6" stroke="var(--muted)" stroke-width="1"/>
+<circle cx="192.5" cy="296.0" r="4" fill="none" stroke="var(--third)" stroke-width="2"/>
+<rect x="189.0" y="316.1" width="7" height="7" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<circle cx="192.5" cy="325.6" r="4.5" fill="var(--ours)"/>
+<text class="s-sm" x="192.5" y="370" text-anchor="middle">1200</text>
+<line x1="227.5" y1="296.5" x2="227.5" y2="316.3" stroke="var(--muted)" stroke-width="1"/>
+<circle cx="227.5" cy="296.5" r="4" fill="none" stroke="var(--third)" stroke-width="2"/>
+<rect x="224.0" y="308.7" width="7" height="7" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<circle cx="227.5" cy="316.3" r="4.5" fill="var(--ours)"/>
+<line x1="262.5" y1="288.1" x2="262.5" y2="336.3" stroke="var(--muted)" stroke-width="1"/>
+<circle cx="262.5" cy="288.1" r="4" fill="none" stroke="var(--third)" stroke-width="2"/>
+<rect x="259.0" y="305.2" width="7" height="7" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<circle cx="262.5" cy="336.3" r="4.5" fill="var(--ours)"/>
+<line x1="297.5" y1="225.1" x2="297.5" y2="316.6" stroke="var(--muted)" stroke-width="1"/>
+<circle cx="297.5" cy="225.1" r="4" fill="none" stroke="var(--third)" stroke-width="2"/>
+<rect x="294.0" y="301.8" width="7" height="7" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<circle cx="297.5" cy="316.6" r="4.5" fill="var(--ours)"/>
+<text class="s-sm" x="297.5" y="370" text-anchor="middle">1500</text>
+<line x1="332.5" y1="271.7" x2="332.5" y2="324.4" stroke="var(--muted)" stroke-width="1"/>
+<circle cx="332.5" cy="271.7" r="4" fill="none" stroke="var(--third)" stroke-width="2"/>
+<rect x="329.0" y="320.9" width="7" height="7" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<circle cx="332.5" cy="324.4" r="4.5" fill="var(--ours)"/>
+<line x1="367.5" y1="60.4" x2="367.5" y2="299.7" stroke="var(--muted)" stroke-width="1"/>
+<circle cx="367.5" cy="60.4" r="4" fill="none" stroke="var(--third)" stroke-width="2"/>
+<rect x="364.0" y="263.0" width="7" height="7" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<circle cx="367.5" cy="299.7" r="4.5" fill="var(--ours)"/>
+<line x1="402.5" y1="282.4" x2="402.5" y2="247.8" stroke="var(--muted)" stroke-width="1"/>
+<circle cx="402.5" cy="282.4" r="4" fill="none" stroke="var(--third)" stroke-width="2"/>
+<rect x="399.0" y="237.4" width="7" height="7" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<circle cx="402.5" cy="247.8" r="4.5" fill="var(--ours)"/>
+<text class="s-sm" x="402.5" y="370" text-anchor="middle">1800</text>
+<line x1="437.5" y1="233.2" x2="437.5" y2="302.3" stroke="var(--muted)" stroke-width="1"/>
+<circle cx="437.5" cy="233.2" r="4" fill="none" stroke="var(--third)" stroke-width="2"/>
+<rect x="434.0" y="294.5" width="7" height="7" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<circle cx="437.5" cy="302.3" r="4.5" fill="var(--ours)"/>
+<line x1="472.5" y1="336.4" x2="472.5" y2="334.5" stroke="var(--muted)" stroke-width="1"/>
+<circle cx="472.5" cy="336.4" r="4" fill="none" stroke="var(--third)" stroke-width="2"/>
+<rect x="469.0" y="328.4" width="7" height="7" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<circle cx="472.5" cy="334.5" r="4.5" fill="var(--ours)"/>
+<line x1="507.5" y1="185.7" x2="507.5" y2="279.4" stroke="var(--muted)" stroke-width="1"/>
+<circle cx="507.5" cy="185.7" r="4" fill="none" stroke="var(--third)" stroke-width="2"/>
+<rect x="504.0" y="250.2" width="7" height="7" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<circle cx="507.5" cy="279.4" r="4.5" fill="var(--ours)"/>
+<text class="s-sm" x="507.5" y="370" text-anchor="middle">2100</text>
+<line x1="542.5" y1="291.5" x2="542.5" y2="348.1" stroke="var(--muted)" stroke-width="1"/>
+<circle cx="542.5" cy="291.5" r="4" fill="none" stroke="var(--third)" stroke-width="2"/>
+<rect x="539.0" y="341.4" width="7" height="7" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<circle cx="542.5" cy="348.1" r="4.5" fill="var(--ours)"/>
+<line x1="577.5" y1="324.2" x2="577.5" y2="341.3" stroke="var(--muted)" stroke-width="1"/>
+<circle cx="577.5" cy="324.2" r="4" fill="none" stroke="var(--third)" stroke-width="2"/>
+<rect x="574.0" y="338.4" width="7" height="7" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<circle cx="577.5" cy="341.3" r="4.5" fill="var(--ours)"/>
+<line x1="612.5" y1="266.0" x2="612.5" y2="327.4" stroke="var(--muted)" stroke-width="1"/>
+<circle cx="612.5" cy="266.0" r="4" fill="none" stroke="var(--third)" stroke-width="2"/>
+<rect x="609.0" y="333.8" width="7" height="7" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<circle cx="612.5" cy="327.4" r="4.5" fill="var(--ours)"/>
+<text class="s-sm" x="612.5" y="370" text-anchor="middle">2400</text>
+<line x1="647.5" y1="174.3" x2="647.5" y2="328.8" stroke="var(--muted)" stroke-width="1"/>
+<circle cx="647.5" cy="174.3" r="4" fill="none" stroke="var(--third)" stroke-width="2"/>
+<rect x="644.0" y="327.2" width="7" height="7" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<circle cx="647.5" cy="328.8" r="4.5" fill="var(--ours)"/>
+<line x1="682.5" y1="263.4" x2="682.5" y2="317.1" stroke="var(--muted)" stroke-width="1"/>
+<circle cx="682.5" cy="263.4" r="4" fill="none" stroke="var(--third)" stroke-width="2"/>
+<rect x="679.0" y="300.0" width="7" height="7" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<circle cx="682.5" cy="317.1" r="4.5" fill="var(--ours)"/>
+<line x1="717.5" y1="324.1" x2="717.5" y2="333.9" stroke="var(--muted)" stroke-width="1"/>
+<circle cx="717.5" cy="324.1" r="4" fill="none" stroke="var(--third)" stroke-width="2"/>
+<rect x="714.0" y="329.6" width="7" height="7" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<circle cx="717.5" cy="333.9" r="4.5" fill="var(--ours)"/>
+<text class="s-sm" x="717.5" y="370" text-anchor="middle">2700</text>
+<line x1="752.5" y1="219.5" x2="752.5" y2="336.2" stroke="var(--muted)" stroke-width="1"/>
+<circle cx="752.5" cy="219.5" r="4" fill="none" stroke="var(--third)" stroke-width="2"/>
+<rect x="749.0" y="330.4" width="7" height="7" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<circle cx="752.5" cy="336.2" r="4.5" fill="var(--ours)"/>
+<line x1="787.5" y1="290.1" x2="787.5" y2="300.2" stroke="var(--muted)" stroke-width="1"/>
+<circle cx="787.5" cy="290.1" r="4" fill="none" stroke="var(--third)" stroke-width="2"/>
+<rect x="784.0" y="280.9" width="7" height="7" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<circle cx="787.5" cy="300.2" r="4.5" fill="var(--ours)"/>
+<line x1="822.5" y1="259.3" x2="822.5" y2="311.1" stroke="var(--muted)" stroke-width="1"/>
+<circle cx="822.5" cy="259.3" r="4" fill="none" stroke="var(--third)" stroke-width="2"/>
+<rect x="819.0" y="302.2" width="7" height="7" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<circle cx="822.5" cy="311.1" r="4.5" fill="var(--ours)"/>
+<text class="s-sm" x="822.5" y="370" text-anchor="middle">3000</text>
+<line x1="857.5" y1="207.2" x2="857.5" y2="284.7" stroke="var(--muted)" stroke-width="1"/>
+<circle cx="857.5" cy="207.2" r="4" fill="none" stroke="var(--third)" stroke-width="2"/>
+<rect x="854.0" y="272.1" width="7" height="7" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<circle cx="857.5" cy="284.7" r="4.5" fill="var(--ours)"/>
+<line x1="892.5" y1="328.8" x2="892.5" y2="312.7" stroke="var(--muted)" stroke-width="1"/>
+<circle cx="892.5" cy="328.8" r="4" fill="none" stroke="var(--third)" stroke-width="2"/>
+<rect x="889.0" y="302.5" width="7" height="7" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<circle cx="892.5" cy="312.7" r="4.5" fill="var(--ours)"/>
+<line x1="927.5" y1="114.9" x2="927.5" y2="342.1" stroke="var(--muted)" stroke-width="1"/>
+<circle cx="927.5" cy="114.9" r="4" fill="none" stroke="var(--third)" stroke-width="2"/>
+<rect x="924.0" y="339.3" width="7" height="7" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<circle cx="927.5" cy="342.1" r="4.5" fill="var(--ours)"/>
+<text class="s-sm" x="927.5" y="370" text-anchor="middle">3300</text>
+<line x1="962.5" y1="252.3" x2="962.5" y2="316.5" stroke="var(--muted)" stroke-width="1"/>
+<circle cx="962.5" cy="252.3" r="4" fill="none" stroke="var(--third)" stroke-width="2"/>
+<rect x="959.0" y="306.0" width="7" height="7" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<circle cx="962.5" cy="316.5" r="4.5" fill="var(--ours)"/>
+<text class="s-sm" x="525" y="394" text-anchor="middle">第 i 幀（和第 i+10 幀配對）</text>
+<circle cx="90" cy="44" r="4" fill="none" stroke="var(--third)" stroke-width="2"/>
+<text class="s-sm" x="104" y="49">一般 RANSAC（第一次跑），中位數 5.3°</text>
+<rect x="86.5" y="66.5" width="7" height="7" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<text class="s-sm" x="104" y="75">MAGSAC++，中位數 2.6°</text>
+<circle cx="90" cy="96" r="4.5" fill="var(--ours)"/>
+<text class="s-sm" x="104" y="101">MAGSAC++＋Sampson 精修（採用），中位數 2.1°</text>
+</svg>
+<figcaption>圖 9.1 — MH_01 26 組的平移方向誤差。空心圓是第一次跑的一般 RANSAC，方框是 MAGSAC++，實心點是 MAGSAC++ 加 Sampson 精修（採用的版本）；虛線是驗收的 5°。超過 20° 的點畫在頂端並標上數字。產生方式：<code>fig_step09.py</code>（放在教學頁的產生器旁，不在 repo 裡），資料是 <code>two_view_run</code> 的 JSON。</figcaption>
+</figure>
+<div class="out"><div class="lab">雲端容器上實跑：build/vision/two_view_run 的 JSON，用 step09_table.py 排成幾行</div><pre>幀 i   基線 m  匹配  內點   R 誤差°  t 方向°（MAGSAC 精修前）  PnP R°  PnP t°  尺度比
+  800   0.000   基線 &lt; 0.1 m，不算
+  900   0.114   199    77     0.09     3.00（ 9.57）      0.19    6.92   0.858
+ 1000   0.285   367   180     0.37     9.85（12.01）      0.52    6.76   0.975  <span class="n">1</span>
+ 1100   0.357   518   264     0.05     1.08（ 0.95）      0.07    1.71   0.995
+ 1200   0.351   662   374     0.08     1.52（ 1.90）      0.22    2.31   0.970
+ 1300   0.355   732   341     0.22     2.11（ 2.36）      0.27    2.12   1.028
+ 1400   0.225   989   552     0.16     0.86（ 2.58）      0.18    1.55   0.900
+ 1500   0.190   627   249     0.11     2.08（ 2.79）      0.25    0.81   0.894
+ 1600   0.238   148    63     0.08     1.60（ 1.60）      0.13    1.18   1.032
+ 1700   0.405   458   230     0.23     3.14（ 5.22）      0.77    3.87   1.043
+ 1800   0.335   537   182     0.29     6.39（ 6.82）      0.18    2.65   1.007  <span class="n">1</span>
+ 1900   0.319   804   469     0.15     2.98（ 3.25）      0.31    3.11   1.024
+ 2000   0.185   576   275     0.09     0.97（ 1.13）      0.17    0.69   1.032
+ 2100   0.368   636   329     0.51     4.42（ 6.02）      0.93    4.60   1.031
+ 2200   0.178   456   204     0.20     0.12（ 0.32）      0.36    1.30   0.990
+ 2300   0.136   860   325     0.03     0.54（ 0.51）      0.15    2.72   1.009
+ 2400   0.103   912   174     0.09     1.41（ 0.80）      0.34    1.55   0.975
+ 2500   0.340   677   394     0.08     1.33（ 1.21）      0.10    0.86   0.983
+ 2600   0.363   726   360     0.19     2.06（ 2.91）      0.60    3.35   0.990
+ 2700   0.269   622   331     0.17     1.01（ 1.06）      0.22    0.56   0.989
+ 2800   0.271   578   284     0.21     0.86（ 1.01）      0.24    1.35   1.004
+ 2900   0.237   729   350     0.14     3.11（ 4.10）      0.17    1.38   1.019
+ 3000   0.295   775   381     0.09     2.43（ 2.77）      0.12    2.90   1.004
+ 3100   0.253   828   382     0.04     4.08（ 4.65）      0.12    2.64   0.993
+ 3200   0.142  1094   317     0.07     2.33（ 2.75）      0.21    2.45   1.001
+ 3300   0.323   483   261     0.33     0.49（ 0.45）      0.43    1.00   0.971
+ 3400   0.055   基線 &lt; 0.1 m，不算
+ 3500   0.295   463   245     0.04     2.09（ 2.53）      0.07    2.06   0.999
+ 3600   0.080   基線 &lt; 0.1 m，不算
+算進的 26 組：R &lt; 1° 有 26 組（最大 0.51°），t 方向 &lt; 5° 有 24 組（中位數 2.07°）</pre></div>
+<p>精修後 26 組的旋轉誤差全部 &lt; 1°（最大 0.51°）；平移方向中位數 2.07°，<span class="n">1</span> 的兩組超過 5°：第 1000 幀 9.85°、第 1800 幀 6.39°，原因這次沒查。為什麼平移方向這麼難？基線約 0.3 m、場景深幾公尺，視差只有幾度；1 px 的雜訊在 458 px 的焦距下約 0.13°，放到這麼小的視差上，方向就會偏好幾度。</p>
+
+<h2 id="s5">5. 三角化與 PnP</h2>
+<p>有了 R、t，就能把每個內點三角化：每個觀測給兩條「x × (PX) = 0」的方程式，四條一起用 SVD 解（DLT）。測試在精確資料上和 <code>cv::triangulatePoints</code> 比，一致；真實資料上兩者每組最差的一點差到深度的 0.4%～17%（中位數約 1.4%），因為我把每一列正規化、OpenCV 沒有，有雜訊時是兩個不同的最小平方問題，差最多的是遠而視差小的點。</p>
+<p>三角化的點的單位是 |t|（第一、二幀之間的距離）。拿第三幀的影像，用第二幀的描述子找出它和這些點的對應，<code>solvePnPRansac</code> 就能解出第三幀的位姿。26 組都成功：旋轉誤差最大 0.93°；|t₁₃| 以 |t₁₂| 為單位和真值的比，中位數 0.997。這表示三角化的尺度有正確地傳到下一幀，這就是單目 VO 能一直走下去的原因，也是它的尺度會慢慢漂的原因。</p>
+
+<h2 id="s6">6. 退化：純旋轉與共平面</h2>
+<p>兩種情況會讓本質矩陣出問題，用合成資料看最清楚（EuRoC cam0 的內參、200 點、0.5 px 雜訊、50 個種子）。比三個模型：5 點法（RANSAC）、自己寫的 8 點法（用全部點）、單應矩陣。</p>
+<ul>
+<li><b>純旋轉</b>：t = 0，E = [t]×R 退化成 0，平移方向沒有意義。所有點都滿足 x₂ ∝ K R K⁻¹ x₁，正好是一個單應矩陣，從 K⁻¹HK 就能拿到 R。</li>
+<li><b>共平面</b>：所有點滿足同一個 H = K(R + t nᵀ/d)K⁻¹。8 點法的 9×9 系統多出一個（近）零空間；5 點法在理論上不退化，但平面時有兩組都說得通的解。H 可以拆成最多四組 (R, t, n)，用「點在兩台相機前面」篩掉不可能的。</li>
+</ul>
+<figure class="code" data-src="vision/src/two_view.cpp" data-rev="WORKTREE"><figcaption><code>vision/src/two_view.cpp:203–218</code>（工作目錄）— 單應矩陣：純旋轉取最近的旋轉；平面時分解並篩選</figcaption><pre data-start="203" data-hl="204,215,218"><code>    // pure rotation: H = K R K^-1 up to scale; the nearest rotation to K^-1 H K
+    Mat3 M = Km.inverse() * He * Km;
+    M /= std::cbrt(M.determinant());
+    Eigen::JacobiSVD&lt;Mat3&gt; svd(M, Eigen::ComputeFullU | Eigen::ComputeFullV);
+    Mat3 Rh = svd.matrixU() * svd.matrixV().transpose();
+    if (Rh.determinant() &lt; 0) Rh = -Rh;
+    d.homography_rotation_error_deg = rotation_error_deg(Rh, R);
+    // the plane case: H = K (R + t n^T / d) K^-1 has up to four (R, t, n);
+    // keep those with every point in front (n . m &gt; 0), report the closest
+    std::vector&lt;cv::Mat&gt; Rs, ts, ns;
+    cv::Mat Kc;
+    cv::eigen2cv(Km, Kc);
+    cv::decomposeHomographyMat(H, Kc, Rs, ts, ns);
+    std::vector&lt;int&gt; keep;
+    std::vector&lt;cv::Point2f&gt; f1(n1.begin(), n1.end()), f2(n2.begin(), n2.end());  // it wants CV_32FC2
+    cv::filterHomographyDecompByVisibleRefpoints(Rs, ns, f1, f2, keep);
+</code></pre></figure>
+<div class="out"><div class="lab">雲端容器上實跑：build/vision/degeneracy_run 的 JSON，用 step09_table.py 排成幾行</div><pre>200 點、雜訊 0.5 px、種子 1～50；失敗 = R ≥ 1° 或 t 方向 ≥ 5°
+場景            5 點法失敗  8 點法失敗  單應矩陣失敗  單應轉移誤差 px  8 點法 σ7/σ1
+一般              10/50        1/50       49/50           7.27          0.0192
+純旋轉              9/50       26/50        0/50           0.99          0.0028
+共平面             47/50       50/50        0/50           1.00          0.0030</pre></div>
+<ul>
+<li>純旋轉：8 點法 26/50 失敗，失敗時選到差 180° 的旋轉；5 點法 9/50 失敗；單應矩陣全對，轉移誤差 0.99 px（就是兩張影像的雜訊）。</li>
+<li>共平面：8 點法 50/50 失敗，σ7/σ1 從一般場景的 0.019 掉到 0.003；5 點法 47/50 失敗，選到平面的另一組解（平移方向偏 65°）。單應矩陣分解全對。我原本以為 5 點法在平面上沒事，測試的這一條是量完才改的。</li>
+<li>一般場景：單應矩陣解釋不了 3D 場景（轉移誤差 7 px），49/50 失敗。</li>
+</ul>
+<p>這就是 ORB-SLAM 初始化同時算 H 和 F、再用分數挑一個的原因：誰對，要看場景。</p>
+
+<h2 id="s7">7. 測試與驗收</h2>
+<p>實作前先放 stub：22 個 GoogleTest 裡 21 個紅（沒紅的那個只檢查場景名稱）。Sampson 誤差與精修的 3 個測試是第一次跑 EuRoC 之後、實作之前加的，先紅。退化場景的預期有兩個是量完才改的，寫在測試檔開頭：單應矩陣的轉移誤差含兩張影像的雜訊（上限 1 px 改成 1.5 px），共平面時 5 點法是錯的。pytest 的 <code>tests/test_vision.py</code> 在工具還是 stub 時 9 個失敗或出錯。</p>
+<div class="out"><div class="lab">雲端容器上實跑：build/vision/vision_tests，節錄每個測試的結果行</div><pre>[       OK ] Camera.KMatrix
+[       OK ] Camera.ProjectionMatchesOpenCV
+[       OK ] Camera.UndistortInvertsDistortion
+[       OK ] Camera.UndistortMatchesOpenCV
+[       OK ] Euroc.ImageList
+[       OK ] Euroc.CameraYaml
+[       OK ] Euroc.GroundTruthInterpolation
+[       OK ] Euroc.CheckerboardYaml
+[       OK ] Geometry.ErrorMeasures
+[       OK ] Geometry.TriangulationMatchesTheTruthAndOpenCV
+[       OK ] Geometry.EightPointSatisfiesTheEpipolarConstraint
+[       OK ] Geometry.EightPointMatchesOpenCV
+[       OK ] Geometry.EightPointOnAPlaneHasMoreThanOneNullDirection
+[       OK ] Geometry.EightPointNeedsEightPoints
+[       OK ] Geometry.SampsonErrorIsTheFirstOrderDistance
+[       OK ] Geometry.RefineRelativePoseRecoversTheMotion
+[       OK ] Geometry.RefineRelativePoseLowersTheSampsonCost
+[       OK ] Calib.BoardPointsAreRowMajorWithColsFastest
+[       OK ] Calib.DetectsARenderedBoard
+[       OK ] Calib.RecoversAKnownCameraFromSyntheticCorners
+[       OK ] Calib.ReprojectionErrorsUseThisCameraModel
+[       OK ] Degeneracy.NamesTheScenes
+[       OK ] Degeneracy.GeneralSceneEveryModelExceptTheHomographyWorks
+[       OK ] Degeneracy.PureRotationOnlyTheHomographyIsRight
+[       OK ] Degeneracy.PlanarSceneBreaksTheEightPointAlgorithm
+[  PASSED  ] 25 tests.</pre></div>
+<div class="box"><b>對照 ROADMAP 的驗收標準</b>① 標定平均重投影誤差 &lt; 0.5 px：留出的影像 0.184 px，過。② 兩視圖 R 誤差 &lt; 1°：26 組全部 &lt; 1°，過；t 方向誤差 &lt; 5°：24/26 組，中位數 2.07°，照每一組算沒過。③ 純旋轉與共平面各做一組、記錄哪個模型失敗：記了（§6），過。</div>
+
+<h2 id="s8">8. 常見錯誤</h2>
+<div class="mistakes">
+<div><h4>真值直接當相機位姿</h4><p><b>症狀：</b>旋轉誤差幾十度、而且每組都差不多。</p><p><b>後果：</b>看起來像演算法壞了。</p><p><b>正解：</b>EuRoC 的真值是機體（IMU）的位姿，相機要乘 T_BS（§4）。</p></div>
+<div><h4>像素邊界在整數上</h4><p><b>症狀：</b>合成影像上的角點全部偏 0.5 px。</p><p><b>後果：</b>標定的主點偏掉。</p><p><b>正解：</b>OpenCV 的像素中心在整數座標，像素邊界在 −0.5。</p></div>
+<div><h4>只看旋轉誤差</h4><p><b>症狀：</b>R 很準就以為整個位姿都對。</p><p><b>後果：</b>平移方向可能差好幾度，三角化出的點跟著歪。</p><p><b>正解：</b>平移方向單獨量；小基線時它最先壞（§4）。</p></div>
+<div><h4>RANSAC 的結果直接拿來用</h4><p><b>症狀：</b>同一組影像換個種子，平移方向跳好幾度。</p><p><b>後果：</b>只靠 5 個點決定的模型雜訊很大。</p><p><b>正解：</b>拿到內點後再用全部內點精修（§4）。</p></div>
+<div><h4>平面場景只算本質矩陣</h4><p><b>症狀：</b>對著地板或牆起步，初始化的平移方向離譜。</p><p><b>後果：</b>地圖從一開始就是錯的。</p><p><b>正解：</b>同時算單應矩陣，看哪個解釋得比較好（§6）。</p></div>
+</div>
+
+<h2 id="s9">9. 小結與下一步</h2>
+<ul>
+<li>相機模型：正規化座標、畸變、焦距與主點；去畸變用高斯牛頓。標定 cam0，留出的影像平均 0.18 px。</li>
+<li>兩影格：E 只給旋轉和平移方向。小基線時方向最難；MAGSAC++ 加 Sampson 精修後中位數 2.1°，旋轉全部 &lt; 1°。</li>
+<li>三角化的尺度靠 PnP 傳到下一幀（比值中位數 0.997）。</li>
+<li>純旋轉、共平面時本質矩陣不可靠，要用單應矩陣。</li>
+</ul>
+<p><b>下一步（step-10）</b>：IMU 的誤差模型、純積分為什麼會發散，以及預積分。</p>
+
+<h3>自我測驗</h3>
+<details><summary>1. 為什麼兩張影像只能算出平移的方向，算不出長度？</summary><p>把整個場景和平移都放大 k 倍，影像完全一樣。x₂ᵀ[t]×R x₁ = 0 對 t 是齊次的，所以 t 只定到一個比例。</p></details>
+<details><summary>2. 為什麼純旋轉時不能用本質矩陣？</summary><p>E = [t]×R，t = 0 時 E = 0，任何對應都滿足約束，沒有東西可以估。這時對應點之間的關係是 H = KRK⁻¹。</p></details>
+<details><summary>3. Sampson 誤差和 x₂ᵀEx₁ 差在哪裡？</summary><p>x₂ᵀEx₁ 是代數誤差，大小和點在影像的位置、E 的尺度有關；Sampson 誤差除以它對四個座標的梯度長度，近似點到「滿足約束的最近一對點」的距離，單位和座標一樣。</p></details>
+<details><summary>4. 標定為什麼要留出一些影像？</summary><p>擬合的影像上誤差小，可能只是參數多、記住了那幾張；在沒參與擬合的影像上也小，才表示模型真的對。這裡兩者都約 0.18 px。</p></details>
+<details><summary>5. PnP 的尺度比為什麼接近 1？</summary><p>三角化的點以 |t₁₂| 為單位，PnP 解出的 t₁₃ 也是同一個單位；如果三角化對，|t₁₃|/|t₁₂| 就等於真值的比。</p></details>
+
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step08.html">← Step 8</a><span class="off">Step 10（還沒寫）→</span></nav>
+</div>
+<script>
+// Line numbers for source excerpts: line i of an excerpt shows (data-start + i),
+// i.e. the line number in the original file. Drawn with ::before, so copying
+// the code does not copy the numbers. Whole-line comments are dimmed.
+document.addEventListener("DOMContentLoaded", () => {
+  for (const pre of document.querySelectorAll("figure.code pre[data-start]")) {
+    const start = +pre.dataset.start;
+    const hl = new Set((pre.dataset.hl || "").split(",").filter(Boolean).map(Number));
+    const code = pre.querySelector("code");
+    const lines = code.innerHTML.split("\n");
+    if (lines.at(-1) === "") lines.pop();
+    code.innerHTML = lines.map((html, i) => {
+      const n = start + i;
+      const cls = "l" + (hl.has(n) ? " hl" : "");
+      const body = /^\s*#/.test(html) ? `<span class="c">${html}</span>` : html;
+      return `<span class="${cls}" data-n="${n}">${body || " "}</span>`;
+    }).join("");
+  }
+});
+
+</script>
+</body>
+</html>
