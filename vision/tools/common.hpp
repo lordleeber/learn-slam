@@ -36,8 +36,15 @@ inline Stats stats(std::vector<double> v) {
   Stats s;
   s.n = v.size();
   if (v.empty()) return s;
+  // a NaN anywhere (a direction where the true translation is zero) makes
+  // every statistic NaN; it must not reach std::sort, which needs an ordering
+  if (std::any_of(v.begin(), v.end(), [](double x) { return std::isnan(x); })) {
+    s.mean = s.median = s.rms = s.max = NAN;
+    return s;
+  }
   double sum = 0, sq = 0;
-  for (double x : v) sum += x, sq += x * x, s.max = std::isnan(x) || std::isnan(s.max) ? NAN : std::max(s.max, x);
+  s.max = v[0];
+  for (double x : v) sum += x, sq += x * x, s.max = std::max(s.max, x);
   s.mean = sum / v.size(), s.rms = std::sqrt(sq / v.size());
   std::sort(v.begin(), v.end());
   s.median = v.size() % 2 ? v[v.size() / 2] : 0.5 * (v[v.size() / 2 - 1] + v[v.size() / 2]);
