@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step 7：高斯牛頓／LM 手刻，Ceres 解 BAL</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* learn-slam book — shared styles (every chapter inlines this same file).
+   Dark only, desktop, 1080px. Palette after a metro map: each line colour is
+   one kind of actor, fixed for the whole book (see the legend on index.html). */
+:root{
+  color-scheme:dark;
+  --bg:#0e1116; --panel:#161b23; --panel2:#1c2330; --rule:#2a3342;
+  --ink:#e8ecf2; --muted:#9aa6b8; --dim:#6b778a;
+  --ours:#4d8dff;     /* our scripts and tools (blue line)          */
+  --third:#ffb400;    /* third-party programs: evo, CMake, git, curl */
+  --sys:#19c27a;      /* the machine: OS, apt packages, GPU driver   */
+  --ext:#ff5147;      /* outside sources: GitHub, ETH, PyPI          */
+  --ok:#19c27a; --bad:#ff5147; --key:#ffcf5c;
+  --mono:"JetBrains Mono","Noto Sans Mono",ui-monospace,monospace;
+  --sans:"Figtree","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.7 var(--sans);overflow-x:clip}
+.wrap{max-width:67.5rem;margin:0 auto;padding:0 1.25rem}
+a{color:#8fb6ff;text-underline-offset:3px}
+h1,h2,h3,h4{line-height:1.2;margin:2.2em 0 .6em}
+h1{font-size:46px;font-weight:800;line-height:1.05;margin:.3em 0 .4em}
+h2{font-size:30px;font-weight:800;padding-top:.6em;border-top:1px solid var(--rule)}
+h3{font-size:21px;font-weight:700}
+h4{font-size:17px;font-weight:700;color:var(--muted);margin-top:1.6em}
+p,li{margin:.5em 0}
+code{font-family:var(--mono);font-size:.88em;background:var(--panel2);padding:.08em .35em;border-radius:4px;overflow-wrap:anywhere}
+strong.ok{color:var(--ok)} strong.bad{color:var(--bad)} strong.key{color:var(--key)}
+
+/* top and bottom navigation */
+nav.book{display:flex;justify-content:space-between;gap:1rem;padding:14px 0;font-size:15px;border-bottom:1px solid var(--rule)}
+nav.book.bottom{border-bottom:0;border-top:1px solid var(--rule);margin-top:3rem}
+nav.book .off{color:var(--dim)}
+
+/* chapter head */
+.badge{display:inline-block;background:var(--ours);color:#fff;font-weight:800;font-size:14px;padding:3px 12px;border-radius:999px;margin-top:2.2rem}
+.lede{font-size:19px;color:#cfd6e2}
+.guide{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:1.4rem 0}
+.guide div{background:var(--panel);border-radius:10px;padding:14px 16px}
+.guide b{display:block;color:var(--muted);font-size:14px;font-weight:600;margin-bottom:4px}
+
+/* tables */
+.tw{overflow-x:auto;margin:1rem 0}
+table{border-collapse:collapse;width:100%;font-size:15.5px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--rule)}
+th{color:var(--muted);font-weight:600;font-size:14px}
+td.new{color:var(--ours);font-weight:700}
+
+/* boxes */
+.box{background:var(--panel);border-left:4px solid var(--ours);border-radius:0 10px 10px 0;padding:12px 18px;margin:1.2rem 0}
+.box.warn{border-left-color:var(--third)}
+.box.sim{border-left-color:var(--ext)}
+.box > b:first-child{display:block;margin-bottom:2px}
+
+/* command blocks vs output blocks: two different looks, one marker each */
+.cmd,.out{margin:1rem 0;border-radius:10px;overflow:hidden}
+.cmd .lab,.out .lab{font-size:13px;padding:5px 14px;color:var(--muted)}
+.cmd{background:#101a2c;border-left:4px solid var(--ours)}
+.cmd .lab::before{content:"貼上執行 · "; color:var(--ours);font-weight:700}
+.out{background:#0b0d11;border:1px solid var(--rule)}
+.out .lab::before{content:"輸出 · ";color:var(--third);font-weight:700}
+pre{margin:0;padding:12px 16px;overflow-x:auto;font:14px/1.55 var(--mono);color:#dfe5ee}
+.out pre{color:#c9d1dc}
+.n{display:inline-block;min-width:1.45em;height:1.45em;line-height:1.45em;text-align:center;border-radius:50%;background:var(--third);color:#111;font:700 12px var(--sans);margin-left:.4em}
+
+/* source excerpts */
+figure.code{margin:1.2rem 0;background:#0b0d11;border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+figure.code figcaption{font-size:13.5px;color:var(--muted);padding:6px 14px;border-bottom:1px solid var(--rule)}
+figure.code pre{padding:10px 0}
+figure.code .l{display:block;padding:0 16px 0 0}
+figure.code .l::before{content:attr(data-n);display:inline-block;width:3.4em;padding-right:1em;text-align:right;color:var(--dim);user-select:none}
+figure.code .l.hl{background:#1f2a3d;box-shadow:inset 3px 0 0 var(--ours)}
+figure.code .c{color:#7d8aa0}
+
+/* figures */
+figure.fig{margin:1.6rem 0;background:var(--panel);border-radius:12px;padding:14px;overflow-x:auto}
+figure.fig svg{width:100%;height:auto;display:block}
+figure.fig figcaption{font-size:14.5px;color:var(--muted);margin-top:8px}
+.s-box{fill:var(--panel2);stroke:var(--rule);stroke-width:1.5}
+.s-lbl{fill:var(--ink);font:13px var(--sans)}
+.s-sm{fill:var(--muted);font:11.5px var(--sans)}
+.s-mono{fill:var(--muted);font:11.5px var(--mono);font-variant-ligatures:none}
+.s-key{fill:var(--key);font:12.5px var(--mono);font-variant-ligatures:none}
+.s-ours{stroke:var(--ours)} .s-third{stroke:var(--third)} .s-sys{stroke:var(--sys)} .s-ext{stroke:var(--ext)}
+svg a{cursor:pointer} svg a:hover .s-box{stroke:var(--ink)}
+
+/* legend */
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14.5px;margin:.8rem 0}
+.legend span::before{content:"";display:inline-block;width:22px;height:5px;border-radius:3px;margin-right:7px;vertical-align:middle;background:var(--c)}
+
+/* common-mistakes grid */
+.mistakes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:1.2rem 0}
+.mistakes div{background:var(--panel);border-radius:10px;padding:14px 16px;font-size:15.5px}
+.mistakes h4{margin:0 0 6px;color:var(--ink);font-size:16px}
+.mistakes p{margin:.3em 0}
+.mistakes p b{color:var(--muted);font-weight:600}
+
+details{background:var(--panel);border-radius:10px;padding:10px 16px;margin:.6rem 0}
+summary{cursor:pointer;font-weight:600}
+
+/* index page */
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.card{display:block;background:var(--panel);border-radius:12px;padding:16px 18px;text-decoration:none;color:var(--ink);border-left:5px solid var(--ours)}
+.card.off{border-left-color:var(--rule);color:var(--dim)}
+.card b{display:block;font-size:18px;margin-bottom:4px}
+
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step06.html">← Step 6</a><span class="off">Step 8（還沒寫）→</span></nav>
+
+<span class="badge">Step 7</span>
+<h1>高斯牛頓與 Levenberg–Marquardt 手刻，再用 Ceres 解一個真的 BA 問題</h1>
+<p class="lede">SLAM 的後端幾乎都是同一件事：把估測寫成<strong class="key">非線性最小平方</strong>，一次一次把它線性化、解一個線性方程、往前走一步。這一章先在一條三個參數的曲線上自己寫 <strong class="key">Gauss–Newton（GN）</strong>和 <strong class="key">Levenberg–Marquardt（LM）</strong>，看它們差在哪；再用 Ceres 解 BAL 的一個 16 台相機、2 萬多個點的 bundle adjustment，看 <strong class="key">Schur 補</strong>為什麼是 BA 的標準做法。</p>
+
+<h3>這一章動到的檔案</h3>
+<div class="tw"><table>
+<tr><th>小節</th><th>檔案</th><th>做什麼</th></tr>
+<tr><td><a href="#s2">§2</a>～<a href="#s4">§4</a></td><td class="new">optim/include/learn_slam/curve_fit.hpp、optim/src/curve_fit.cpp</td><td>曲線擬合：殘差、Jacobian、GN、LM</td></tr>
+<tr><td><a href="#s6">§6</a></td><td class="new">optim/include/learn_slam/bal.hpp、optim/src/bal.cpp</td><td>BAL 讀檔、相機模型、Ceres 求解</td></tr>
+<tr><td><a href="#s5">§5</a>、<a href="#s7">§7</a></td><td class="new">optim/tools/curve_fit_run.cpp、optim/tools/bal_solve.cpp、scripts/run_bal.sh、scripts/bal.sha256</td><td>驗收數字（JSON）；BAL 檔先核對 SHA-256</td></tr>
+<tr><td><a href="#s8">§8</a></td><td class="new">optim/tests/test_curve_fit.cpp、optim/tests/test_bal.cpp、tests/test_optim.py</td><td>GoogleTest 22 個（對 Ceres）；pytest 跑驗收</td></tr>
+<tr><td>—</td><td class="new">optim/CMakeLists.txt、scripts/build_optim.sh</td><td>建置</td></tr>
+<tr><td>—</td><td>ROADMAP.md、docs/baseline.md、README.md、CLAUDE.md</td><td>打勾、基線與踩坑、進度、慣例</td></tr>
+</table></div>
+
+<div class="guide">
+<div><b>一句話</b>手刻的 GN 和 Ceres 解同一組殘差，差 2.6e-11；BAL 的平均重投影誤差從 6.72 px 降到 0.42 px。對真值的差（0.14、0.20、0.06）是雜訊決定的，不是 GN。</div>
+<div><b>這一章的互動雙方</b>自己寫的 <code>curve_fit.cpp</code>、<code>bal.hpp</code> ⇄ Ceres 2.2.0（對方規格：同一組殘差的解，和它附的 BAL 殘差）⇄ step-6 的 <code>lie</code>（第三方參考）。</div>
+<div><b>這一步不做</b>不手刻 Schur 補或稀疏分解（交給 Ceres）；不加 robust loss；不用在 SLAM 的真實資料上（step-8 的位姿圖才開始）。</div>
+</div>
+
+<div class="box"><b>先認識幾個名詞</b>
+<div class="tw"><table>
+<tr><th>名詞</th><th>是什麼</th><th>這一章為什麼碰到它</th></tr>
+<tr><td>殘差、cost</td><td>r_i = 預測 − 觀測；cost F = ½Σr²</td><td>所有後端都在最小化它</td></tr>
+<tr><td>Jacobian J</td><td>殘差對參數的導數，J_ij = ∂r_i/∂p_j</td><td>線性化用；step-6 的 Lie Jacobian 就是它的一部分</td></tr>
+<tr><td>Gauss–Newton</td><td>把 r 線性化，解 JᵀJ·Δp = −Jᵀr</td><td>§3</td></tr>
+<tr><td>Levenberg–Marquardt</td><td>解 (JᵀJ + μI)·Δp = −Jᵀr，cost 沒降就拒絕、把 μ 調大</td><td>§4</td></tr>
+<tr><td>BA、BAL</td><td>Bundle adjustment：同時調相機姿態和 3D 點，讓重投影誤差最小；BAL 是華盛頓大學整理的一組公開 BA 問題</td><td>§6</td></tr>
+<tr><td>Schur 補</td><td>先把點消掉，只解相機的小系統，再把點回代</td><td>§7</td></tr>
+</table></div></div>
+
+<div class="box"><b>這一章停在哪個版本</b>還沒合併：章裡的節錄取自 <code>step-7</code> 分支。合併後會改成釘在合併 commit。</div>
+
+<div class="box warn"><b>這一章的數字是在哪台機器量的</b>和前幾章同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、沒有 GPU），g++ 13.3.0、Eigen 3.4.0、GoogleTest 1.14.0、Ceres 2.2.0（step-1 照鎖定檔建好，SuiteSparse 開著）。沒有裝新東西。BAL 官網從這台機器連不到，所以 BAL 檔用 Ceres 原始碼附的那一份（同一個問題，SHA-256 記在 <code>scripts/bal.sha256</code>，但沒能和官網原檔比對）。</div>
+
+<h2 id="s1">1. 估測就是最小平方</h2>
+<p>slambook 第 6 講的例子：真值 a = 1、b = 2、c = 1，在 x = 0, 0.01, …, 0.99 取 y = exp(ax² + bx + c)，加上標準差 σ = 1 的雜訊。給你 100 個 (x, y)，估 (a, b, c)。把每個點的殘差寫成 r_i = (f(x_i) − y_i)/σ，問題就是讓 F = ½Σr_i² 最小。</p>
+<p>它是<b>非線性</b>的：f 對參數是指數。沒有公式解，只能從一個起點開始，每次在目前的點把 f 線性化，解一個線性的最小平方，往前走一步。BA、位姿圖、VIO 都是同一個迴圈，只是參數多了幾萬個、Jacobian 是稀疏的。</p>
+
+<h2 id="s2">2. 介面與慣例</h2>
+<figure class="code" data-src="optim/include/learn_slam/curve_fit.hpp" data-rev="WORKTREE"><figcaption><code>optim/include/learn_slam/curve_fit.hpp:4–8</code>（工作目錄）— 慣例和 Ceres 一樣：cost 帶 ½，殘差是「預測 − 觀測」</figcaption><pre data-start="4" data-hl="5,6,7"><code>// Conventions (the same as Ceres, so the two can be compared number for number):
+//   residual  r_i(p) = (f(x_i; p) - y_i) / sigma,  f = exp(a x^2 + b x + c)
+//   cost      F(p)   = 0.5 * sum_i r_i^2
+//   Jacobian  J_ij   = d r_i / d p_j = f(x_i; p) * [x_i^2, x_i, 1]_j / sigma
+// Eigen is used for the 3x3 normal equations only; nothing comes from a solver library.
+</code></pre></figure>
+<p>選和 Ceres 一樣的慣例，是為了讓測試能逐位比：Ceres 回報的 cost 也是 ½Σr²，殘差的正負號對解沒有影響，但對「Jacobian 長什麼樣」有。資料用 <code>std::mt19937</code> 加自己寫的 Box–Muller 產生：<code>std::normal_distribution</code> 的輸出由標準函式庫決定，換一個編譯器數字就不同，基線就不能重現。</p>
+
+<h2 id="s3">3. Gauss–Newton</h2>
+<p>在目前的 p 把殘差線性化：r(p + Δp) ≈ r + J·Δp。代進 ½‖r + JΔp‖²，對 Δp 取導數等於 0，得到<b>正規方程</b> JᵀJ·Δp = −Jᵀr。JᵀJ 是 Hessian 的近似（少了殘差乘二階導數那一項），Jᵀr 是梯度。</p>
+<figure class="code" data-src="optim/src/curve_fit.cpp" data-rev="WORKTREE"><figcaption><code>optim/src/curve_fit.cpp:68–91</code>（工作目錄）— GN 的一次迭代：解 3×3 的正規方程，走一整步</figcaption><pre data-start="68" data-hl="79,82,86"><code>    const Eigen::Matrix3d H = J.transpose() * J;  // Gauss-Newton Hessian
+    const Vec3 g = J.transpose() * r;             // gradient of F
+    if (g.cwiseAbs().maxCoeff() &lt;= opt.gradient_tol) {
+      res.converged = true;
+      res.stop = "gradient";
+      return res;
+    }
+    const Eigen::LDLT&lt;Eigen::Matrix3d&gt; ldlt(H);
+    // positive definite: every pivot clearly above zero relative to the largest
+    const Vec3 D = ldlt.vectorD();
+    if (ldlt.info() != Eigen::Success || D.minCoeff() &lt;= 1e-12 * D.cwiseAbs().maxCoeff()) {
+      res.stop = "singular";
+      return res;
+    }
+    const Vec3 dp = ldlt.solve(-g);  // H dp = -g
+    const Vec3 p_new = res.p + dp;
+    const double F_new = cost(d, p_new);
+    if (!dp.allFinite() || !std::isfinite(F_new)) {
+      res.stop = "nonfinite";  // res.p stays at the last finite point
+      return res;
+    }
+    res.p = p_new;
+    F = F_new;
+    res.history.push_back({k, F, dp.norm(), 0.0, true});
+</code></pre></figure>
+<p>GN 沒有任何保護：它永遠走一整步。JᵀJ 不正定（例如所有 x 都是 0，a 和 b 根本看不到）時就停在 <code>singular</code>；一步走到 exp() 溢位時停在 <code>nonfinite</code>，參數留在最後一個有限的點。兩種情況都有測試。</p>
+
+<h2 id="s4">4. Levenberg–Marquardt</h2>
+<p>LM 在正規方程的對角加上 μ：μ → 0 時就是 GN，μ 很大時變成沿著負梯度走一小步（長度約 ‖g‖/μ）。每一步先算「線性模型預期 cost 會降多少」，再算實際降了多少，兩者的比值 ρ 決定接不接受這一步、μ 怎麼調：</p>
+<figure class="code" data-src="optim/src/curve_fit.cpp" data-rev="WORKTREE"><figcaption><code>optim/src/curve_fit.cpp:123–157</code>（工作目錄）— LM：增益比 ρ > 0 才接受；拒絕就加大 μ（Madsen、Nielsen、Tingleff 2004，演算法 3.16）</figcaption><pre data-start="123" data-hl="138,140,141,142,151,154"><code>    // damped normal equations (H + mu I) dp = -g: mu -&gt; 0 is Gauss-Newton,
+    // large mu is a short steepest-descent step of length |g| / mu
+    const Eigen::Matrix3d A = H + mu * Eigen::Matrix3d::Identity();
+    const Vec3 dp = A.ldlt().solve(-g);
+    if (!dp.allFinite()) {
+      res.stop = "nonfinite";
+      return res;
+    }
+    if (step_small(dp, res.p, opt.step_tol)) {
+      res.converged = true;
+      res.stop = "step";
+      return res;
+    }
+    const Vec3 p_new = res.p + dp;
+    const double F_new = cost(d, p_new);
+    // gain ratio: actual decrease / decrease predicted by the linear model,
+    // L(0) - L(dp) = 0.5 dp^T (mu dp - g)
+    const double predicted = 0.5 * dp.dot(mu * dp - g);
+    const double rho = std::isfinite(F_new) ? (F - F_new) / predicted : -1.0;
+    const bool accepted = rho &gt; 0;
+    const double mu_used = mu;
+    if (accepted) {
+      res.p = p_new;
+      F = F_new;
+      J = jacobian(d, res.p);
+      r = residuals(d, res.p);
+      H = J.transpose() * J;
+      g = J.transpose() * r;
+      mu *= std::max(1.0 / 3.0, 1.0 - std::pow(2.0 * rho - 1.0, 3));
+      nu = 2.0;
+    } else {
+      mu *= nu;
+      nu *= 2.0;
+    }
+    res.history.push_back({k, F, dp.norm(), mu_used, accepted});
+</code></pre></figure>
+<p>從 slambook 的起點 (2, −1, 5)，兩個都收斂到同一個解，GN 還比較快（11 次對 16 次）：起點離解不遠時，GN 每一步都是好的，LM 的阻尼只是讓它走得保守一點。從 (−5, 0, 0) 就不一樣了：GN 第一步走太遠，exp() 直接溢位；LM 連續拒絕 5 步，μ 從 0.03 加大到 935，試的步長從 252 縮到 0.23 才被接受，最後 21 次收斂到同一個解。</p>
+<figure>
+<svg viewBox="0 0 1000 360" width="100%" role="img" aria-label="每次迭代後的 cost（對數座標）：GN 11 次、LM 16 次從 160 萬降到 60.26；LM 從遠的起點先拒絕幾步，21 次後也到 60.26">
+<line x1="90" y1="300.0" x2="940" y2="300.0" stroke="var(--rule)"/>
+<text class="s-mono" x="82" y="304.0" text-anchor="end">1e1</text>
+<line x1="90" y1="258.3" x2="940" y2="258.3" stroke="var(--rule)"/>
+<text class="s-mono" x="82" y="262.3" text-anchor="end">1e2</text>
+<line x1="90" y1="216.7" x2="940" y2="216.7" stroke="var(--rule)"/>
+<text class="s-mono" x="82" y="220.7" text-anchor="end">1e3</text>
+<line x1="90" y1="175.0" x2="940" y2="175.0" stroke="var(--rule)"/>
+<text class="s-mono" x="82" y="179.0" text-anchor="end">1e4</text>
+<line x1="90" y1="133.3" x2="940" y2="133.3" stroke="var(--rule)"/>
+<text class="s-mono" x="82" y="137.3" text-anchor="end">1e5</text>
+<line x1="90" y1="91.7" x2="940" y2="91.7" stroke="var(--rule)"/>
+<text class="s-mono" x="82" y="95.7" text-anchor="end">1e6</text>
+<line x1="90" y1="50.0" x2="940" y2="50.0" stroke="var(--rule)"/>
+<text class="s-mono" x="82" y="54.0" text-anchor="end">1e7</text>
+<text class="s-mono" x="90.0" y="320" text-anchor="middle">0</text>
+<text class="s-mono" x="292.4" y="320" text-anchor="middle">5</text>
+<text class="s-mono" x="494.8" y="320" text-anchor="middle">10</text>
+<text class="s-mono" x="697.1" y="320" text-anchor="middle">15</text>
+<text class="s-mono" x="899.5" y="320" text-anchor="middle">20</text>
+<text class="s-sm" x="515.0" y="352" text-anchor="middle">迭代次數（LM 被拒絕的步，cost 不變，畫空心圈）</text>
+<text class="s-sm" x="90" y="22">cost = ½Σr²（最小值 60.2582）</text>
+<polyline points="90.0,83.2 130.5,121.8 171.0,164.5 211.4,214.9 251.9,259.5 292.4,267.4 332.9,267.5 373.3,267.5 413.8,267.5 454.3,267.5 494.8,267.5 535.2,267.5" fill="none" stroke="var(--ours)" stroke-width="3"/>
+<circle cx="90.0" cy="83.2" r="4" fill="var(--ours)" stroke="var(--ours)"/>
+<circle cx="130.5" cy="121.8" r="4" fill="var(--ours)" stroke="var(--ours)"/>
+<circle cx="171.0" cy="164.5" r="4" fill="var(--ours)" stroke="var(--ours)"/>
+<circle cx="211.4" cy="214.9" r="4" fill="var(--ours)" stroke="var(--ours)"/>
+<circle cx="251.9" cy="259.5" r="4" fill="var(--ours)" stroke="var(--ours)"/>
+<circle cx="292.4" cy="267.4" r="4" fill="var(--ours)" stroke="var(--ours)"/>
+<circle cx="332.9" cy="267.5" r="4" fill="var(--ours)" stroke="var(--ours)"/>
+<circle cx="373.3" cy="267.5" r="4" fill="var(--ours)" stroke="var(--ours)"/>
+<circle cx="413.8" cy="267.5" r="4" fill="var(--ours)" stroke="var(--ours)"/>
+<circle cx="454.3" cy="267.5" r="4" fill="var(--ours)" stroke="var(--ours)"/>
+<circle cx="494.8" cy="267.5" r="4" fill="var(--ours)" stroke="var(--ours)"/>
+<circle cx="535.2" cy="267.5" r="4" fill="var(--ours)" stroke="var(--ours)"/>
+<line x1="710" y1="54" x2="740" y2="54" stroke="var(--ours)" stroke-width="3"/>
+<text class="s-sm" x="748" y="58">GN，起點 (2, −1, 5)</text>
+<polyline points="90.0,83.2 130.5,121.8 171.0,164.1 211.4,212.2 251.9,247.2 292.4,255.3 332.9,262.2 373.3,266.7 413.8,267.5 454.3,267.5 494.8,267.5 535.2,267.5 575.7,267.5 616.2,267.5 656.7,267.5 697.1,267.5 737.6,267.5" fill="none" stroke="var(--third)" stroke-width="2"/>
+<circle cx="90.0" cy="83.2" r="4" fill="var(--third)" stroke="var(--third)"/>
+<circle cx="130.5" cy="121.8" r="4" fill="var(--third)" stroke="var(--third)"/>
+<circle cx="171.0" cy="164.1" r="4" fill="var(--third)" stroke="var(--third)"/>
+<circle cx="211.4" cy="212.2" r="4" fill="var(--third)" stroke="var(--third)"/>
+<circle cx="251.9" cy="247.2" r="4" fill="var(--third)" stroke="var(--third)"/>
+<circle cx="292.4" cy="255.3" r="4" fill="var(--third)" stroke="var(--third)"/>
+<circle cx="332.9" cy="262.2" r="4" fill="var(--third)" stroke="var(--third)"/>
+<circle cx="373.3" cy="266.7" r="4" fill="var(--third)" stroke="var(--third)"/>
+<circle cx="413.8" cy="267.5" r="4" fill="var(--third)" stroke="var(--third)"/>
+<circle cx="454.3" cy="267.5" r="4" fill="var(--third)" stroke="var(--third)"/>
+<circle cx="494.8" cy="267.5" r="4" fill="var(--third)" stroke="var(--third)"/>
+<circle cx="535.2" cy="267.5" r="4" fill="var(--third)" stroke="var(--third)"/>
+<circle cx="575.7" cy="267.5" r="4" fill="var(--third)" stroke="var(--third)"/>
+<circle cx="616.2" cy="267.5" r="4" fill="none" stroke="var(--third)"/>
+<circle cx="656.7" cy="267.5" r="4" fill="var(--third)" stroke="var(--third)"/>
+<circle cx="697.1" cy="267.5" r="4" fill="none" stroke="var(--third)"/>
+<circle cx="737.6" cy="267.5" r="4" fill="var(--third)" stroke="var(--third)"/>
+<line x1="710" y1="76" x2="740" y2="76" stroke="var(--third)" stroke-width="2"/>
+<text class="s-sm" x="748" y="80">LM，起點 (2, −1, 5)</text>
+<polyline points="90.0,163.3 130.5,163.3 171.0,163.3 211.4,163.3 251.9,163.3 292.4,163.3 332.9,163.3 373.3,163.7 413.8,167.7 454.3,167.7 494.8,167.7 535.2,178.6 575.7,235.5 616.2,263.7 656.7,266.9 697.1,267.5 737.6,267.5 778.1,267.5 818.6,267.5 859.0,267.5 899.5,267.5 940.0,267.5" fill="none" stroke="var(--muted)" stroke-width="2"/>
+<circle cx="90.0" cy="163.3" r="4" fill="var(--muted)" stroke="var(--muted)"/>
+<circle cx="130.5" cy="163.3" r="4" fill="none" stroke="var(--muted)"/>
+<circle cx="171.0" cy="163.3" r="4" fill="none" stroke="var(--muted)"/>
+<circle cx="211.4" cy="163.3" r="4" fill="none" stroke="var(--muted)"/>
+<circle cx="251.9" cy="163.3" r="4" fill="none" stroke="var(--muted)"/>
+<circle cx="292.4" cy="163.3" r="4" fill="none" stroke="var(--muted)"/>
+<circle cx="332.9" cy="163.3" r="4" fill="var(--muted)" stroke="var(--muted)"/>
+<circle cx="373.3" cy="163.7" r="4" fill="var(--muted)" stroke="var(--muted)"/>
+<circle cx="413.8" cy="167.7" r="4" fill="var(--muted)" stroke="var(--muted)"/>
+<circle cx="454.3" cy="167.7" r="4" fill="none" stroke="var(--muted)"/>
+<circle cx="494.8" cy="167.7" r="4" fill="none" stroke="var(--muted)"/>
+<circle cx="535.2" cy="178.6" r="4" fill="var(--muted)" stroke="var(--muted)"/>
+<circle cx="575.7" cy="235.5" r="4" fill="var(--muted)" stroke="var(--muted)"/>
+<circle cx="616.2" cy="263.7" r="4" fill="var(--muted)" stroke="var(--muted)"/>
+<circle cx="656.7" cy="266.9" r="4" fill="var(--muted)" stroke="var(--muted)"/>
+<circle cx="697.1" cy="267.5" r="4" fill="var(--muted)" stroke="var(--muted)"/>
+<circle cx="737.6" cy="267.5" r="4" fill="var(--muted)" stroke="var(--muted)"/>
+<circle cx="778.1" cy="267.5" r="4" fill="var(--muted)" stroke="var(--muted)"/>
+<circle cx="818.6" cy="267.5" r="4" fill="var(--muted)" stroke="var(--muted)"/>
+<circle cx="859.0" cy="267.5" r="4" fill="var(--muted)" stroke="var(--muted)"/>
+<circle cx="899.5" cy="267.5" r="4" fill="var(--muted)" stroke="var(--muted)"/>
+<circle cx="940.0" cy="267.5" r="4" fill="var(--muted)" stroke="var(--muted)"/>
+<line x1="710" y1="98" x2="740" y2="98" stroke="var(--muted)" stroke-width="2"/>
+<text class="s-sm" x="748" y="102">LM，起點 (−5, 0, 0)</text>
+</svg>
+<figcaption>圖 7.1 — 每次迭代後的 cost（對數座標）。從 (2, −1, 5)，GN 和 LM 都從 1.6e6 降到 60.258；從 (−5, 0, 0)，LM 被拒絕的步（空心圈）cost 不變，μ 調大之後才開始降。GN 從 (−5, 0, 0) 第一步就溢位，沒有畫。產生方式：<code>fig_step07.py</code>（放在教學頁的產生器旁，不在 repo 裡），資料是 <code>curve_fit_run</code> 的 JSON。</figcaption>
+</figure>
+<div class="out"><div class="lab">雲端容器上實跑：build/optim/curve_fit_run 的 JSON，用 step07_table.py 排成每一步一列（產生器旁的小程式，只排版不改數字）</div><pre>solver it  cost                  |dp|      mu        accepted
+gn      0  1600048.5662192991    0         0         True
+gn      1  188806.69760204159    0.986     0         True
+gn      2  17902.614146807053    0.977     0         True
+gn      3  1101.204801286415     1.04      0         True
+gn      4  93.785002474854622    1.36      0         True
+gn      5  60.593531439721531    1         0         True
+gn      6  60.258272909018011    0.157     0         True
+gn      7  60.258226622738761    0.00197   0         True
+gn      8  60.258226622476883    3e-06     0         True
+gn      9  60.258226622476826    1.27e-08  0         True
+gn     10  60.258226622476862    1.8e-11   0         True
+gn     11  60.25822662247684     8.54e-14  0         True
+lm      0  1600048.5662192991    0         0         True
+lm      1  189317.9250075653     0.973     3.88e+03  True
+lm      2  18247.44192226321     0.93      2.16e+03  True
+lm      3  1279.1887378420004    0.821     1.02e+03  True
+lm      4  185.20569804385582    0.618     343       True
+lm      5  117.96200361478201    0.573     114       True
+lm      6  80.709008002866071    0.836     39.9      True
+lm      7  63.092298291252661    0.831     13.3      True
+lm      8  60.359349670495675    0.425     4.44      True
+lm      9  60.258778202914669    0.0941    1.48      True
+lm     10  60.258226962617108    0.00736   0.493     True
+lm     11  60.258226622501859    0.000185  0.164     True
+lm     12  60.258226622476826    1.53e-06  0.0548    True
+lm     13  60.258226622476826    4.9e-09   0.0183    False
+lm     14  60.258226622476812    4.9e-09   0.0365    True
+lm     15  60.258226622476812    1.85e-11  0.0122    False
+lm     16  60.258226622476791    1.84e-11  0.0244    True
+gn p = [1.144491, 1.802281, 1.059384] abs_error = [0.144, 0.198, 0.059] step
+lm p = [1.144491, 1.802281, 1.059384] abs_error = [0.144, 0.198, 0.059] step
+ceres p = [1.144491, 1.802281, 1.059384] gn_minus_ceres = 2.6e-11
+std_error = [0.127, 0.18, 0.063]</pre></div>
+<p>最後幾步的 cost 在第 15、16 位數上下跳（60.258226622476826 → …862），這是 double 的捨入，不是演算法變差。LM 在這裡也會拒絕幾步（13、15），因為步長已經小到 cost 的變化算不出來。</p>
+
+<h2 id="s5">5. 「收斂誤差 &lt; 0.05」量到的其實是雜訊</h2>
+<p>ROADMAP 的第一條驗收寫「手刻 GN 每個參數收斂誤差 &lt; 0.05」。照字面拿真值比，GN 的解差 0.144、0.198、0.059，<b>沒過</b>。但 GN 和 Ceres 的解只差 2.6e-11：GN 已經精確地收斂到這組資料的最小平方解，離真值遠是因為資料本身有雜訊。</p>
+<p>雜訊造成的參數不確定性可以直接算：殘差已經除過 σ，參數的共變異數約是 (JᵀJ)⁻¹，標準差 √diag = 0.127、0.180、0.063，三個都比 0.05 大。換 1,000 組種子重跑，GN 每次都收斂，三個參數同時在 0.05 內的只有 188 組。雜訊改成 σ = 0.1 是 993 組，σ = 0.05 是 1,000 組；完全沒有雜訊時 9 次收斂到真值，差 &lt; 1e-15。</p>
+<div class="box warn"><b>這一條還沒定案</b>「收斂誤差」可以讀成對最小平方解的差（量的是 GN 有沒有收斂，現在 2.6e-11），也可以讀成對真值的差（量的是資料夠不夠好，要把雜訊調小才會過）。條文由 poyi 決定；這一章停在決定之前的狀態。</div>
+
+<h2 id="s6">6. BAL：相機模型與一個導數的坑</h2>
+<p>BAL 的相機是 Bundler（Noah Snavely）的模型：每台相機 9 個數（角軸旋轉 3、平移 3、焦距、兩個徑向畸變係數），相機看向 −z。投影寫成模板，同一份程式碼給 double 算值、給 Ceres 的 Jet 算自動微分：</p>
+<figure class="code" data-src="optim/include/learn_slam/bal.hpp" data-rev="WORKTREE"><figcaption><code>optim/include/learn_slam/bal.hpp:78–89</code>（工作目錄）— 投影：P = R·X + t，p = −P/P_z，再乘 f·(1 + k1·r² + k2·r⁴)</figcaption><pre data-start="78" data-hl="84,86"><code>void project(const T* camera, const T* point, T* uv) {
+  T P[3];
+  rotate(camera, point, P);
+  P[0] += camera[3];
+  P[1] += camera[4];
+  P[2] += camera[5];
+  const T xp = -P[0] / P[2], yp = -P[1] / P[2];
+  const T r2 = xp * xp + yp * yp;
+  const T d = T(1) + r2 * (camera[7] + camera[8] * r2);
+  uv[0] = camera[6] * d * xp;
+  uv[1] = camera[6] * d * yp;
+}
+</code></pre></figure>
+<p>旋轉一開始照 Ceres 的寫法：|w|² 小於機器 epsilon 時用一階近似 R ≈ I + hat(w)。拿 Ceres 自己附的 BAL 殘差比自動微分的 Jacobian，|w| = 1e-10 時差了 2e-9，誰錯？再拿 step-6 的 <code>lie</code>（已經對 Sophus 驗過）當第三方：d(R·X)/dw = −R·hat(X)·Jr(w)。結果兩個都不準：一階近似少了 O(|w|) 那一項；Ceres 2.2 的 <code>AngleAxisRotatePoint</code> 在 θ ≠ 0 時用閉式公式、除以 θ，θ 在 1e-10 到 1e-8 之間導數差約 1.2·θ·|X|。修法和 step-6 一樣：係數 A = sin θ/θ、B = (1 − cos θ)/θ² 在 θ &lt; 0.25 時用 θ² 的 Taylor 級數。</p>
+<figure class="code" data-src="optim/include/learn_slam/bal.hpp" data-rev="WORKTREE"><figcaption><code>optim/include/learn_slam/bal.hpp:50–75</code>（工作目錄）— 旋轉：θ < 0.25 用級數，值和導數都準</figcaption><pre data-start="50" data-hl="56,69,74"><code>void rotate(const T* w, const T* X, T* out) {
+  using std::cos;
+  using std::sin;
+  using std::sqrt;
+  const T t2 = w[0] * w[0] + w[1] * w[1] + w[2] * w[2];
+  T A, B;
+  if (t2 &lt; T(0.0625)) {
+    // sum_k (-t^2)^k / (2k+1)!  and  sum_k (-t^2)^k / (2k+2)!, Horner, 8 terms
+    // (the next term is below 0.0625^8 / 17! ~ 4e-25)
+    A = T(1), B = T(1);
+    const double fa[8] = {1.0 / 6, 1.0 / 20, 1.0 / 42, 1.0 / 72, 1.0 / 110, 1.0 / 156, 1.0 / 210, 1.0 / 272};
+    const double fb[8] = {1.0 / 12, 1.0 / 30, 1.0 / 56, 1.0 / 90, 1.0 / 132, 1.0 / 182, 1.0 / 240, 1.0 / 306};
+    for (int k = 7; k &gt;= 0; --k) {
+      A = T(1) - t2 * fa[k] * A;
+      B = T(1) - t2 * fb[k] * B;
+    }
+    B = B * T(0.5);
+  } else {
+    const T t = sqrt(t2);
+    A = sin(t) / t;
+    B = (T(1) - cos(t)) / t2;
+  }
+  const T wxX[3] = {w[1] * X[2] - w[2] * X[1], w[2] * X[0] - w[0] * X[2], w[0] * X[1] - w[1] * X[0]};
+  const T wxwxX[3] = {w[1] * wxX[2] - w[2] * wxX[1], w[2] * wxX[0] - w[0] * wxX[2], w[0] * wxX[1] - w[1] * wxX[0]};
+  for (int i = 0; i &lt; 3; ++i) out[i] = X[i] + A * wxX[i] + B * wxwxX[i];
+}
+</code></pre></figure>
+<figure class="code" data-src="optim/tests/test_bal.cpp" data-rev="WORKTREE"><figcaption><code>optim/tests/test_bal.cpp:112–132</code>（工作目錄）— 用 step-6 的 Jr 當第三方參考，13 個角度從 0 到 3</figcaption><pre data-start="112" data-hl="124,126"><code>// d(R(w) X)/dw = -R hat(X) Jr(w), with R and Jr from step-6's lie library.
+TEST(Bal, RotationJacobianMatchesTheLieGroupFormula) {
+  ceres::AutoDiffCostFunction&lt;Rot, 3, 3, 3&gt; f(new Rot);
+  for (double angle : {0.0, 1e-12, 1e-10, 1e-8, 2e-8, 1e-7, 1e-6, 1e-4, 0.1, 0.2499, 0.2501, 1.0, 3.0}) {
+    for (int k = 0; k &lt; 50; ++k) {
+      double c[9], X[3] = {uni(-5, 5), uni(-5, 5), uni(-5, 5)}, r[3], Jw[9], JX[9];
+      random_camera(c, angle);
+      const double* params[2] = {c, X};
+      double* J[2] = {Jw, JX};
+      ASSERT_TRUE(f.Evaluate(params, r, J));
+      namespace so3 = learn_slam::so3;
+      const learn_slam::Vec3 w(c[0], c[1], c[2]), x(X[0], X[1], X[2]);
+      const learn_slam::Mat3 R = so3::Exp(w), ref = -R * so3::hat(x) * so3::Jr(w);
+      const Eigen::Map&lt;const Eigen::Matrix&lt;double, 3, 3, Eigen::RowMajor&gt;&gt; mine(Jw), dX(JX);
+      EXPECT_LT((mine - ref).cwiseAbs().maxCoeff(), 1e-13 * (1 + x.norm())) &lt;&lt; "angle " &lt;&lt; angle;
+      EXPECT_LT((dX - R).cwiseAbs().maxCoeff(), 1e-14) &lt;&lt; "angle " &lt;&lt; angle;
+    }
+  }
+}
+
+TEST(Bal, AutomaticDerivativesMatchCeresResidual) {
+</code></pre></figure>
+<p>實際的 BAL 相機角度都不小，這個差別對下面的數字沒有影響；它影響的是相機剛好幾乎沒轉的情況，例如靜止時的 VIO。殘差交給 Ceres 的自動微分，每個觀測一個 2 維殘差、兩個參數區塊（相機 9 維、點 3 維）：</p>
+<figure class="code" data-src="optim/src/bal.cpp" data-rev="WORKTREE"><figcaption><code>optim/src/bal.cpp:126–129</code>（工作目錄）— 83,718 個殘差區塊，沒有 robust loss</figcaption><pre data-start="126" data-hl="128"><code>  ceres::Problem problem;
+  for (const Observation&amp; ob : p.observations)
+    problem.AddResidualBlock(new ceres::AutoDiffCostFunction&lt;Residual, 2, 9, 3&gt;(new Residual(ob.x, ob.y)),
+                             nullptr, p.camera(ob.camera), p.point(ob.point));
+</code></pre></figure>
+
+<h2 id="s7">7. Schur 補：DENSE_SCHUR 對 SPARSE_SCHUR</h2>
+<p>problem-16-22106 有 16 台相機（144 個變數）和 22,106 個點（66,318 個變數）。正規方程 H·Δ = −g 有 66,462 維，但它有結構：點和點之間沒有直接關係，所以 H 的點區塊 H_pp 是 3×3 的區塊對角。把點先消掉：</p>
+<p><code>(H_cc − H_cp·H_pp⁻¹·H_pc)·Δ_c = −g_c + H_cp·H_pp⁻¹·g_p</code></p>
+<p>左邊那個 144×144 的矩陣就是 <b>Schur 補</b>（BA 文獻裡叫 reduced camera system）。H_pp⁻¹ 只要算 22,106 個 3×3 的反矩陣；解完相機，再一個點一個點回代 Δ_p。Ceres 的 <code>DENSE_SCHUR</code> 和 <code>SPARSE_SCHUR</code> 都做這件事，差別只在 144×144 的那個系統用稠密還是稀疏 Cholesky。</p>
+<div class="out"><div class="lab">雲端容器上實跑：scripts/run_bal.sh（1 執行緒、每種解法 5 次），前 5 行原樣貼上</div><pre>16 cameras, 22106 points, 83718 observations; threads 1, 5 runs each
+DENSE_SCHUR              mean reprojection 6.7173 -&gt; 0.4228 px (15.9x), 7 iterations, CONVERGENCE; total median 0.883 s (min 0.860), linear solver median 0.190 s
+SPARSE_SCHUR             mean reprojection 6.7173 -&gt; 0.4228 px (15.9x), 7 iterations, CONVERGENCE; total median 0.948 s (min 0.889), linear solver median 0.238 s
+ITERATIVE_SCHUR          mean reprojection 6.7173 -&gt; 0.4228 px (15.9x), 8 iterations, CONVERGENCE; total median 1.228 s (min 1.206), linear solver median 0.426 s
+SPARSE_NORMAL_CHOLESKY   mean reprojection 6.7173 -&gt; 0.4228 px (15.9x), 7 iterations, CONVERGENCE; total median 1.525 s (min 1.481), linear solver median 0.904 s</pre></div>
+<div class="tw"><table>
+<tr><th>線性解法</th><th>1 執行緒（線性解法）</th><th>4 執行緒（線性解法）</th><th>迭代</th></tr>
+<tr><td>DENSE_SCHUR</td><td>0.883 s（0.190）</td><td>0.569 s（0.270）</td><td>7</td></tr>
+<tr><td>SPARSE_SCHUR</td><td>0.948 s（0.238）</td><td>0.603 s（0.291）</td><td>7</td></tr>
+<tr><td>ITERATIVE_SCHUR</td><td>1.228 s（0.426）</td><td>0.559 s（0.241）</td><td>8</td></tr>
+<tr><td>SPARSE_NORMAL_CHOLESKY（不做 Schur）</td><td>1.525 s（0.904）</td><td>1.105 s（0.864）</td><td>7</td></tr>
+</table></div>
+<p>每種解法 5 次的中位數，四種都從同一個 cost 4.186e6 收斂到 1.803e4（和 Ceres 文件裡這個檔案的範例輸出一致）。只有 16 台相機時，Schur 補後的系統小到稠密分解最快；稀疏版多了排序與符號分析的成本，要到幾百台相機才划算。不做 Schur、直接分解 66,462 維的正規方程，線性解法時間是 DENSE_SCHUR 的 4.8 倍。多數時間其實花在算殘差和 Jacobian：4 執行緒主要加快的是這部分，DENSE_SCHUR 的線性解法反而從 0.19 s 變成 0.27 s。</p>
+
+<h2 id="s8">8. 測試與驗收</h2>
+<p>實作之前先放 stub（每個函式回傳 0 或什麼都不做），19 個測試全紅。之後量到現象才加的三個（LM 從遠處收斂、旋轉導數對 Lie 公式、LM 記錄的 μ），都看過它們紅：讓 LM 接受每一步，2 個 LM 測試失敗；讓旋轉一律用閉式公式，4 個 BAL 測試失敗；歷史裡原本記的是更新後的 μ，新測試先紅、修正後才綠。</p>
+<div class="out"><div class="lab">雲端容器上實跑：build/optim/optim_tests，節錄每個測試的結果行</div><pre>[       OK ] CurveFit.ModelResidualCost (0 ms)
+[       OK ] CurveFit.JacobianMatchesNumericDifferentiation (0 ms)
+[       OK ] CurveFit.DataIsReproducibleAndHasTheRequestedNoise (10 ms)
+[       OK ] CurveFit.GaussNewtonRecoversNoiseFreeParameters (0 ms)
+[       OK ] CurveFit.LevenbergMarquardtRecoversNoiseFreeParameters (0 ms)
+[       OK ] CurveFit.BothReachTheCeresOptimumOnNoisyData (2 ms)
+[       OK ] CurveFit.HistoryStartsAtTheStartAndEndsAtTheResult (0 ms)
+[       OK ] CurveFit.LevenbergMarquardtNeverRaisesTheCost (0 ms)
+[       OK ] CurveFit.LevenbergMarquardtRecoversWhereGaussNewtonOverflows (0 ms)
+[       OK ] CurveFit.GaussNewtonStopsOnASingularSystem (0 ms)
+[       OK ] CurveFit.GaussNewtonStopsWhenTheCostOverflows (0 ms)
+[       OK ] CurveFit.MaxIterationsIsReported (0 ms)
+[       OK ] Bal.RotateMatchesCeres (0 ms)
+[       OK ] Bal.ProjectionMatchesTheResidualThatShipsWithCeres (0 ms)
+[       OK ] Bal.RotationJacobianMatchesTheLieGroupFormula (0 ms)
+[       OK ] Bal.AutomaticDerivativesMatchCeresResidual (0 ms)
+[       OK ] Bal.LoadReadsEveryNumber (0 ms)
+[       OK ] Bal.LoadRejectsBrokenFiles (0 ms)
+[       OK ] Bal.ReprojectionStatistics (0 ms)
+[       OK ] Bal.SolveRecoversAPerturbedSyntheticProblem (3 ms)
+[       OK ] Bal.SolveRejectsAnUnknownLinearSolver (0 ms)
+[==========] 21 tests from 2 test suites ran. (19 ms total)
+[  PASSED  ] 21 tests.</pre></div>
+<p>和 Ceres 比參數時，容差不能設得比約 1e-8 更緊：最小值附近 cost 在 double 下是平的，Ceres 在「cost 不再變」時停下，梯度還有 1e-6，參數就和我們差了 2.9e-8（σ = 1、種子 3）。測試改成「參數差 &lt; 1e-6，而且我們的 cost 不高於 Ceres」。</p>
+<div class="box"><b>對照 ROADMAP 的驗收標準</b>① 手刻 GN 每個參數收斂誤差 &lt; 0.05，並輸出 cost 曲線：cost 曲線有（§4）；對最小平方解的差 2.6e-11，對真值的差 0.144、0.198、0.059，照字面沒過，條文待定（§5）。② BAL 最佳化後平均重投影誤差下降一個數量級以上，DENSE_SCHUR 與 SPARSE_SCHUR 耗時對照記入基線：6.717 → 0.423 px（1/15.9），耗時已記入 <code>docs/baseline.md</code>，過。</div>
+
+<h2 id="s9">9. 常見錯誤</h2>
+<div class="mistakes">
+<div><h4>拿真值當收斂的標準</h4><p><b>症狀：</b>參數離真值 0.1，以為 GN 沒收斂。</p><p><b>後果：</b>去調一個已經正確的優化器。</p><p><b>正解：</b>先和另一個解法（Ceres）比，再看 (JᵀJ)⁻¹ 給的標準差（§5）。</p></div>
+<div><h4>GN 從遠處起跑</h4><p><b>症狀：</b>第一步就 NaN 或 Inf。</p><p><b>後果：</b>整個優化中止。</p><p><b>正解：</b>用 LM（或 dogleg）：cost 沒降就拒絕、加大阻尼（§4）。</p></div>
+<div><h4>小角度用一階近似</h4><p><b>症狀：</b>Jacobian 和參考差 1e-9，只在角度極小時。</p><p><b>後果：</b>靜止時的線性化稍微錯，很難查。</p><p><b>正解：</b>係數用級數，值和導數都準；拿第三方公式驗（§6）。</p></div>
+<div><h4>容差比 √eps 還緊</h4><p><b>症狀：</b>和 Ceres 差 3e-8，測試失敗。</p><p><b>後果：</b>誤以為實作錯了。</p><p><b>正解：</b>最小值附近 cost 是平的，參數只能比到約 1e-8；另外比 cost（§8）。</p></div>
+<div><h4>以為 SPARSE_SCHUR 一定比較快</h4><p><b>症狀：</b>小問題上 SPARSE_SCHUR 比 DENSE_SCHUR 慢。</p><p><b>後果：</b>選錯解法，或誤以為設定錯了。</p><p><b>正解：</b>看 Schur 補後的大小：幾十台相機用 DENSE_SCHUR，幾百台以上才用稀疏（§7）。</p></div>
+</div>
+
+<h2 id="s10">10. 小結與下一步</h2>
+<ul>
+<li>GN 解 JᵀJ·Δp = −Jᵀr；LM 多一個 μ，cost 沒降就拒絕、加大阻尼。手刻的兩個都和 Ceres 一致到 1e-8 以內。</li>
+<li>從近的起點 GN 比 LM 快；從 (−5, 0, 0) GN 第一步就溢位，LM 照樣收斂。</li>
+<li>對真值的差由雜訊決定：slambook 的設定下標準差 0.13～0.18，驗收的 0.05 照字面過不了，條文待定。</li>
+<li>BAL problem-16-22106：平均重投影誤差 6.72 → 0.42 px；16 台相機時 DENSE_SCHUR 最快，不做 Schur 慢 4.8 倍。</li>
+<li>Ceres 2.2 的角軸旋轉在 θ ≈ 1e-10～1e-8 時導數不準；用 step-6 的 Jr 當第三方才看出來。</li>
+</ul>
+<p><b>下一步（step-8）</b>：用 GTSAM 做位姿圖與邊緣化；這一章的 LM 和 Schur 補，在那裡會換成因子圖的語言再出現一次。</p>
+
+<h3>自我測驗</h3>
+<details><summary>1. GN 的 JᵀJ 和真正的 Hessian 差在哪？</summary><p>真正的 Hessian 是 JᵀJ + Σr_i·∇²r_i。GN 丟掉第二項；殘差小（模型對、雜訊小）時它很小，所以接近解時 GN 收斂很快。</p></details>
+<details><summary>2. LM 的 μ 很大時，步長大約多長？方向是什麼？</summary><p>(JᵀJ + μI)·Δp = −g，μ 遠大於 JᵀJ 時 Δp ≈ −g/μ：沿負梯度，長度 ‖g‖/μ。</p></details>
+<details><summary>3. 為什麼 GN 和 Ceres 的解差 2.6e-11，對真值卻差 0.2？</summary><p>兩個解法都精確地找到了「這組資料」的最小值；那個最小值本身因為雜訊離真值有一段距離，大小約是 √diag((JᵀJ)⁻¹)。</p></details>
+<details><summary>4. Schur 補為什麼對 BA 特別有效？</summary><p>點和點之間沒有殘差相連，H 的點區塊是 3×3 的區塊對角，反矩陣幾乎不花成本；剩下的系統只和相機數有關（這裡 144 維），比 66,462 維小得多。</p></details>
+<details><summary>5. 什麼時候該用 SPARSE_SCHUR 而不是 DENSE_SCHUR？</summary><p>相機多到 Schur 補後的系統大、而且稀疏時（大多數相機之間沒有共同看到的點），通常是幾百台以上。16 台時稠密分解最快。</p></details>
+
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step06.html">← Step 6</a><span class="off">Step 8（還沒寫）→</span></nav>
+</div>
+<script>
+// Line numbers for source excerpts: line i of an excerpt shows (data-start + i),
+// i.e. the line number in the original file. Drawn with ::before, so copying
+// the code does not copy the numbers. Whole-line comments are dimmed.
+document.addEventListener("DOMContentLoaded", () => {
+  for (const pre of document.querySelectorAll("figure.code pre[data-start]")) {
+    const start = +pre.dataset.start;
+    const hl = new Set((pre.dataset.hl || "").split(",").filter(Boolean).map(Number));
+    const code = pre.querySelector("code");
+    const lines = code.innerHTML.split("\n");
+    if (lines.at(-1) === "") lines.pop();
+    code.innerHTML = lines.map((html, i) => {
+      const n = start + i;
+      const cls = "l" + (hl.has(n) ? " hl" : "");
+      const body = /^\s*#/.test(html) ? `<span class="c">${html}</span>` : html;
+      return `<span class="${cls}" data-n="${n}">${body || " "}</span>`;
+    }).join("");
+  }
+});
+
+</script>
+</body>
+</html>

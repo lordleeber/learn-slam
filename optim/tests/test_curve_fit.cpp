@@ -183,6 +183,17 @@ TEST(CurveFit, GaussNewtonStopsWhenTheCostOverflows) {
   EXPECT_EQ(r.history.front().iteration, 0);
 }
 
+TEST(CurveFit, LevenbergMarquardtRecordsTheDampingItUsed) {
+  // the first step is tried with mu0 = tau * max(diag(J^T J)) at the start
+  const Data d = make_data(kTruth, 100, 1.0, 1);
+  const Eigen::MatrixXd J = jacobian(d, kStart);
+  const double mu0 = Options{}.tau * (J.transpose() * J).diagonal().maxCoeff();
+  const Result r = levenberg_marquardt(d, kStart);
+  ASSERT_GE(r.history.size(), 3u);
+  EXPECT_DOUBLE_EQ(r.history[1].lambda, mu0);
+  EXPECT_EQ(r.history[0].lambda, 0.0);
+}
+
 TEST(CurveFit, MaxIterationsIsReported) {
   const Data d = make_data(kTruth, 100, 1.0, 1);
   Options o;

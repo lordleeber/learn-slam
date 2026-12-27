@@ -140,6 +140,7 @@ Result levenberg_marquardt(const Data& d, const Vec3& p0, const Options& opt) {
     const double predicted = 0.5 * dp.dot(mu * dp - g);
     const double rho = std::isfinite(F_new) ? (F - F_new) / predicted : -1.0;
     const bool accepted = rho > 0;
+    const double mu_used = mu;
     if (accepted) {
       res.p = p_new;
       F = F_new;
@@ -153,7 +154,7 @@ Result levenberg_marquardt(const Data& d, const Vec3& p0, const Options& opt) {
       mu *= nu;
       nu *= 2.0;
     }
-    res.history.push_back({k, F, dp.norm(), mu, accepted});
+    res.history.push_back({k, F, dp.norm(), mu_used, accepted});
   }
   res.stop = "max_iterations";
   return res;

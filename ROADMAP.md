@@ -371,7 +371,7 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 
 **實作筆記（2026-12-27）**
 - C++17，放在 `optim/`，`scripts/build_optim.sh` 建到 `build/optim`；測試拿 Ceres 當對方規格（同一組殘差的 Ceres 解、Ceres 附的 BAL 殘差 `snavely_reprojection_error.h`）。
-- LM 的阻尼照 Madsen、Nielsen、Tingleff（2004）演算法 3.16。從 (−5, 0, 0) 起，GN 第一步就讓 exp() 溢位；LM 一共拒絕 7 個會讓 cost 變高的步，最後收斂。
+- LM 的阻尼照 Madsen、Nielsen、Tingleff（2004）演算法 3.16。從 (−5, 0, 0) 起，GN 第一步就讓 exp() 溢位；LM 連續拒絕 5 步、μ 加大之後才前進，最後收斂。
 - 角軸旋轉在 θ < 0.25 用 Taylor 級數（同 step-6）：一階近似 I + hat(w) 的導數差 O(θ)，Ceres 2.2 的 `AngleAxisRotatePoint` 在 θ ≈ 1e-10～1e-8 的導數也不準（`docs/baseline.md` step-7 §4）。
 - 只有 16 台相機，Schur 補後的系統只有 144×144，DENSE_SCHUR 比 SPARSE_SCHUR 快；不做 Schur（SPARSE_NORMAL_CHOLESKY）線性解法慢 4.8 倍。
 
