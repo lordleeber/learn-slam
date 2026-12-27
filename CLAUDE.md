@@ -47,6 +47,8 @@ scripts/build_lie.sh                 # step-6：lie/（SO(3)/SE(3) 手刻）建�
 scripts/build_optim.sh               # step-7：optim/（GN／LM 手刻、BAL）建到 build/optim；optim_tests（GoogleTest，對 Ceres）、curve_fit_run、bal_solve（JSON）
 scripts/run_bal.sh [OUTDIR]          # step-7：先核對 scripts/bal.sha256，再用 Ceres 解 BAL，存 out/bal/<時間>/result.json
 scripts/build_graph.sh               # step-8：graph/（GTSAM 位姿圖、Schur 補）建到 build/graph；graph_tests（GoogleTest，對 GTSAM）、pose_graph_run、schur_check（JSON）
+scripts/fetch_euroc_calib.sh [cam_checkerboard|cam_april]   # step-9：EuRoC 標定序列（ETH Research Collection，對 scripts/euroc.sha256），解到 datasets/euroc/calibration/<seq>
+scripts/build_vision.sh              # step-9：vision/（相機模型、標定、兩視圖）建到 build/vision；vision_tests（GoogleTest，對 OpenCV）、calib_run、two_view_run、degeneracy_run（JSON）
 ```
 
 - step-4 的 PX4 環境：`source scripts/px4_env.sh`（ros2_env.sh ＋ px4_msgs ＋ ros_gz，匯出 `PX4_BUILD`、`XRCE_AGENT`）。
@@ -61,6 +63,7 @@ scripts/build_graph.sh               # step-8：graph/（GTSAM 位姿圖、Schur
 - step-6 的 `lie/` 是 C++17、只用 Eigen 當矩陣型別；不要加 `-ffast-math`（會破壞接近 0／π 的分支）。和 Sophus 比之外，SE(3) Exp 另用 long double 冪級數當參考：Sophus 1.24.6 在 θ ≈ 1e-8 時自己就差到 8e-8。
 - step-7 的 `optim/` 拿 Ceres 當對方規格；BAL 檔用 Ceres 原始碼（`third_party/src/ceres/data/`）附的那份，因為 BAL 官網從雲端容器連不到。和 Ceres 比參數時容差不能比 √(eps) 量級（約 1e-8）更緊：最小值附近 cost 在 double 下是平的。量耗時時不要同時跑別的重工作。
 - step-8 的 `graph/` 用 GTSAM 4.3（`third_party/install`）；gtsam 要用 `CMAKE_INSTALL_RPATH=$ORIGIN` 建，否則連結它的程式找不到 `libmetis-gtsam.so`。GTSAM 的協方差在估計值的切空間、右乘擾動，順序 (x, y, θ)。
+- step-9 的 `vision/` 用 apt 的 OpenCV 4.6（ORB-SLAM3 本來就要）。相對位姿的慣例是 X2 = R·X1 + t、E = [t]×R；EuRoC 真值是 T_WB，相機要乘 `sensor.yaml` 的 T_BS。OpenCV 的像素中心在整數座標。標定序列自己的 `sensor.yaml` 沒有內參，要對照 EuRoC 內參就讀 MH_01 的。
 - `setup_third_party.sh` 缺系統套件時會停下並印出 `sudo apt-get install ...`，不會自己裝。
   目前需要：`python3-venv libeigen3-dev libgoogle-glog-dev libgflags-dev libsuitesparse-dev liblapack-dev libblas-dev`，
   Pangolin 與 ORB-SLAM3 另外要 `libgl1-mesa-dev libegl1-mesa-dev libwayland-dev libxkbcommon-dev wayland-protocols

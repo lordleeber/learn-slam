@@ -405,14 +405,26 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 **目標**：會標定、做對極幾何、三角化與 PnP，知道退化情況。
 
 **內容**
-- [ ] 用 EuRoC 標定序列或自己的相機標定；參考 [Kalibr](https://github.com/ethz-asl/kalibr)、[Multiple View Geometry](https://www.cambridge.org/core_title/gb/237911)
-- [ ] EuRoC 兩影格：匹配 → RANSAC 本質矩陣 → R, t → 三角化 → PnP
-- [ ] 順帶（step-8 自審排過來）：`tests/test_lie.py`、`tests/test_optim.py` 的 GoogleTest 若當掉沒寫出 XML，pytest 只報解析錯誤；改成先確認 XML 存在，否則印出程式輸出（`tests/test_graph.py` 已這樣做）
+- [x] 用 EuRoC 標定序列或自己的相機標定；參考 [Kalibr](https://github.com/ethz-asl/kalibr)、[Multiple View Geometry](https://www.cambridge.org/core_title/gb/237911)：用 EuRoC 的棋盤格序列 `cam_checkerboard` 標定 cam0（`vision/src/calib.cpp`，OpenCV 偵測與標定、自己的相機模型算誤差）。沒跑 Kalibr；Multiple View Geometry 的 8 點法、Sampson 誤差、退化情況照書上的定義寫，沒有逐頁核對式號
+- [x] EuRoC 兩影格：匹配 → RANSAC 本質矩陣 → R, t → 三角化 → PnP（`vision/src/two_view.cpp`：ORB、MAGSAC++ 本質矩陣、Sampson 精修、DLT、EPnP）
+- [x] 順帶（step-8 自審排過來）：`tests/test_lie.py`、`tests/test_optim.py` 的 GoogleTest 若當掉沒寫出 XML，pytest 只報解析錯誤；改成先確認 XML 存在，否則印出程式輸出（`tests/test_graph.py` 已這樣做）
 
 **驗收標準**
 - 標定平均重投影誤差 < 0.5 px。
-- 兩視圖 R 對真值誤差 < 1°，t 方向誤差 < 5°。
+- 兩視圖（MH_01，跑之前定好的 26 組）R 對真值誤差每組 < 1°；t 方向誤差中位數 < 5°，且至少 80% 的組 < 5°；每 10 幀一組（255 組）的分布記入基線。
+  - 2026-12-27 依實測改寫（poyi 選 1）：原文「t 方向誤差 < 5°」照每一組算 24/26；查過兩組超過的原因（見 `docs/baseline.md` step-9 §3），每 10 幀一組時 84% < 5°，每一組都 < 5° 的機率約 1%。
 - 純旋轉與共平面兩種退化各做一組，記錄哪個模型失敗。
+
+**實作筆記（2026-12-27）**
+- C++17，放在 `vision/`，`scripts/build_vision.sh` 建到 `build/vision`；OpenCV 4.6（apt，step-2 就有）是對方規格。標定資料用 `scripts/fetch_euroc_calib.sh` 從 ETH Research Collection 下載，SHA-256 釘在 `scripts/euroc.sha256`。
+- 兩影格的規則在跑之前定好（MH_01 從第 800 幀起每 100 幀一組、間隔 10 幀、第三幀再隔 10 幀，真值基線 < 0.1 m 的另列）。第一次用一般 RANSAC 跑，t 方向中位數 5.3°；看到結果後改成 MAGSAC++ 加 Sampson 精修，中位數 2.1°。兩版都記在 `docs/baseline.md`。
+- 共平面時 5 點法也會錯（選到平面的另一組解），要用單應矩陣分解；ORB-SLAM 初始化同時算 H 和 F 就是這個原因。
+
+**驗收狀態（2026-12-27，雲端容器，詳見 `docs/baseline.md` step-9 段）**
+- [x] 標定平均重投影誤差：擬合 60 張 0.188 px、留出 60 張 0.184 px。
+- [x] 兩視圖 R：26 組全部 < 1°，最大 0.51°。
+- [x] 兩視圖 t 方向：中位數 2.07°，24/26 組（92%）< 5°；超過的第 1000 幀 9.85°、第 1800 幀 6.39° 查過原因（轉得快、場景遠、對挑到哪兩幀很敏感）。每 10 幀一組 255 組：中位數 2.32°、84% < 5°。
+- [x] 純旋轉：8 點法 26/50、5 點法 9/50 失敗，單應矩陣全對；共平面：8 點法 50/50、5 點法 47/50 失敗，單應矩陣分解全對。
 
 ### step-10：IMU 積分與預積分
 

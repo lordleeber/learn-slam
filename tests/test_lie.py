@@ -35,6 +35,8 @@ def built():
 def test_gtest_suite_passes(built, tmp_path):
     xml = tmp_path / "lie.xml"
     p = run([built / "lie_tests", f"--gtest_output=xml:{xml}"], timeout=600)
+    # a crash writes no XML: show its output, not a parse error (step-8 self-review)
+    assert xml.exists(), f"exit {p.returncode}\n{p.stdout[-3000:]}\n{p.stderr[-3000:]}"
     cases = ET.parse(xml).getroot().iter("testcase")
     failed = [c.get("classname") + "." + c.get("name") for c in cases if c.find("failure") is not None]
     assert p.returncode == 0 and not failed, f"failed: {failed}\n{p.stdout[-3000:]}"

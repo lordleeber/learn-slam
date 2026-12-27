@@ -118,7 +118,7 @@ summary{cursor:pointer;font-weight:600}
 </head>
 <body>
 <div class="wrap">
-<nav class="book"><a href="index.html">↑ 目錄</a><a href="step07.html">← Step 7</a><span class="off">Step 9（還沒寫）→</span></nav>
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step07.html">← Step 7</a><a href="step09.html">Step 9 →</a></nav>
 
 <span class="badge">Step 8</span>
 <h1>GTSAM 位姿圖：一條迴環邊改變了什麼，邊緣協方差從哪裡來</h1>
@@ -320,7 +320,7 @@ x1→x3（σ = 0.5） [4 0 -4; 0 0 0; -4 0 4]
 <details><summary>4. 消去的順序（先消 x1 還是先消 x2）會影響 x3 的邊緣資訊嗎？</summary><p>不會：結果都是 (Λ⁻¹)₃₃ 的倒數。順序只影響中間矩陣有多稠密（fill-in），在大圖上就是速度的差別。</p></details>
 <details><summary>5. step-7 的 BA 和這一章的 Schur 補有什麼關係？</summary><p>是同一個公式。BA 把 3D 點消去、只解相機；這裡把不關心的位姿消去、只看關心的那一個。</p></details>
 
-<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step07.html">← Step 7</a><span class="off">Step 9（還沒寫）→</span></nav>
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step07.html">← Step 7</a><a href="step09.html">Step 9 →</a></nav>
 </div>
 <script>
 // Line numbers for source excerpts: line i of an excerpt shows (data-start + i),
