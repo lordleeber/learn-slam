@@ -152,7 +152,7 @@ summary{cursor:pointer;font-weight:600}
 <tr><td>Schur 補、邊緣化</td><td>把不要的變數從資訊矩陣中消去，留下的就是剩下變數的邊緣資訊</td><td>§5；step-7 的 BA 也用同一招消去點</td></tr>
 </table></div></div>
 
-<div class="box"><b>這一章停在哪個版本</b>還沒合併：章裡的節錄取自 <code>step-8</code> 分支。合併後會改成釘在合併 commit。</div>
+<div class="box"><b>這一章停在哪個版本</b>step-8 的合併 commit <code>4754977</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout 4754977</code>。</div>
 
 <div class="box warn"><b>這一章的數字是在哪台機器量的</b>和前幾章同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、沒有 GPU），g++ 13.3.0、Eigen 3.4.0、GoogleTest 1.14.0、GTSAM 4.3.0。沒有裝新東西；GTSAM 換了一個安裝選項重建（§1）。</div>
 
@@ -161,7 +161,7 @@ summary{cursor:pointer;font-weight:600}
 
 <h2 id="s2">2. 問題：一圈里程計</h2>
 <p>真值是半徑 5 m 的圓上 37 個位姿，每步前進一段弦、轉 10°，第 36 個回到起點。里程計量相鄰兩個位姿的相對運動，雜訊加在切空間：σ = (0.05 m, 0.05 m, 0.5°)。迴環邊量「x₃₆ 相對於 x₀」，真值是單位變換，雜訊 σ = (0.02 m, 0.02 m, 0.2°)。x₀ 加一個很緊的先驗，把整張圖釘住（不然整張圖可以任意平移旋轉）。</p>
-<figure class="code" data-src="graph/src/pose_graph.cpp" data-rev="WORKTREE"><figcaption><code>graph/src/pose_graph.cpp:74–85</code>（工作目錄）— 建圖：先驗、36 條里程計邊、可選的一條迴環邊；初值是推算航跡</figcaption><pre data-start="74" data-hl="77,81,82,85"><code>  gtsam::NonlinearFactorGraph g;
+<figure class="code" data-src="graph/src/pose_graph.cpp" data-rev="47549778349574cff2f354ccf35991bef9fcd056"><figcaption><code>graph/src/pose_graph.cpp:74–85</code>（4754977）— 建圖：先驗、36 條里程計邊、可選的一條迴環邊；初值是推算航跡</figcaption><pre data-start="74" data-hl="77,81,82,85"><code>  gtsam::NonlinearFactorGraph g;
   gtsam::Values init;
   Solution s;
   g.addPrior&lt;Pose2&gt;(0, t[0], prior);
@@ -178,13 +178,13 @@ summary{cursor:pointer;font-weight:600}
 
 <h2 id="s3">3. 邊緣協方差</h2>
 <p>最佳化之後，GTSAM 的 <code>Marginals</code> 在最佳解處把整張圖線性化，得到資訊矩陣 H = JᵀΣ⁻¹J；某個位姿的邊緣協方差就是 H⁻¹ 裡它那個 3×3 的區塊。慣例：在估計值的切空間、右乘擾動 x = est·Exp(δ)，順序 (x, y, θ)。</p>
-<figure class="code" data-src="graph/src/pose_graph.cpp" data-rev="WORKTREE"><figcaption><code>graph/src/pose_graph.cpp:98–101</code>（工作目錄）— 協方差一定要在最佳解 est 處線性化</figcaption><pre data-start="98" data-hl="99,100,101"><code>  const gtsam::Marginals m(g, est);
+<figure class="code" data-src="graph/src/pose_graph.cpp" data-rev="47549778349574cff2f354ccf35991bef9fcd056"><figcaption><code>graph/src/pose_graph.cpp:98–101</code>（4754977）— 協方差一定要在最佳解 est 處線性化</figcaption><pre data-start="98" data-hl="99,100,101"><code>  const gtsam::Marginals m(g, est);
   s.end_cov = m.marginalCovariance(c.steps);
   s.start_cov = m.marginalCovariance(0);
   s.mid_cov = m.marginalCovariance(c.steps / 2);
 </code></pre></figure>
 <p>沒有迴環時，終點的協方差也可以不靠 GTSAM 算：沿著鏈一階傳播，Σ_{k+1} = Ad(u⁻¹)·Σ_k·Ad(u⁻¹)ᵀ + Q，u 是這一步的相對運動。測試拿這個和 <code>Marginals</code> 比，一致到 1e-9。終點的 σ_θ = 0.5°·√36 = 3.0°：不確定性隨步數的平方根長。</p>
-<figure class="code" data-src="graph/tests/test_pose_graph.cpp" data-rev="WORKTREE"><figcaption><code>graph/tests/test_pose_graph.cpp:81–97</code>（工作目錄）— 第三方參考：沿鏈傳播協方差</figcaption><pre data-start="81" data-hl="93,94"><code>TEST(PoseGraph, WithoutLoopTheCovarianceIsTheChainPropagation) {
+<figure class="code" data-src="graph/tests/test_pose_graph.cpp" data-rev="47549778349574cff2f354ccf35991bef9fcd056"><figcaption><code>graph/tests/test_pose_graph.cpp:81–97</code>（4754977）— 第三方參考：沿鏈傳播協方差</figcaption><pre data-start="81" data-hl="93,94"><code>TEST(PoseGraph, WithoutLoopTheCovarianceIsTheChainPropagation) {
   // independent of GTSAM's Marginals: right-perturbation propagation along
   // the chain, Sigma_{k+1} = Ad(u^-1) Sigma_k Ad(u^-1)^T + Q, u = x_k^-1 x_{k+1}
   Config c;
@@ -263,7 +263,7 @@ x1→x3（σ = 0.5） [4 0 -4; 0 0 0; -4 0 4]
 所以 x3 的邊緣資訊 9/11，邊緣變異數 11/9。
 驗算：Λ⁻¹ = (1/9)·[9 9 9; 9 14 10; 9 10 11]</pre></div>
 <p>程式就是把同一件事寫成矩陣：保留的變數 k、消去的變數 e，Λ_kk − Λ_ke·Λ_ee⁻¹·Λ_ek。Λ_ee⁻¹ 不真的算出來，用 Cholesky 解：</p>
-<figure class="code" data-src="graph/src/schur.cpp" data-rev="WORKTREE"><figcaption><code>graph/src/schur.cpp:31–34</code>（工作目錄）— 邊緣資訊 = Λ_kk − Λ_ke Λ_ee⁻¹ Λ_ek</figcaption><pre data-start="31" data-hl="32,34"><code>  // L_ee^-1 L_ek through a Cholesky factorisation: never an explicit inverse
+<figure class="code" data-src="graph/src/schur.cpp" data-rev="47549778349574cff2f354ccf35991bef9fcd056"><figcaption><code>graph/src/schur.cpp:31–34</code>（4754977）— 邊緣資訊 = Λ_kk − Λ_ke Λ_ee⁻¹ Λ_ek</figcaption><pre data-start="31" data-hl="32,34"><code>  // L_ee^-1 L_ek through a Cholesky factorisation: never an explicit inverse
   const Eigen::LLT&lt;Eigen::MatrixXd&gt; llt(Lee);
   if (llt.info() != Eigen::Success) throw std::runtime_error("L_ee is not positive definite");
   return Lkk - Lke * llt.solve(Lke.transpose());
