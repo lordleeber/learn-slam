@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step 6：SO(3)/SE(3) 手刻與測試</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* learn-slam book — shared styles (every chapter inlines this same file).
+   Dark only, desktop, 1080px. Palette after a metro map: each line colour is
+   one kind of actor, fixed for the whole book (see the legend on index.html). */
+:root{
+  color-scheme:dark;
+  --bg:#0e1116; --panel:#161b23; --panel2:#1c2330; --rule:#2a3342;
+  --ink:#e8ecf2; --muted:#9aa6b8; --dim:#6b778a;
+  --ours:#4d8dff;     /* our scripts and tools (blue line)          */
+  --third:#ffb400;    /* third-party programs: evo, CMake, git, curl */
+  --sys:#19c27a;      /* the machine: OS, apt packages, GPU driver   */
+  --ext:#ff5147;      /* outside sources: GitHub, ETH, PyPI          */
+  --ok:#19c27a; --bad:#ff5147; --key:#ffcf5c;
+  --mono:"JetBrains Mono","Noto Sans Mono",ui-monospace,monospace;
+  --sans:"Figtree","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.7 var(--sans);overflow-x:clip}
+.wrap{max-width:67.5rem;margin:0 auto;padding:0 1.25rem}
+a{color:#8fb6ff;text-underline-offset:3px}
+h1,h2,h3,h4{line-height:1.2;margin:2.2em 0 .6em}
+h1{font-size:46px;font-weight:800;line-height:1.05;margin:.3em 0 .4em}
+h2{font-size:30px;font-weight:800;padding-top:.6em;border-top:1px solid var(--rule)}
+h3{font-size:21px;font-weight:700}
+h4{font-size:17px;font-weight:700;color:var(--muted);margin-top:1.6em}
+p,li{margin:.5em 0}
+code{font-family:var(--mono);font-size:.88em;background:var(--panel2);padding:.08em .35em;border-radius:4px;overflow-wrap:anywhere}
+strong.ok{color:var(--ok)} strong.bad{color:var(--bad)} strong.key{color:var(--key)}
+
+/* top and bottom navigation */
+nav.book{display:flex;justify-content:space-between;gap:1rem;padding:14px 0;font-size:15px;border-bottom:1px solid var(--rule)}
+nav.book.bottom{border-bottom:0;border-top:1px solid var(--rule);margin-top:3rem}
+nav.book .off{color:var(--dim)}
+
+/* chapter head */
+.badge{display:inline-block;background:var(--ours);color:#fff;font-weight:800;font-size:14px;padding:3px 12px;border-radius:999px;margin-top:2.2rem}
+.lede{font-size:19px;color:#cfd6e2}
+.guide{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:1.4rem 0}
+.guide div{background:var(--panel);border-radius:10px;padding:14px 16px}
+.guide b{display:block;color:var(--muted);font-size:14px;font-weight:600;margin-bottom:4px}
+
+/* tables */
+.tw{overflow-x:auto;margin:1rem 0}
+table{border-collapse:collapse;width:100%;font-size:15.5px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--rule)}
+th{color:var(--muted);font-weight:600;font-size:14px}
+td.new{color:var(--ours);font-weight:700}
+
+/* boxes */
+.box{background:var(--panel);border-left:4px solid var(--ours);border-radius:0 10px 10px 0;padding:12px 18px;margin:1.2rem 0}
+.box.warn{border-left-color:var(--third)}
+.box.sim{border-left-color:var(--ext)}
+.box > b:first-child{display:block;margin-bottom:2px}
+
+/* command blocks vs output blocks: two different looks, one marker each */
+.cmd,.out{margin:1rem 0;border-radius:10px;overflow:hidden}
+.cmd .lab,.out .lab{font-size:13px;padding:5px 14px;color:var(--muted)}
+.cmd{background:#101a2c;border-left:4px solid var(--ours)}
+.cmd .lab::before{content:"貼上執行 · "; color:var(--ours);font-weight:700}
+.out{background:#0b0d11;border:1px solid var(--rule)}
+.out .lab::before{content:"輸出 · ";color:var(--third);font-weight:700}
+pre{margin:0;padding:12px 16px;overflow-x:auto;font:14px/1.55 var(--mono);color:#dfe5ee}
+.out pre{color:#c9d1dc}
+.n{display:inline-block;min-width:1.45em;height:1.45em;line-height:1.45em;text-align:center;border-radius:50%;background:var(--third);color:#111;font:700 12px var(--sans);margin-left:.4em}
+
+/* source excerpts */
+figure.code{margin:1.2rem 0;background:#0b0d11;border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+figure.code figcaption{font-size:13.5px;color:var(--muted);padding:6px 14px;border-bottom:1px solid var(--rule)}
+figure.code pre{padding:10px 0}
+figure.code .l{display:block;padding:0 16px 0 0}
+figure.code .l::before{content:attr(data-n);display:inline-block;width:3.4em;padding-right:1em;text-align:right;color:var(--dim);user-select:none}
+figure.code .l.hl{background:#1f2a3d;box-shadow:inset 3px 0 0 var(--ours)}
+figure.code .c{color:#7d8aa0}
+
+/* figures */
+figure.fig{margin:1.6rem 0;background:var(--panel);border-radius:12px;padding:14px;overflow-x:auto}
+figure.fig svg{width:100%;height:auto;display:block}
+figure.fig figcaption{font-size:14.5px;color:var(--muted);margin-top:8px}
+.s-box{fill:var(--panel2);stroke:var(--rule);stroke-width:1.5}
+.s-lbl{fill:var(--ink);font:13px var(--sans)}
+.s-sm{fill:var(--muted);font:11.5px var(--sans)}
+.s-mono{fill:var(--muted);font:11.5px var(--mono);font-variant-ligatures:none}
+.s-key{fill:var(--key);font:12.5px var(--mono);font-variant-ligatures:none}
+.s-ours{stroke:var(--ours)} .s-third{stroke:var(--third)} .s-sys{stroke:var(--sys)} .s-ext{stroke:var(--ext)}
+svg a{cursor:pointer} svg a:hover .s-box{stroke:var(--ink)}
+
+/* legend */
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14.5px;margin:.8rem 0}
+.legend span::before{content:"";display:inline-block;width:22px;height:5px;border-radius:3px;margin-right:7px;vertical-align:middle;background:var(--c)}
+
+/* common-mistakes grid */
+.mistakes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:1.2rem 0}
+.mistakes div{background:var(--panel);border-radius:10px;padding:14px 16px;font-size:15.5px}
+.mistakes h4{margin:0 0 6px;color:var(--ink);font-size:16px}
+.mistakes p{margin:.3em 0}
+.mistakes p b{color:var(--muted);font-weight:600}
+
+details{background:var(--panel);border-radius:10px;padding:10px 16px;margin:.6rem 0}
+summary{cursor:pointer;font-weight:600}
+
+/* index page */
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.card{display:block;background:var(--panel);border-radius:12px;padding:16px 18px;text-decoration:none;color:var(--ink);border-left:5px solid var(--ours)}
+.card.off{border-left-color:var(--rule);color:var(--dim)}
+.card b{display:block;font-size:18px;margin-bottom:4px}
+
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step05.html">← Step 5</a><span class="off">Step 7（還沒寫）→</span></nav>
+
+<span class="badge">Step 6</span>
+<h1>SO(3)/SE(3) 手刻：exp、log、伴隨、左右 Jacobian，拿 Sophus 當對方規格來測</h1>
+<p class="lede">從這一步開始是線 A：理論與自製元件。SLAM 裡的姿態不是向量，是旋轉與剛體運動；優化時要在它們的<strong class="key">切空間</strong>上加小量，再用 <strong class="key">exp</strong> 拉回去。這一章不用函式庫，自己把 <code>hat</code>、<code>vee</code>、<code>exp</code>、<code>log</code>、伴隨矩陣、左右 Jacobian 寫出來，先拿 Sophus 寫測試，再實作；真正難的不是公式，是<strong class="key">接近 0 和接近 π</strong> 時的數值。</p>
+
+<h3>這一章動到的檔案</h3>
+<div class="tw"><table>
+<tr><th>小節</th><th>檔案</th><th>做什麼</th></tr>
+<tr><td><a href="#s2">§2</a></td><td class="new">lie/include/learn_slam/lie.hpp</td><td>介面與慣例（和 Sophus 一樣）</td></tr>
+<tr><td><a href="#s3">§3</a>～<a href="#s5">§5</a></td><td class="new">lie/src/lie.cpp</td><td>實作：Taylor 級數、接近 π 的 Log、SE(3) 的 Q 矩陣</td></tr>
+<tr><td><a href="#s6">§6</a></td><td class="new">lie/tests/samples.hpp、lie/tests/test_lie.cpp</td><td>10,000 組測試集、數值微分、GoogleTest 16 個測試</td></tr>
+<tr><td><a href="#s7">§7</a></td><td class="new">lie/tools/lie_check.cpp、lie/tools/lie_naive.cpp</td><td>驗收數字（JSON）；直接照課本公式算會差多少</td></tr>
+<tr><td>—</td><td class="new">lie/CMakeLists.txt、scripts/build_lie.sh、tests/test_lie.py</td><td>建置；pytest 跑 GoogleTest 與驗收門檻</td></tr>
+<tr><td>—</td><td>ROADMAP.md、docs/baseline.md、README.md、CLAUDE.md</td><td>打勾、基線與踩坑、進度、慣例</td></tr>
+</table></div>
+
+<div class="guide">
+<div><b>一句話</b>10,000 組旋轉向量（含接近 0 與接近 π）<code>log(exp(φ))</code> 的最大誤差 1.5e-15，和 Sophus 一致；右 Jacobian 對數值微分最大相對誤差 3.7e-11。順便發現 Sophus 自己的 SE(3) exp 在角度約 1e-8 時差到 8e-8。</div>
+<div><b>這一章的互動雙方</b>自己寫的 <code>lie.cpp</code> ⇄ Sophus 1.24.6（對方規格）⇄ 數值微分與 long double 冪級數（第三方參考）。</div>
+<div><b>這一步不做</b>不寫 float、自動微分（Ceres Jet）的版本；不量效能；不用在任何 SLAM 上（step-7 起才用）。</div>
+</div>
+
+<div class="box"><b>先認識幾個名詞</b>
+<div class="tw"><table>
+<tr><th>名詞</th><th>是什麼</th><th>這一章為什麼碰到它</th></tr>
+<tr><td>SO(3)、SE(3)</td><td>3D 旋轉（3×3 正交、行列式 1）與剛體運動（4×4，旋轉＋平移）</td><td>SLAM 的姿態就是 SE(3)</td></tr>
+<tr><td>切空間、hat、vee</td><td>旋轉向量 φ（3 維）、twist ξ（6 維）；<code>hat</code> 把向量變成反對稱矩陣，<code>vee</code> 反過來</td><td>優化器在這裡加小量</td></tr>
+<tr><td>Exp、Log</td><td>切空間 ↔ 群：Exp 是 Rodrigues 公式，Log 是它的反函數（|φ| ≤ π）</td><td>§3、§4</td></tr>
+<tr><td>伴隨矩陣 Adj</td><td>把一個切向量「搬」到另一個座標系：X·Exp(ξ)·X⁻¹ = Exp(Adj(X)·ξ)</td><td>之後算位姿圖的 Jacobian 會用</td></tr>
+<tr><td>右／左 Jacobian</td><td>Exp(x + δ) ≈ Exp(x)·Exp(Jr(x)·δ)（右）、≈ Exp(Jl(x)·δ)·Exp(x)（左）</td><td>每一個 SLAM 優化問題的導數都會用到（§5）</td></tr>
+</table></div></div>
+
+<div class="box"><b>這一章停在哪個版本</b>還沒合併：章裡的節錄取自 <code>step-6</code> 分支。合併後會改成釘在合併 commit。</div>
+
+<div class="box warn"><b>這一章的數字是在哪台機器量的</b>和前幾章同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、沒有 GPU），g++ 13.3.0、Eigen 3.4.0、GoogleTest 1.14.0、Sophus 1.24.6。這一步只用 CPU，沒有裝新東西（Sophus 從 step-1 就照鎖定檔建好了）。</div>
+
+<h2 id="s1">1. 為什麼要自己寫</h2>
+<p>Sophus、GTSAM、manif 都已經寫好了，為什麼還要手刻？因為之後每一步（高斯牛頓、BA、位姿圖、VIO 預積分）的 Jacobian 都建立在這幾個函式上：哪個座標系、左乘還是右乘、切空間的順序是 [平移; 旋轉] 還是 [旋轉; 平移]，只要一個弄錯，優化就會收斂得很慢或收斂到錯的地方，而且不會報錯。自己寫一遍、並且<b>先寫測試</b>，才知道每個慣例長什麼樣。</p>
+<p>做法照 ROADMAP：先拿 Sophus 當「對方的規格」寫測試，再實作。實作只用 Eigen 當矩陣型別，不用它的 <code>AngleAxis</code>、四元數或矩陣指數。</p>
+
+<h2 id="s2">2. 介面與慣例</h2>
+<figure class="code" data-src="lie/include/learn_slam/lie.hpp" data-rev="WORKTREE"><figcaption><code>lie/include/learn_slam/lie.hpp:6–13</code>（工作目錄）— 慣例和 Sophus 1.24 一樣，測試才能直接比</figcaption><pre data-start="6" data-hl="9,11,12"><code>// Conventions (the same as Sophus 1.24, which the tests use as the other
+// side's specification):
+//   SO(3): R = Exp(phi), phi in R^3, theta = |phi|; Log returns |phi| &lt;= pi.
+//   SE(3): T = [R t; 0 1] as a 4x4 matrix; tangent xi = [rho; phi]
+//          (translation part first, as Sophus::SE3::Tangent).
+//   Right Jacobian: Exp(x + d) ~= Exp(x) * Exp(Jr(x) d)
+//   Left  Jacobian: Exp(x + d) ~= Exp(Jl(x) d) * Exp(x)
+//   Adjoint:        X * Exp(xi) * X^-1 = Exp(Adj(X) xi)
+</code></pre></figure>
+<p>SE(3) 的切向量是 <code>[ρ; φ]</code>（平移在前），和 Sophus 的 <code>SE3::Tangent</code> 一樣；有些書（例如 Barfoot）也是這個順序，有些（例如很多 VIO 程式）是旋轉在前。換慣例時伴隨矩陣與 Jacobian 的區塊位置都會跟著換。</p>
+
+<h2 id="s3">3. Exp 與接近 0 的 Taylor 級數</h2>
+<p>SO(3) 的 Exp 就是 Rodrigues 公式：R = I + A·[φ]× + B·[φ]×²，其中 A = sin θ/θ、B = (1 − cos θ)/θ²。右 Jacobian 也長得一樣，多一個 C = (θ − sin θ)/θ³。這些係數都是「會趨近 0 的東西 ÷ θ 的次方」，直接算會有消去誤差：</p>
+<div class="out"><div class="lab">雲端容器上實跑：build/lie/lie_naive 的後半，原樣貼上</div><pre>coefficients near 0, relative error of the formula as written in double
+  t        (1-cos t)/t^2    (t-sin t)/t^3   
+  1e-01    1.1e-14          1.8e-14         
+  1e-02    2.9e-13          2.6e-12         
+  1e-03    1.6e-11          3.4e-11         
+  1e-04    5.2e-09          3.1e-08         
+  1e-06    8.9e-05          7.8e-05         
+  1e-08    1.0e+00          1.0e+00         </pre></div>
+<p>θ = 1e-8 時 cos θ 捨入成剛好 1，(1 − cos θ)/θ² 算出 0，正確值是 0.5。所以 θ &lt; 0.25 時改用 Taylor 級數，一項一項加到下一項小於 1e-17 為止：</p>
+<figure class="code" data-src="lie/src/lie.cpp" data-rev="WORKTREE"><figcaption><code>lie/src/lie.cpp:19–40</code>（工作目錄）— 一個通用的級數：sum (-1)^k x^2k num(k) / (2k+m)!</figcaption><pre data-start="19" data-hl="35,38,39,40"><code>template &lt;class Num&gt;
+double series(double x2, int m, Num num) {
+  double fact = 1.0;
+  for (int i = 2; i &lt;= m; ++i) fact *= i;   // m!
+  double term_pow = 1.0, sum = 0.0;
+  for (int k = 0; k &lt; 12; ++k) {
+    const double t = (k % 2 ? -1.0 : 1.0) * term_pow * num(k) / fact;
+    sum += t;
+    if (std::abs(t) &lt; 1e-17 * std::abs(sum)) break;
+    term_pow *= x2;
+    fact *= (2 * k + m + 1) * (2 * k + m + 2);
+  }
+  return sum;
+}
+auto one = [](int) { return 1.0; };
+
+constexpr double kSmall = 0.25;   // below: Taylor series
+
+// A = sin(t)/t, B = (1 - cos t)/t^2, C = (t - sin t)/t^3
+double coefA(double t) { return t &lt; kSmall ? series(t * t, 1, one) : std::sin(t) / t; }
+double coefB(double t) { return t &lt; kSmall ? series(t * t, 2, one) : (1 - std::cos(t)) / (t * t); }
+double coefC(double t) { return t &lt; kSmall ? series(t * t, 3, one) : (t - std::sin(t)) / (t * t * t); }
+</code></pre></figure>
+<figure class="code" data-src="lie/src/lie.cpp" data-rev="WORKTREE"><figcaption><code>lie/src/lie.cpp:78–82</code>（工作目錄）— Exp：Rodrigues</figcaption><pre data-start="78" data-hl="81"><code>Mat3 Exp(const Vec3&amp; phi) {
+  const double t = phi.norm();
+  const Mat3 K = hat(phi);
+  return Mat3::Identity() + coefA(t) * K + coefB(t) * K * K;
+}
+</code></pre></figure>
+
+<h2 id="s4">4. Log 與接近 π</h2>
+<p>Log 的教科書寫法是 θ = acos((tr R − 1)/2)、φ = θ/sin θ·vee(R)。接近 π 時兩個地方都壞：acos 在 −1 附近的斜率是無限大（角度精度變差），而 vee(R) = sin θ·a 本身趨近 0，軸的方向整個淹在捨入誤差裡。</p>
+<div class="out"><div class="lab">雲端容器上實跑：build/lie/lie_naive 的前半，原樣貼上</div><pre>Log near pi: |Log(Exp(phi)) - phi|, |phi| = pi - d
+  d        acos formula lie.cpp     
+  1e-02    1.44e-11     4.44e-16    
+  1e-04    7.80e-08     3.14e-16    
+  1e-06    8.37e-04     7.69e-16    
+  1e-08    2.57e+08     5.44e-16    
+  1e-10    3.13e+00     8.01e-16    
+  1e-12    3.14e+00     5.44e-16    </pre></div>
+<figure>
+<svg viewBox="0 0 1000 340" width="100%" role="img" aria-label="接近 π 時 Log 的誤差：課本的 acos 公式從約 1e-11 一路變大到幾億、最後整個軸錯掉；這裡的實作一直在 1e-15 左右">
+<line x1="90" y1="280.0" x2="940" y2="280.0" stroke="var(--rule)"/>
+<text class="s-mono" x="82" y="284.0" text-anchor="end">1e-16</text>
+<line x1="90" y1="241.6" x2="940" y2="241.6" stroke="var(--rule)"/>
+<text class="s-mono" x="82" y="245.6" text-anchor="end">1e-12</text>
+<line x1="90" y1="203.2" x2="940" y2="203.2" stroke="var(--rule)"/>
+<text class="s-mono" x="82" y="207.2" text-anchor="end">1e-8</text>
+<line x1="90" y1="164.8" x2="940" y2="164.8" stroke="var(--rule)"/>
+<text class="s-mono" x="82" y="168.8" text-anchor="end">1e-4</text>
+<line x1="90" y1="126.4" x2="940" y2="126.4" stroke="var(--rule)"/>
+<text class="s-mono" x="82" y="130.4" text-anchor="end">1e0</text>
+<line x1="90" y1="88.0" x2="940" y2="88.0" stroke="var(--rule)"/>
+<text class="s-mono" x="82" y="92.0" text-anchor="end">1e4</text>
+<line x1="90" y1="49.6" x2="940" y2="49.6" stroke="var(--rule)"/>
+<text class="s-mono" x="82" y="53.6" text-anchor="end">1e8</text>
+<text class="s-mono" x="90.0" y="300" text-anchor="middle">1e-12</text>
+<text class="s-mono" x="260.0" y="300" text-anchor="middle">1e-10</text>
+<text class="s-mono" x="430.0" y="300" text-anchor="middle">1e-8</text>
+<text class="s-mono" x="600.0" y="300" text-anchor="middle">1e-6</text>
+<text class="s-mono" x="770.0" y="300" text-anchor="middle">1e-4</text>
+<text class="s-mono" x="940.0" y="300" text-anchor="middle">1e-2</text>
+<line x1="90" y1="212.8" x2="940" y2="212.8" stroke="var(--muted)" stroke-dasharray="5 5"/>
+<text class="s-sm" x="940" y="206.8" text-anchor="end">驗收門檻 1e-9</text>
+<text class="s-sm" x="515.0" y="332" text-anchor="middle">d = π − |φ|（越往左越接近 π）</text>
+<text class="s-sm" x="90" y="22">‖Log(Exp(φ)) − φ‖：課本的 acos 公式（橘）、lie.cpp（藍）</text>
+<polyline points="940.0,230.5 770.0,194.6 600.0,155.9 430.0,45.7 260.0,121.6 90.0,121.6" fill="none" stroke="var(--third)" stroke-width="3"/>
+<circle cx="940.0" cy="230.5" r="4" fill="var(--third)"/>
+<circle cx="770.0" cy="194.6" r="4" fill="var(--third)"/>
+<circle cx="600.0" cy="155.9" r="4" fill="var(--third)"/>
+<circle cx="430.0" cy="45.7" r="4" fill="var(--third)"/>
+<circle cx="260.0" cy="121.6" r="4" fill="var(--third)"/>
+<circle cx="90.0" cy="121.6" r="4" fill="var(--third)"/>
+<polyline points="940.0,273.8 770.0,275.2 600.0,271.5 430.0,272.9 260.0,271.3 90.0,272.9" fill="none" stroke="var(--ours)" stroke-width="2"/>
+<circle cx="940.0" cy="273.8" r="4" fill="var(--ours)"/>
+<circle cx="770.0" cy="275.2" r="4" fill="var(--ours)"/>
+<circle cx="600.0" cy="271.5" r="4" fill="var(--ours)"/>
+<circle cx="430.0" cy="272.9" r="4" fill="var(--ours)"/>
+<circle cx="260.0" cy="271.3" r="4" fill="var(--ours)"/>
+<circle cx="90.0" cy="272.9" r="4" fill="var(--ours)"/>
+</svg>
+<figcaption>圖 6.1 — 接近 π 時 Log 的誤差（對數座標）。課本公式從 π − 1e-2 的 1e-11 一路變大，π − 1e-8 時到 2.6e8，π − 1e-10 起軸完全錯掉（誤差約 π）；這裡的實作一直在 1e-15 附近。產生方式：<code>fig_step06.py</code>（放在教學頁的產生器旁，不在 repo 裡）。</figcaption>
+</figure>
+<p>修法有兩件：角度改用 <code>atan2(|vee(R)|, (tr R − 1)/2)</code>，在整個 [0, π] 都準；接近 π 時，軸改從 R 的<b>對稱部分</b>拿：(R + Rᵀ)/2 − cos θ·I = (1 − cos θ)·a·aᵀ，這時 1 − cos θ ≈ 2，取對角最大的那一欄就是 a 的倍數，正負號再看 vee(R)（它還是 sin θ·a，只是很小）。</p>
+<figure class="code" data-src="lie/src/lie.cpp" data-rev="WORKTREE"><figcaption><code>lie/src/lie.cpp:84–102</code>（工作目錄）— Log：atan2 取角度，接近 π 時從對稱部分取軸</figcaption><pre data-start="84" data-hl="89,97,100"><code>Vec3 Log(const Mat3&amp; R) {
+  // w = vee of the antisymmetric part = sin(theta) * axis
+  const Vec3 w = vee(R);
+  const double s = w.norm();
+  const double c = (R.trace() - 1) / 2;
+  const double t = std::atan2(s, c);   // in [0, pi], accurate for every theta
+  if (t &lt; kSmall) return w / coefA(t);         // theta / sin(theta) by series near 0
+  if (t &lt; M_PI - 0.25) return w * (t / s);
+  // Near pi: (R + R^T)/2 = cos(t) I + (1 - cos t) a a^T. Take the column of
+  // B = (R + R^T)/2 - cos(t) I with the largest diagonal (well away from 0),
+  // normalise it, and give it the sign of w (w = sin(t) a, sin(t) &gt; 0).
+  const Mat3 B = (R + R.transpose()) / 2 - c * Mat3::Identity();
+  int i;
+  B.diagonal().maxCoeff(&amp;i);
+  Vec3 a = B.col(i) / std::sqrt(B(i, i) * (1 - c));
+  a.normalize();
+  if (a.dot(w) &lt; 0) a = -a;
+  return t * a;
+}
+</code></pre></figure>
+<p>剛好 θ = π 時 φ 和 −φ 是同一個旋轉，沒有唯一答案；測試只要求 |Log(R)| = π 而且 Exp(Log(R)) = R。</p>
+
+<h2 id="s5">5. Jacobian 與 SE(3)</h2>
+<p>SO(3) 的右 Jacobian 和它的反矩陣：</p>
+<figure class="code" data-src="lie/src/lie.cpp" data-rev="WORKTREE"><figcaption><code>lie/src/lie.cpp:106–120</code>（工作目錄）— Jr = I − B[φ]× + C[φ]×²；Jl(φ) = Jr(−φ)</figcaption><pre data-start="106" data-hl="109,117"><code>Mat3 Jr(const Vec3&amp; phi) {
+  const double t = phi.norm();
+  const Mat3 K = hat(phi);
+  return Mat3::Identity() - coefB(t) * K + coefC(t) * K * K;
+}
+
+Mat3 Jl(const Vec3&amp; phi) { return Jr(-phi); }
+
+Mat3 JrInv(const Vec3&amp; phi) {
+  const double t = phi.norm();
+  const Mat3 K = hat(phi);
+  return Mat3::Identity() + K / 2 + coefD(t) * K * K;
+}
+
+Mat3 JlInv(const Vec3&amp; phi) { return JrInv(-phi); }
+</code></pre></figure>
+<p>SE(3) 的 Exp 是 R = Exp(φ)、t = Jl(φ)·ρ；它的 Jacobian 是一個 6×6 的上三角區塊矩陣，對角是 SO(3) 的 Jacobian，右上角是 Barfoot 的 Q 矩陣。Q 有三個係數，第三個 (2θ − 3 sin θ + θ cos θ)/(2θ⁵) 消去得最嚴重：直接算時相對誤差在 θ = 0.1 是 8.9e-11、0.01 是 1.7e-6、0.001 是 1.8e-3（拿 long double 的級數對照）。同樣在 θ &lt; 0.25 換成級數 Σ(−1)ᵏ(k+1)θ²ᵏ/(2k+5)!。</p>
+<figure class="code" data-src="lie/src/lie.cpp" data-rev="WORKTREE"><figcaption><code>lie/src/lie.cpp:127–133</code>（工作目錄）— Q(ρ, φ)：SE(3) 左 Jacobian 的右上角</figcaption><pre data-start="127" data-hl="131,132"><code>Mat3 Q(const Vec3&amp; rho, const Vec3&amp; phi) {
+  const double t = phi.norm();
+  const Mat3 P = so3::hat(phi), Rh = so3::hat(rho);
+  const Mat3 PR = P * Rh, RP = Rh * P, PRP = P * Rh * P;
+  return Rh / 2 + coefC(t) * (PR + RP + PRP) + coefE(t) * (P * PR + RP * P - 3 * PRP) +
+         coefF(t) * (PRP * P + P * PRP);
+}
+</code></pre></figure>
+
+<h2 id="s6">6. 測試：先寫、先紅</h2>
+<p>測試集固定種子，三組共 10,000 個旋轉向量：一般 7,000 組（方向在球面上均勻、|φ| 在 [0, π) 均勻）、接近 0 1,500 組（|φ| = 10^u，u 在 [−12, −2]）、接近 π 1,500 組（|φ| = π − 10^u）。SE(3) 用同樣的 φ，配 20 m 立方體裡的平移。Jacobian 用中心差分對照：</p>
+<figure class="code" data-src="lie/tests/samples.hpp" data-rev="WORKTREE"><figcaption><code>lie/tests/samples.hpp:58–67</code>（工作目錄）— 右 Jacobian 的定義直接寫成差分，h = 1e-5</figcaption><pre data-start="58" data-hl="64"><code>inline Mat3 numeric_jr_so3(const Vec3&amp; phi, double h = 1e-5) {
+  Mat3 J;
+  const Mat3 Rt = so3::Exp(phi).transpose();
+  for (int i = 0; i &lt; 3; ++i) {
+    Vec3 d = Vec3::Zero();
+    d(i) = h;
+    J.col(i) = (so3::Log(Rt * so3::Exp(phi + d)) - so3::Log(Rt * so3::Exp(phi - d))) / (2 * h);
+  }
+  return J;
+}
+</code></pre></figure>
+<p>實作之前，先放一個所有函式都回傳 0 的 stub，確認測試會紅：16 個裡 12 個失敗。實作完全過；再把實作的兩個分支各拿掉一次，看測試抓不抓得到：拿掉接近 π 的分支，3 個 Log 的測試失敗；拿掉 Taylor 級數，6 個失敗。</p>
+<div class="out"><div class="lab">雲端容器上實跑：build/lie/lie_tests，節錄每個測試的結果行</div><pre>[==========] Running 16 tests from 2 test suites.
+[       OK ] SO3.HatIsTheCrossProductAndVeeUndoesIt (0 ms)
+[       OK ] SO3.ExpMatchesSophusAndIsARotation (4 ms)
+[       OK ] SO3.LogOfExpGivesPhiBackTo1e9 (3 ms)
+[       OK ] SO3.LogMatchesSophus (6 ms)
+[       OK ] SO3.LogAtExactlyPiGivesARotationVectorOfLengthPi (0 ms)
+[       OK ] SO3.LogOfIdentityIsZero (0 ms)
+[       OK ] SO3.AdjointIsRAndConjugates (0 ms)
+[       OK ] SO3.RightAndLeftJacobiansAgainstNumericDifferentiation (18 ms)
+[       OK ] SO3.InverseJacobiansAreInverses (4 ms)
+[       OK ] SO3.LeftJacobianIsRightJacobianOfMinusPhiAndRotatedByR (0 ms)
+[       OK ] SE3.ExpMatchesTheSeriesReference (119 ms)
+[       OK ] SE3.HatVeeAndExpMatchSophus (6 ms)
+[       OK ] SE3.LogOfExpAndLogMatchesSophus (10 ms)
+[       OK ] SE3.AdjointMatchesSophusAndConjugates (0 ms)
+[       OK ] SE3.RightAndLeftJacobiansAgainstNumericDifferentiation (74 ms)
+[       OK ] SE3.InverseJacobiansAreInverses (17 ms)
+[==========] 16 tests from 2 test suites ran. (266 ms total)
+[  PASSED  ] 16 tests.</pre></div>
+<p>有一個測試一開始沒過：SE(3) 的 Exp 和 Sophus 差了 2.9e-8，超過當時寫的 1e-10。到底是誰錯？拿第三方來判：<code>hat(ξ)</code> 的矩陣指數直接用冪級數算（long double、80 項）。這裡的實作和它差 1.5e-15，Sophus 差 8.1e-8。原因在 Sophus 1.24.6 的 <code>SO3::leftJacobian</code>：θ ≥ 1e-10 都照公式算 (1 − cos θ)/θ²，就是 §3 那張表 θ = 1e-8 的那一列。平移乘上 16 m，誤差就到 1e-7 的量級。測試因此分成兩個：對冪級數 1e-12·(1 + |ρ|)，對 Sophus 放寬到 1e-8·(1 + |ρ|)，並把原因寫在測試裡。</p>
+<figure class="code" data-src="lie/tests/test_lie.cpp" data-rev="WORKTREE"><figcaption><code>lie/tests/test_lie.cpp:125–131</code>（工作目錄）— 「和對方規格一致」也要知道對方哪裡不準</figcaption><pre data-start="125" data-hl="127"><code>TEST(SE3, HatVeeAndExpMatchSophus) {
+  // Sophus 1.24.6 computes (1 - cos t) / t^2 as written down to t = 1e-10;
+  // at t ~ 1e-8 cos t rounds to exactly 1 and the coefficient comes out 0
+  // or ~1.1 instead of 0.5, so its translation is off by up to ~5e-9 * |rho|
+  // (8e-8 at |rho| = 16 m in this set). Agreement with Sophus is therefore
+  // checked to 1e-8 * (1 + |rho|); the series reference above is the exact one.
+  for (const auto&amp; xi : twists()) {
+</code></pre></figure>
+
+<h2 id="s7">7. 驗收數字</h2>
+<div class="out"><div class="lab">雲端容器上實跑：build/lie/lie_check，原樣貼上</div><pre>{
+ "all": {"n": 10000, "nonfinite": 0, "log_exp": 1.460e-15, "exp_vs_sophus": 1.485e-15, "log_vs_sophus": 2.243e-15, "jr_rel": 3.699e-11, "jl_rel": 3.463e-11, "se3_log_exp": 1.024e-14, "se3_exp_vs_series": 5.444e-15, "se3_exp_vs_sophus": 8.064e-08, "se3_log_vs_sophus": 1.394e-14, "se3_jr_rel": 7.387e-11, "se3_jl_rel": 1.054e-10},
+ "general": {"n": 7000, "nonfinite": 0, "log_exp": 1.460e-15, "exp_vs_sophus": 1.485e-15, "log_vs_sophus": 2.243e-15, "jr_rel": 2.825e-11, "jl_rel": 2.830e-11, "se3_log_exp": 9.001e-15, "se3_exp_vs_series": 5.444e-15, "se3_exp_vs_sophus": 1.052e-12, "se3_log_vs_sophus": 1.223e-14, "se3_jr_rel": 6.887e-11, "se3_jl_rel": 1.054e-10},
+ "near_0": {"n": 1500, "nonfinite": 0, "log_exp": 1.084e-19, "exp_vs_sophus": 2.760e-18, "log_vs_sophus": 5.190e-16, "jr_rel": 8.859e-14, "jl_rel": 8.957e-14, "se3_log_exp": 3.662e-15, "se3_exp_vs_series": 3.972e-15, "se3_exp_vs_sophus": 8.064e-08, "se3_log_vs_sophus": 5.618e-15, "se3_jr_rel": 4.828e-11, "se3_jl_rel": 4.958e-11},
+ "near_pi": {"n": 1500, "nonfinite": 0, "log_exp": 1.047e-15, "exp_vs_sophus": 1.444e-15, "log_vs_sophus": 1.948e-15, "jr_rel": 3.699e-11, "jl_rel": 3.463e-11, "se3_log_exp": 1.024e-14, "se3_exp_vs_series": 5.368e-15, "se3_exp_vs_sophus": 4.217e-15, "se3_log_vs_sophus": 1.394e-14, "se3_jr_rel": 7.387e-11, "se3_jl_rel": 1.012e-10}
+}</pre></div>
+<div class="tw"><table>
+<tr><th>項目</th><th>一般</th><th>接近 0</th><th>接近 π</th><th>標準</th></tr>
+<tr><td>‖Log(Exp(φ)) − φ‖</td><td>1.5e-15</td><td>1.1e-19</td><td>1.0e-15</td><td>&lt; 1e-9</td></tr>
+<tr><td>Log 對 Sophus</td><td>2.2e-15</td><td>5.2e-16</td><td>1.9e-15</td><td>一致</td></tr>
+<tr><td>右 Jacobian 對數值微分（相對）</td><td>2.8e-11</td><td>8.9e-14</td><td>3.7e-11</td><td>&lt; 1e-6</td></tr>
+<tr><td>SE(3) 右 Jacobian 對數值微分（相對）</td><td>6.9e-11</td><td>4.8e-11</td><td>7.4e-11</td><td>（多做的）</td></tr>
+</table></div>
+<p>Jacobian 只驗到 1e-11 左右，是因為中心差分本身的截斷誤差約 h² = 1e-10：這個數字說的是「和定義一致到數值微分能分辨的程度」，不是機器精度。</p>
+<div class="box"><b>對照 ROADMAP 的驗收標準</b>① 10,000 組隨機旋轉向量（含接近 0 與接近 π）<code>log(exp(φ))</code> 誤差 &lt; 1e-9 且與 Sophus 一致：最大 1.5e-15，對 Sophus 最大差 2.2e-15。②右 Jacobian 對數值微分相對誤差 &lt; 1e-6：最大 3.7e-11。兩條都過。</div>
+
+<h2 id="s8">8. 常見錯誤</h2>
+<div class="mistakes">
+<div><h4>照課本公式算 Log</h4><p><b>症狀：</b>接近 π 的旋轉，Log 回來的軸是錯的，或差了 1e8。</p><p><b>後果：</b>大角度的位姿誤差在優化裡變成亂跳。</p><p><b>正解：</b>atan2 取角度，接近 π 從對稱部分取軸（§4）。</p></div>
+<div><h4>小角度直接除</h4><p><b>症狀：</b>θ = 0 時 NaN；θ = 1e-8 時係數是 0 而不是 0.5。</p><p><b>後果：</b>靜止或慢動的時候 Jacobian 錯，偏偏這是最常見的情況。</p><p><b>正解：</b>門檻以下用 Taylor 級數（§3）。</p></div>
+<div><h4>以為參考實作一定對</h4><p><b>症狀：</b>和 Sophus 差 1e-8，以為自己錯了。</p><p><b>後果：</b>把正確的實作改壞，或把測試容差放到看不出錯。</p><p><b>正解：</b>找一個獨立的第三方參考（這裡是冪級數）判斷誰錯，再決定容差（§6）。</p></div>
+<div><h4>切空間順序搞混</h4><p><b>症狀：</b>SE(3) 的伴隨矩陣或 Jacobian 和別人的差了一個區塊轉置。</p><p><b>後果：</b>優化收斂很慢或收斂到錯的地方。</p><p><b>正解：</b>寫清楚是 [ρ; φ] 還是 [φ; ρ]，用 Exp(Adj(X)ξ) = X·Exp(ξ)·X⁻¹ 這種性質測（§2、§6）。</p></div>
+<div><h4>開 -ffast-math</h4><p><b>症狀：</b>測試在 Release 突然失敗。</p><p><b>後果：</b>編譯器會重排或化簡那些「理論上相等」的運算，接近 0／π 的分支失效。</p><p><b>正解：</b><code>lie/CMakeLists.txt</code> 只用 <code>-O2</code>。</p></div>
+</div>
+
+<h2 id="s9">9. 小結與下一步</h2>
+<ul>
+<li>SO(3)/SE(3) 的 hat、vee、Exp、Log、伴隨、左右 Jacobian 與反 Jacobian 都自己寫了，慣例照 Sophus。</li>
+<li>數值是重點：θ &lt; 0.25 用 Taylor 級數；接近 π 的 Log 從對稱部分取軸。</li>
+<li>10,000 組 <code>log(exp(φ))</code> 最大誤差 1.5e-15，和 Sophus 一致；右 Jacobian 對數值微分最大 3.7e-11。</li>
+<li>Sophus 1.24.6 的 SE(3) Exp 在 θ ≈ 1e-8 時差到 8e-8；拿冪級數當獨立參考才看得出來。</li>
+</ul>
+<p><b>下一步（step-7）</b>：手刻高斯牛頓與 Levenberg–Marquardt，用 Ceres 解 BAL 資料集，這一章的 Jacobian 就是它們的導數。</p>
+
+<h3>自我測驗</h3>
+<details><summary>1. 為什麼 θ = 1e-8 時 (1 − cos θ)/θ² 算出來是 0？</summary><p>cos(1e-8) = 1 − 5e-17，而 double 在 1 附近的間隔約 1.1e-16，所以它捨入成剛好 1，1 − cos θ = 0。正確值是 0.5；換成 Taylor 級數 1/2 − θ²/24 + … 就沒有相減。</p></details>
+<details><summary>2. 接近 π 時，為什麼 vee(R) 拿不到軸？</summary><p>vee(R) = sin θ·a，θ → π 時 sin θ → 0，向量本身只剩捨入誤差那麼大，方向就沒有意義了。對稱部分 (1 − cos θ)·a·aᵀ 這時 ≈ 2·a·aᵀ，反而最清楚；只有正負號要靠 vee(R)。</p></details>
+<details><summary>3. 右 Jacobian 和左 Jacobian 有什麼關係？</summary><p>Jl(φ) = Jr(−φ)，也等於 Exp(φ)·Jr(φ)（測試 <code>LeftJacobianIsRightJacobianOfMinusPhiAndRotatedByR</code>）。用哪一個看你的小量是加在右邊（機體座標）還是左邊（世界座標）。</p></details>
+<details><summary>4. Jacobian 的相對誤差為什麼只到 1e-11，不是 1e-15？</summary><p>對照的是中心差分，它的截斷誤差約 h²（h = 1e-5 → 1e-10），捨入誤差約 ε/h。數字反映的是數值微分的精度，不是實作的精度。</p></details>
+<details><summary>5. 和 Sophus 比的測試，為什麼 SE(3) Exp 的容差是 1e-8·(1 + |ρ|)，不是更嚴？</summary><p>因為 Sophus 自己在接近 0 時就差到這個量級（§6）。要檢查自己的實作到底準不準，用另一個獨立的參考（long double 冪級數），容差 1e-12·(1 + |ρ|)。</p></details>
+
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step05.html">← Step 5</a><span class="off">Step 7（還沒寫）→</span></nav>
+</div>
+<script>
+// Line numbers for source excerpts: line i of an excerpt shows (data-start + i),
+// i.e. the line number in the original file. Drawn with ::before, so copying
+// the code does not copy the numbers. Whole-line comments are dimmed.
+document.addEventListener("DOMContentLoaded", () => {
+  for (const pre of document.querySelectorAll("figure.code pre[data-start]")) {
+    const start = +pre.dataset.start;
+    const hl = new Set((pre.dataset.hl || "").split(",").filter(Boolean).map(Number));
+    const code = pre.querySelector("code");
+    const lines = code.innerHTML.split("\n");
+    if (lines.at(-1) === "") lines.pop();
+    code.innerHTML = lines.map((html, i) => {
+      const n = start + i;
+      const cls = "l" + (hl.has(n) ? " hl" : "");
+      const body = /^\s*#/.test(html) ? `<span class="c">${html}</span>` : html;
+      return `<span class="${cls}" data-n="${n}">${body || " "}</span>`;
+    }).join("");
+  }
+});
+
+</script>
+</body>
+</html>

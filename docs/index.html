@@ -223,7 +223,8 @@ cd learn-slam</pre></div>
 <a class="card" href="step03.html"><b>Step 3　EuRoC ROS 2 bag 與 Jazzy wrapper 基線</b>EuRoC 進 ROS 2 Jazzy，自己寫薄 wrapper 把 ORB-SLAM3 包成節點，在獨立的訂閱端量收到了什麼；發現即時位姿會在 IMU 初始化時跳。</a>
 <a class="card" href="step04.html"><b>Step 4　PX4 v1.17.0 SITL ＋ Gazebo Harmonic 基線</b>自建雙目＋IMU 的模擬四軸，PX4 自己起飛、飛 20 m 方形、降落，把相機、IMU、真值都錄下來；沒有 GPU 也跑得動，GPS 誤差主要是 0.12 秒的時間差。</a>
 <a class="card" href="step05.html"><b>Step 5　完美視覺：真值走 EKF2 外部視覺，關 GPS 定點</b>SLAM 接進來之前，先用 Gazebo 的真值當外部視覺、關掉 GPS，定點 60 秒只漂幾毫米（上限）；找出 step-4 那 0.12 秒的原因。</a>
-<div class="card off"><b>Step 6　SO(3)/SE(3) 手刻與測試</b>還沒寫</div>
+<a class="card" href="step06.html"><b>Step 6　SO(3)/SE(3) 手刻與測試</b>不用函式庫寫出 exp、log、伴隨與左右 Jacobian，拿 Sophus 當對方規格測 10,000 組；真正難的是接近 0 和接近 π 的數值，還順便抓到 Sophus 自己的一個誤差。</a>
+<div class="card off"><b>Step 7　高斯牛頓／LM 手刻，Ceres 解 BAL</b>還沒寫</div>
 </div>
 
 <nav class="book bottom"><span><a href="index.html">↑ 目錄</a></span><span class="off">← 沒有上一章</span><a href="step01.html">Step 1 →</a></nav>
