@@ -5,7 +5,9 @@ file builds it with scripts/build_vision.sh, runs it, and checks the
 acceptance numbers that the tools print:
 - calibration of EuRoC cam0 from the checkerboard sequence: mean reprojection
   error < 0.5 px, on the fitted frames and on frames held out;
-- two EuRoC frames: ORB -> essential matrix -> R, t -> triangulation -> PnP,
+- two EuRoC frames: ORB -> essential matrix -> R, t -> triangulation -> PnP
+  (R under 1 degree in every pair; t direction median under 5 degrees with
+  at least 80% of the pairs under 5 degrees, as rewritten 2026-12-27),
   against the ground truth, under a rule fixed before running (MH_01, from
   frame 800 every 100 frames, pairs 10 frames apart, a third frame 10 later
   for PnP, pairs with a true baseline under 0.1 m reported apart);
@@ -117,10 +119,14 @@ def test_acceptance_two_view_rotation_under_1deg(two_view):
 
 
 @need_mh01
-def test_acceptance_two_view_direction_under_5deg(two_view):
-    bad = [(x["frame1"], round(x["direction_error_deg"], 2)) for x in two_view["rows"]
-           if x.get("counted") and not x["direction_error_deg"] < 5.0]
-    assert not bad, bad
+def test_acceptance_two_view_direction(two_view):
+    # ROADMAP step-9 as rewritten 2026-12-27 (poyi chose 1): the median under
+    # 5 degrees and at least 80% of the pairs under 5 degrees. The original
+    # "every pair under 5 degrees" was 24/26; docs/baseline.md step-9 section 3
+    # has why, and the distribution over a pair every 10 frames.
+    d = sorted(x["direction_error_deg"] for x in two_view["rows"] if x.get("counted"))
+    assert two_view["direction_error_deg"]["median"] < 5.0, two_view["direction_error_deg"]
+    assert sum(v < 5.0 for v in d) >= 0.8 * len(d), d
 
 
 @need_mh01
