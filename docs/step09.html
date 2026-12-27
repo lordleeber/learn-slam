@@ -118,7 +118,7 @@ summary{cursor:pointer;font-weight:600}
 </head>
 <body>
 <div class="wrap">
-<nav class="book"><a href="index.html">↑ 目錄</a><a href="step08.html">← Step 8</a><span class="off">Step 10（還沒寫）→</span></nav>
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step08.html">← Step 8</a><a href="step10.html">Step 10 →</a></nav>
 
 <span class="badge">Step 9</span>
 <h1>相機模型、標定、兩視圖幾何：從兩張照片算出相機怎麼動</h1>
@@ -503,7 +503,7 @@ OpenCV 回傳的 RMS 0.2520 px
 <details><summary>4. 標定為什麼要留出一些影像？</summary><p>擬合的影像上誤差小，可能只是參數多、記住了那幾張；在沒參與擬合的影像上也小，才表示模型真的對。這裡兩者都約 0.18 px。</p></details>
 <details><summary>5. PnP 的尺度比為什麼接近 1？</summary><p>三角化的點以 |t₁₂| 為單位，PnP 解出的 t₁₃ 也是同一個單位；如果三角化對，|t₁₃|/|t₁₂| 就等於真值的比。</p></details>
 
-<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step08.html">← Step 8</a><span class="off">Step 10（還沒寫）→</span></nav>
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step08.html">← Step 8</a><a href="step10.html">Step 10 →</a></nav>
 </div>
 <script>
 // Line numbers for source excerpts: line i of an excerpt shows (data-start + i),

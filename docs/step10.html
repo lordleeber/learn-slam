@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step 10：IMU 積分與預積分</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* learn-slam book — shared styles (every chapter inlines this same file).
+   Dark only, desktop, 1080px. Palette after a metro map: each line colour is
+   one kind of actor, fixed for the whole book (see the legend on index.html). */
+:root{
+  color-scheme:dark;
+  --bg:#0e1116; --panel:#161b23; --panel2:#1c2330; --rule:#2a3342;
+  --ink:#e8ecf2; --muted:#9aa6b8; --dim:#6b778a;
+  --ours:#4d8dff;     /* our scripts and tools (blue line)          */
+  --third:#ffb400;    /* third-party programs: evo, CMake, git, curl */
+  --sys:#19c27a;      /* the machine: OS, apt packages, GPU driver   */
+  --ext:#ff5147;      /* outside sources: GitHub, ETH, PyPI          */
+  --ok:#19c27a; --bad:#ff5147; --key:#ffcf5c;
+  --mono:"JetBrains Mono","Noto Sans Mono",ui-monospace,monospace;
+  --sans:"Figtree","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.7 var(--sans);overflow-x:clip}
+.wrap{max-width:67.5rem;margin:0 auto;padding:0 1.25rem}
+a{color:#8fb6ff;text-underline-offset:3px}
+h1,h2,h3,h4{line-height:1.2;margin:2.2em 0 .6em}
+h1{font-size:46px;font-weight:800;line-height:1.05;margin:.3em 0 .4em}
+h2{font-size:30px;font-weight:800;padding-top:.6em;border-top:1px solid var(--rule)}
+h3{font-size:21px;font-weight:700}
+h4{font-size:17px;font-weight:700;color:var(--muted);margin-top:1.6em}
+p,li{margin:.5em 0}
+code{font-family:var(--mono);font-size:.88em;background:var(--panel2);padding:.08em .35em;border-radius:4px;overflow-wrap:anywhere}
+strong.ok{color:var(--ok)} strong.bad{color:var(--bad)} strong.key{color:var(--key)}
+
+/* top and bottom navigation */
+nav.book{display:flex;justify-content:space-between;gap:1rem;padding:14px 0;font-size:15px;border-bottom:1px solid var(--rule)}
+nav.book.bottom{border-bottom:0;border-top:1px solid var(--rule);margin-top:3rem}
+nav.book .off{color:var(--dim)}
+
+/* chapter head */
+.badge{display:inline-block;background:var(--ours);color:#fff;font-weight:800;font-size:14px;padding:3px 12px;border-radius:999px;margin-top:2.2rem}
+.lede{font-size:19px;color:#cfd6e2}
+.guide{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:1.4rem 0}
+.guide div{background:var(--panel);border-radius:10px;padding:14px 16px}
+.guide b{display:block;color:var(--muted);font-size:14px;font-weight:600;margin-bottom:4px}
+
+/* tables */
+.tw{overflow-x:auto;margin:1rem 0}
+table{border-collapse:collapse;width:100%;font-size:15.5px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--rule)}
+th{color:var(--muted);font-weight:600;font-size:14px}
+td.new{color:var(--ours);font-weight:700}
+
+/* boxes */
+.box{background:var(--panel);border-left:4px solid var(--ours);border-radius:0 10px 10px 0;padding:12px 18px;margin:1.2rem 0}
+.box.warn{border-left-color:var(--third)}
+.box.sim{border-left-color:var(--ext)}
+.box > b:first-child{display:block;margin-bottom:2px}
+
+/* command blocks vs output blocks: two different looks, one marker each */
+.cmd,.out{margin:1rem 0;border-radius:10px;overflow:hidden}
+.cmd .lab,.out .lab{font-size:13px;padding:5px 14px;color:var(--muted)}
+.cmd{background:#101a2c;border-left:4px solid var(--ours)}
+.cmd .lab::before{content:"貼上執行 · "; color:var(--ours);font-weight:700}
+.out{background:#0b0d11;border:1px solid var(--rule)}
+.out .lab::before{content:"輸出 · ";color:var(--third);font-weight:700}
+pre{margin:0;padding:12px 16px;overflow-x:auto;font:14px/1.55 var(--mono);color:#dfe5ee}
+.out pre{color:#c9d1dc}
+.n{display:inline-block;min-width:1.45em;height:1.45em;line-height:1.45em;text-align:center;border-radius:50%;background:var(--third);color:#111;font:700 12px var(--sans);margin-left:.4em}
+
+/* source excerpts */
+figure.code{margin:1.2rem 0;background:#0b0d11;border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+figure.code figcaption{font-size:13.5px;color:var(--muted);padding:6px 14px;border-bottom:1px solid var(--rule)}
+figure.code pre{padding:10px 0}
+figure.code .l{display:block;padding:0 16px 0 0}
+figure.code .l::before{content:attr(data-n);display:inline-block;width:3.4em;padding-right:1em;text-align:right;color:var(--dim);user-select:none}
+figure.code .l.hl{background:#1f2a3d;box-shadow:inset 3px 0 0 var(--ours)}
+figure.code .c{color:#7d8aa0}
+
+/* figures */
+figure.fig{margin:1.6rem 0;background:var(--panel);border-radius:12px;padding:14px;overflow-x:auto}
+figure.fig svg{width:100%;height:auto;display:block}
+figure.fig figcaption{font-size:14.5px;color:var(--muted);margin-top:8px}
+.s-box{fill:var(--panel2);stroke:var(--rule);stroke-width:1.5}
+.s-lbl{fill:var(--ink);font:13px var(--sans)}
+.s-sm{fill:var(--muted);font:11.5px var(--sans)}
+.s-mono{fill:var(--muted);font:11.5px var(--mono);font-variant-ligatures:none}
+.s-key{fill:var(--key);font:12.5px var(--mono);font-variant-ligatures:none}
+.s-ours{stroke:var(--ours)} .s-third{stroke:var(--third)} .s-sys{stroke:var(--sys)} .s-ext{stroke:var(--ext)}
+svg a{cursor:pointer} svg a:hover .s-box{stroke:var(--ink)}
+
+/* legend */
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14.5px;margin:.8rem 0}
+.legend span::before{content:"";display:inline-block;width:22px;height:5px;border-radius:3px;margin-right:7px;vertical-align:middle;background:var(--c)}
+
+/* common-mistakes grid */
+.mistakes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:1.2rem 0}
+.mistakes div{background:var(--panel);border-radius:10px;padding:14px 16px;font-size:15.5px}
+.mistakes h4{margin:0 0 6px;color:var(--ink);font-size:16px}
+.mistakes p{margin:.3em 0}
+.mistakes p b{color:var(--muted);font-weight:600}
+
+details{background:var(--panel);border-radius:10px;padding:10px 16px;margin:.6rem 0}
+summary{cursor:pointer;font-weight:600}
+
+/* index page */
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.card{display:block;background:var(--panel);border-radius:12px;padding:16px 18px;text-decoration:none;color:var(--ink);border-left:5px solid var(--ours)}
+.card.off{border-left-color:var(--rule);color:var(--dim)}
+.card b{display:block;font-size:18px;margin-bottom:4px}
+
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step09.html">← Step 9</a><span class="off">Step 11（還沒寫）→</span></nav>
+
+<span class="badge">Step 10</span>
+<h1>IMU：只靠它會飄多遠，預積分又為什麼能省下重算</h1>
+<p class="lede">IMU 一秒給 200 筆角速度和加速度。把它們一路積分，就能得到姿態、速度、位置，這叫<strong class="key">純積分</strong>（strapdown）。這一章先量它在 EuRoC 上飄得多快；再寫<strong class="key">預積分</strong>：把兩個關鍵幀之間的幾百筆量測先壓成一組 ΔR、Δv、Δp，之後不管起點的狀態怎麼改都不用重算，<strong class="key">零偏</strong>小改的時候也只要一階修正。GTSAM 的 <code>PreintegratedImuMeasurements</code> 是對方規格。</p>
+
+<h3>這一章動到的檔案</h3>
+<div class="tw"><table>
+<tr><th>小節</th><th>檔案</th><th>做什麼</th></tr>
+<tr><td><a href="#s1">§1</a>～<a href="#s4">§4</a></td><td class="new">imu/include/learn_slam/imu.hpp、imu/src/imu.cpp</td><td>讀檔、純積分、預積分（兩種寫法）、零偏一階修正</td></tr>
+<tr><td><a href="#s2">§2</a>、<a href="#s3">§3</a>、<a href="#s4">§4</a></td><td class="new">imu/tools/imu_integrate_run.cpp、imu/tools/preint_run.cpp</td><td>驗收數字（JSON）</td></tr>
+<tr><td><a href="#s5">§5</a></td><td class="new">imu/tests/test_imu.cpp、tests/test_imu.py</td><td>GoogleTest 14 個；pytest 跑驗收</td></tr>
+<tr><td>—</td><td class="new">imu/CMakeLists.txt、scripts/build_imu.sh</td><td>建置（SO(3) 直接用 step-6 的 <code>lie/</code>）</td></tr>
+<tr><td>—</td><td>ROADMAP.md、docs/baseline.md、README.md、CLAUDE.md</td><td>打勾、基線與踩坑、進度、慣例</td></tr>
+</table></div>
+
+<div class="guide">
+<div><b>一句話</b>MH_01 上只用 IMU，扣掉真值零偏時 10 秒差 1～2.3 m、60 秒差 69～330 m；不扣零偏 10 秒就差 124 m。自己寫的預積分和 GTSAM 差 ≤ 1e-12；陀螺零偏改 0.01 rad/s，1 秒的視窗用一階修正，和重新積分只差 4e-5 m。</div>
+<div><b>這一章的互動雙方</b>自己寫的 <code>imu.cpp</code> ⇄ GTSAM 4.3.0（對方規格：<code>PreintegratedImuMeasurements</code>、<code>ManifoldPreintegration</code>、<code>biasCorrectedDelta</code>）⇄ 有限差分的重新積分與 EuRoC 真值（第三方參考）。</div>
+<div><b>這一步不做</b>不算預積分的雜訊協方差；不處理地球自轉；IMU 因子還沒放進圖裡（那是 VIO 的事）。</div>
+</div>
+
+<div class="box"><b>先認識幾個名詞</b>
+<div class="tw"><table>
+<tr><th>名詞</th><th>是什麼</th><th>這一章為什麼碰到它</th></tr>
+<tr><td>比力（specific force）</td><td>加速度計量到的不是加速度，是「加速度減掉重力」；靜止時它讀出 +9.81 m/s² 朝上</td><td>§2 的積分要把重力加回去</td></tr>
+<tr><td>零偏 b_g、b_a</td><td>陀螺儀、加速度計的固定偏移，會慢慢漂；EuRoC 的真值裡有它的估計</td><td>§2、§4</td></tr>
+<tr><td>純積分（strapdown）</td><td>只用 IMU，一筆一筆更新姿態、速度、位置</td><td>§2</td></tr>
+<tr><td>預積分</td><td>兩個時刻之間的量測，先在「起點的機體座標」裡積成 ΔR、Δv、Δp，和起點的狀態無關</td><td>§3</td></tr>
+<tr><td>右 Jacobian Jr</td><td>Exp(φ + δ) ≈ Exp(φ)·Exp(Jr(φ)δ)；step-6 寫過</td><td>§3 的 Tangent 寫法、零偏 Jacobian</td></tr>
+</table></div></div>
+
+<div class="box"><b>這一章停在哪個版本</b>還在 PR 上，節錄取自工作目錄；合併後會釘到合併 commit。</div>
+
+<div class="box warn"><b>這一章的數字是在哪台機器量的</b>和前幾章同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、沒有 GPU），g++ 13.3.0、Eigen 3.4.0、GoogleTest 1.14.0、GTSAM 4.3.0。沒有裝新東西。</div>
+
+<h2 id="s1">1. 資料與慣例</h2>
+<p>EuRoC 的 <code>mav0/imu0/data.csv</code> 每列是時間戳（奈秒）、角速度、加速度，200 Hz。真值 <code>state_groundtruth_estimate0</code> 除了位置和姿態，還有速度和兩個零偏的估計。慣例和 GTSAM 的 <code>MakeSharedU</code> 一樣：世界座標 z 朝上，重力 g = (0, 0, −9.81)；機體座標就是 IMU。兩個小地方：時間戳是 1970 年起的奈秒，存成 double 只準到約 256 ns，所以讀檔時另外用整數讀第一欄；EuRoC 的 IMU x 軸大致朝上，不是朝前。</p>
+
+<h2 id="s2">2. 純積分：只靠 IMU 會飄多遠</h2>
+<p>每一筆量測保持到下一筆，扣掉零偏，更新姿態、速度、位置。加速度計量的是比力，所以要用 R ã + g 才是世界座標的加速度：</p>
+<figure class="code" data-src="imu/src/imu.cpp" data-rev="WORKTREE"><figcaption><code>imu/src/imu.cpp:104–113</code>（工作目錄）— 純積分：扣零偏 → 位置 → 速度 → 姿態</figcaption><pre data-start="104" data-hl="106,109,110"><code>  for (size_t k = first; k &lt; last; ++k) {
+    const double dt = (s[k + 1].t - t) * 1e-9;
+    const Vec3 w = s[k].gyro - b.g, a = s[k].acc - b.a;
+    const Vec3 Ra = x.R * a;
+    x.p += x.v * dt + 0.5 * (g + Ra) * dt * dt;
+    x.v += (g + Ra) * dt;
+    x.R = x.R * so3::Exp(w * dt);
+    t = x.t = s[k + 1].t;
+    out.push_back(x);
+  }
+</code></pre></figure>
+<p>從真值的第 0、20、40、60、80 秒起，取真值的 R、v、p 當初值，積分 60 秒，和真值比位置：</p>
+<figure>
+<svg viewBox="0 0 1000 460" width="100%" role="img" aria-label="MH_01 純 IMU 積分的位置誤差對時間（對數座標）：用真值零偏 10 秒約 1 公尺、60 秒約 200 公尺；不扣零偏 10 秒約 120 公尺、60 秒約 16 公里">
+<line x1="80" y1="400.0" x2="750" y2="400.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="72" y="404.0" text-anchor="end">1 mm</text>
+<line x1="80" y1="353.8" x2="750" y2="353.8" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="72" y="357.8" text-anchor="end">1 cm</text>
+<line x1="80" y1="307.5" x2="750" y2="307.5" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="72" y="311.5" text-anchor="end">10 cm</text>
+<line x1="80" y1="261.2" x2="750" y2="261.2" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="72" y="265.2" text-anchor="end">1 m</text>
+<line x1="80" y1="215.0" x2="750" y2="215.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="72" y="219.0" text-anchor="end">10 m</text>
+<line x1="80" y1="168.8" x2="750" y2="168.8" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="72" y="172.8" text-anchor="end">100 m</text>
+<line x1="80" y1="122.5" x2="750" y2="122.5" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="72" y="126.5" text-anchor="end">1 km</text>
+<line x1="80" y1="76.2" x2="750" y2="76.2" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="72" y="80.2" text-anchor="end">10 km</text>
+<line x1="80" y1="30.0" x2="750" y2="30.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="72" y="34.0" text-anchor="end">100 km</text>
+<line x1="80.0" y1="30" x2="80.0" y2="400" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="80.0" y="420" text-anchor="middle">0.5 s</text>
+<line x1="177.0" y1="30" x2="177.0" y2="400" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="177.0" y="420" text-anchor="middle">1 s</text>
+<line x1="274.0" y1="30" x2="274.0" y2="400" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="274.0" y="420" text-anchor="middle">2 s</text>
+<line x1="402.2" y1="30" x2="402.2" y2="400" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="402.2" y="420" text-anchor="middle">5 s</text>
+<line x1="499.2" y1="30" x2="499.2" y2="400" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="499.2" y="420" text-anchor="middle">10 s</text>
+<line x1="596.3" y1="30" x2="596.3" y2="400" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="596.3" y="420" text-anchor="middle">20 s</text>
+<line x1="750.0" y1="30" x2="750.0" y2="400" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="750.0" y="420" text-anchor="middle">60 s</text>
+<text class="s-sm" x="415" y="450" text-anchor="middle">從真值起點開始積分的時間</text>
+<polyline points="80.0,366.0 177.0,338.3 233.7,319.1 274.0,311.0 305.2,304.2 330.8,297.8 352.3,292.8 371.0,288.8 387.5,285.1 402.2,281.4 415.6,278.2 427.8,275.4 439.0,272.9 449.3,270.6 459.0,268.5 468.0,266.6 476.5,265.1 484.5,263.7 492.1,262.5 499.2,261.5 506.1,260.4 512.6,259.5 518.8,258.9 524.8,258.2 530.5,257.4 536.0,256.8 541.2,256.1 546.3,255.4 551.2,254.7 556.0,254.1 560.6,253.2 565.0,252.4 569.3,251.6 573.5,250.6 577.6,249.6 581.5,248.5 585.3,247.3 589.1,246.0 592.7,244.6 596.3,243.1 599.7,241.4 603.1,239.7 606.4,238.0 609.6,236.2 612.7,234.3 615.8,232.5 618.8,230.6 621.8,228.8 624.7,226.9 627.5,225.0 630.3,223.2 633.0,221.4 635.6,219.7 638.3,217.9 640.8,216.2 643.3,214.6 645.8,213.0 648.3,211.4 650.6,209.8 653.0,208.3 655.3,206.8 657.6,205.3 659.8,203.9 662.0,202.5 664.2,201.1 666.3,199.8 668.4,198.5 670.5,197.2 672.6,195.9 674.6,194.7 676.6,193.5 678.5,192.3 680.4,191.1 682.3,189.9 684.2,188.8 686.1,187.7 687.9,186.6 689.7,185.5 691.5,184.5 693.3,183.4 695.0,182.4 696.7,181.4 698.4,180.4 700.1,179.4 701.7,178.5 703.4,177.5 705.0,176.6 706.6,175.7 708.2,174.8 709.7,173.9 711.3,173.0 712.8,172.2 714.3,171.3 715.8,170.5 717.3,169.7 718.8,168.9 720.2,168.1 721.7,167.3 723.1,166.5 724.5,165.8 725.9,165.1 727.3,164.3 728.6,163.6 730.0,162.9 731.3,162.2 732.6,161.5 734.0,160.8 735.3,160.2 736.5,159.5 737.8,158.8 739.1,158.2 740.3,157.6 741.6,156.9 742.8,156.3 744.0,155.7 745.3,155.1 746.5,154.5 747.6,153.9 748.8,153.4 750.0,152.8" fill="none" stroke="var(--ours)" stroke-width="2.5"/>
+<circle cx="80.0" cy="379.9" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="177.0" cy="353.8" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="274.0" cy="327.6" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="402.2" cy="285.8" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="499.2" cy="247.3" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="596.3" cy="206.2" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="653.0" cy="181.8" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="750.0" cy="144.8" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="80.0" cy="388.3" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="177.0" cy="356.3" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="274.0" cy="324.2" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="402.2" cy="275.2" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="499.2" cy="244.6" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="596.3" cy="215.5" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="653.0" cy="197.0" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="750.0" cy="167.2" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="80.0" cy="371.1" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="177.0" cy="336.9" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="274.0" cy="313.8" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="402.2" cy="283.3" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="499.2" cy="257.2" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="596.3" cy="231.4" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="653.0" cy="211.8" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="750.0" cy="171.3" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="80.0" cy="381.5" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="177.0" cy="358.3" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="274.0" cy="339.2" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="402.2" cy="289.5" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="499.2" cy="248.5" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="596.3" cy="218.5" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="653.0" cy="202.4" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<circle cx="750.0" cy="176.2" r="3.5" fill="none" stroke="var(--ours)" stroke-width="1.5"/>
+<polyline points="80.0,332.8 177.0,298.6 233.7,275.3 274.0,257.7 305.2,245.1 330.8,235.0 352.3,225.9 371.0,217.8 387.5,211.1 402.2,205.0 415.6,199.4 427.8,194.2 439.0,189.5 449.3,185.2 459.0,181.2 468.0,177.4 476.5,173.9 484.5,170.6 492.1,167.4 499.2,164.5 506.1,161.7 512.6,159.0 518.8,156.4 524.8,154.0 530.5,151.6 536.0,149.4 541.2,147.3 546.3,145.2 551.2,143.2 556.0,141.2 560.6,139.4 565.0,137.6 569.3,135.8 573.5,134.1 577.6,132.5 581.5,130.9 585.3,129.3 589.1,127.8 592.7,126.4 596.3,124.9 599.7,123.5 603.1,122.2 606.4,120.9 609.6,119.6 612.7,118.3 615.8,117.0 618.8,115.8 621.8,114.6 624.7,113.5 627.5,112.3 630.3,111.2 633.0,110.1 635.6,109.1 638.3,108.0 640.8,107.0 643.3,106.0 645.8,105.0 648.3,104.0 650.6,103.0 653.0,102.1 655.3,101.2 657.6,100.3 659.8,99.4 662.0,98.5 664.2,97.6 666.3,96.8 668.4,96.0 670.5,95.2 672.6,94.4 674.6,93.6 676.6,92.8 678.5,92.0 680.4,91.3 682.3,90.5 684.2,89.8 686.1,89.1 687.9,88.4 689.7,87.7 691.5,87.0 693.3,86.3 695.0,85.7 696.7,85.0 698.4,84.4 700.1,83.7 701.7,83.1 703.4,82.5 705.0,81.9 706.6,81.3 708.2,80.7 709.7,80.1 711.3,79.6 712.8,79.0 714.3,78.5 715.8,77.9 717.3,77.4 718.8,76.9 720.2,76.3 721.7,75.8 723.1,75.3 724.5,74.8 725.9,74.3 727.3,73.8 728.6,73.4 730.0,72.9 731.3,72.4 732.6,72.0 734.0,71.5 735.3,71.1 736.5,70.6 737.8,70.2 739.1,69.8 740.3,69.3 741.6,68.9 742.8,68.5 744.0,68.1 745.3,67.7 746.5,67.3 747.6,66.9 748.8,66.5 750.0,66.2" fill="none" stroke="var(--third)" stroke-width="2.5"/>
+<circle cx="80.0" cy="330.3" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="177.0" cy="294.7" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="274.0" cy="256.6" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="402.2" cy="203.9" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="499.2" cy="163.2" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="596.3" cy="122.6" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="653.0" cy="99.6" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="750.0" cy="64.9" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="80.0" cy="328.8" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="177.0" cy="293.6" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="274.0" cy="256.0" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="402.2" cy="203.6" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="499.2" cy="163.3" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="596.3" cy="123.5" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="653.0" cy="100.6" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="750.0" cy="67.5" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="80.0" cy="330.6" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="177.0" cy="294.4" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="274.0" cy="256.8" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="402.2" cy="204.4" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="499.2" cy="164.1" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="596.3" cy="127.1" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="653.0" cy="108.9" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="750.0" cy="74.8" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="80.0" cy="330.7" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="177.0" cy="294.5" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="274.0" cy="256.8" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="402.2" cy="204.4" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="499.2" cy="163.8" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="596.3" cy="123.5" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="653.0" cy="102.5" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<circle cx="750.0" cy="69.6" r="3.5" fill="none" stroke="var(--third)" stroke-width="1.5"/>
+<line x1="274.0" y1="261.4" x2="750.0" y2="56.5" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="5 4"/>
+<line x1="770" y1="60" x2="800" y2="60" stroke="var(--third)" stroke-width="2.5"/>
+<text class="s-sm" x="810" y="65">不扣零偏（起點 0 s）</text>
+<line x1="770" y1="88" x2="800" y2="88" stroke="var(--ours)" stroke-width="2.5"/>
+<text class="s-sm" x="810" y="93">用起點的真值零偏</text>
+<circle cx="785" cy="116" r="3.5" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<text class="s-sm" x="810" y="121">另外 4 個起點</text>
+<line x1="770" y1="144" x2="800" y2="144" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text class="s-sm" x="810" y="149">斜率 t³ 的參考線</text>
+<text class="s-sm" x="770" y="210">10 s：0.99 m 對 124 m</text>
+<text class="s-sm" x="770" y="238">60 s：221 m 對 16.5 km</text>
+</svg>
+<figcaption>圖 10.1 — MH_01 純 IMU 積分的位置誤差（兩軸都是對數）。實線是起點 0 s 每 0.5 秒的誤差，空心圓是另外 4 個起點在 0.5、1、2、5、10、20、30、60 秒的值。虛線是斜率 t³ 的參考線。產生方式：<code>fig_step10.py</code>（放在教學頁的產生器旁，不在 repo 裡），資料是 <code>imu_integrate_run</code> 的 JSON。</figcaption>
+</figure>
+<div class="out"><div class="lab">雲端容器上實跑：build/imu/imu_integrate_run 的 JSON，用 step10_table.py 排成幾行（產生器旁的小程式，只排版不改數字）</div><pre>位置誤差（m）          1 s      2 s      5 s     10 s     20 s     60 s
+真值零偏 起點  0 s   0.0215   0.0839    0.367     0.99     2.47      221
+真值零偏 起點 20 s  0.00998   0.0368    0.295        2     15.5      330
+真值零偏 起點 40 s   0.0088   0.0436    0.499     2.29     9.76      108
+真值零偏 起點 60 s   0.0232    0.073    0.333     1.22     4.43     88.2
+真值零偏 起點 80 s  0.00798   0.0206    0.245     1.88     8.41     69.1
+不扣零偏 起點  0 s    0.156     1.19     16.5      124      886 1.65e+04  <span class="n">1</span>
+不扣零偏 起點 20 s    0.189     1.26     17.4      132      994 1.76e+04
+不扣零偏 起點 40 s      0.2      1.3     17.6      131      954 1.55e+04
+不扣零偏 起點 60 s    0.192     1.25       17      126      797 1.07e+04
+不扣零偏 起點 80 s    0.191     1.25       17      128      949 1.39e+04</pre></div>
+<ul>
+<li><b>扣掉真值零偏</b>：1 秒差 1～2 cm，10 秒 1～2.3 m，60 秒 69～330 m。每一筆都換成當時的真值零偏，結果幾乎一樣，所以剩下的不是零偏的漂移，是量測雜訊和零偏估計本身的誤差，一路積分起來。</li>
+<li><b>不扣零偏</b>（<span class="n">1</span>）：10 秒就差 124 m。原因是陀螺零偏讓姿態慢慢歪，重力就有一部分被算成水平加速度。起點的陀螺零偏轉到世界座標，水平分量約 0.073 rad/s：傾角 θ ≈ 0.073·t，水平加速度 ≈ g·θ，積兩次就是 g·0.073·t³/6，10 秒約 119 m，和實測同量級。</li>
+<li>兩種情況到後面都大致跟 t³ 長。IMU 單獨用只撐得住幾秒；SLAM 裡它的角色是填補兩個影像之間的空白，靠影像把它拉回來。</li>
+</ul>
+
+<h2 id="s3">3. 預積分：先壓成 ΔR、Δv、Δp</h2>
+<p>純積分的問題是：起點的姿態或速度一改（最佳化每次都會改），後面全部要重算。預積分把同一段量測寫在「起點的機體座標」裡：</p>
+<div class="out"><div class="lab">Forster et al. 的定義（ΔR 用更新前的值）</div><pre>ΔR⁺ = ΔR · Exp(ω̃ dt)
+Δv⁺ = Δv + ΔR ã dt
+Δp⁺ = Δp + Δv dt + ½ ΔR ã dt²
+終點：R_j = R_i ΔR，v_j = v_i + g Δt + R_i Δv，p_j = p_i + v_i Δt + ½ g Δt² + R_i Δp</pre></div>
+<p>ΔR、Δv、Δp 只跟量測和零偏有關，和起點的狀態無關；把它們套在起點上，得到的終點和純積分一模一樣（測試 <code>PredictEqualsStrapdown</code>，差 1e-10）。</p>
+<p>一個意外：拿論文的寫法去對 GTSAM 的 <code>PreintegratedImuMeasurements</code>，1 秒就差 0.0014°，過不了 1e-6。原因是這個 GTSAM 用 <code>GTSAM_TANGENT_PREINTEGRATION</code> 建，<code>PreintegratedImuMeasurements</code> 其實是 <code>TangentPreintegration</code>：它不在旋轉群上乘 Exp，而是把旋轉存成一個向量 θ，在切空間裡用歐拉法走：θ⁺ = θ + Jr(θ)⁻¹ ω̃ dt，ΔR = Exp(θ)。論文的寫法在 GTSAM 裡是 <code>ManifoldPreintegration</code>。兩個都編在 libgtsam 裡，所以兩種都寫，各自對它的那一個：</p>
+<figure class="code" data-src="imu/src/imu.cpp" data-rev="WORKTREE"><figcaption><code>imu/src/imu.cpp:153–178</code>（工作目錄）— 兩種寫法：Manifold 在群上乘 Exp，Tangent 在切空間加 Jr(θ)⁻¹ω̃ dt</figcaption><pre data-start="153" data-hl="163,176"><code>  if (scheme_ == Scheme::Manifold) {
+    const Mat3 a_H_bg = -Ra_x * dR_dbg_;
+    dp_dba_ += dv_dba_ * dt - h * R;
+    dp_dbg_ += dv_dbg_ * dt + h * a_H_bg;
+    dv_dba_ -= R * dt;
+    dv_dbg_ += a_H_bg * dt;
+    const Mat3 E = so3::Exp(w * dt);
+    dR_dbg_ = E.transpose() * dR_dbg_ - so3::Jr(w * dt) * dt;
+    dp_ += dv_ * dt + Ra * h;
+    dv_ += Ra * dt;
+    dRm_ = dRm_ * E;
+  } else {
+    // GTSAM's TangentPreintegration: the state (theta, p, v) moves in R^9
+    const Mat3 a_H_theta = -Ra_x * so3::Jr(theta_);
+    const Mat3 A00 = Mat3::Identity() + jrinv_apply_jacobian(theta_, w) * dt;
+    const Mat3 th_bg = dR_dbg_;
+    dp_dba_ += dv_dba_ * dt - h * R;
+    dv_dba_ -= R * dt;
+    dR_dbg_ = A00 * th_bg - so3::JrInv(theta_) * dt;
+    dp_dbg_ += a_H_theta * h * th_bg + dt * dv_dbg_;
+    dv_dbg_ += a_H_theta * dt * th_bg;
+    dp_ += dv_ * dt + Ra * h;
+    dv_ += Ra * dt;
+    theta_ += so3::JrInv(theta_) * w * dt;
+  }
+  dt_ += dt;
+</code></pre></figure>
+<p>兩種寫法的 Δv、Δp 一樣，只差在旋轉怎麼累積。兩者都是連續積分的離散近似，只有轉軸固定時完全一致（測試 <code>SchemesAgreeForAFixedAxis</code>）；在 MH_01 上 1 秒差 0.0014°、5 秒差 0.006°。</p>
+<div class="out"><div class="lab">雲端容器上實跑：build/imu/preint_run 的 JSON，用 step10_table.py 排成幾行</div><pre>視窗   個數   Tangent 對 PreintegratedImuMeasurements   Manifold 對 ManifoldPreintegration   Tangent 對 Manifold
+              ΔR rad    Δv m/s    Δp m                ΔR rad    Δv m/s    Δp m             ΔR°       Δp m
+ 0.1 s   19     1.4e-17   5.6e-17   1.4e-17           5.4e-17   2.3e-16   6.3e-17        3.2e-06   1.5e-10
+ 0.5 s   19     5.6e-17   2.2e-16   9.0e-16           1.4e-16   1.1e-15   1.9e-15        5.1e-04   8.5e-07
+   1 s   19     6.2e-17   1.3e-15   7.1e-15           2.1e-16   1.8e-15   1.3e-14        1.4e-03   1.7e-05
+   2 s   18     8.4e-17   1.8e-15   3.2e-14           3.9e-16   3.7e-15   7.8e-14        2.9e-03   1.3e-04
+   5 s   18     1.2e-16   3.6e-15   2.9e-13           4.3e-16   1.3e-14   1.0e-12        6.1e-03   1.2e-03
+
+b_g 改 0.01 rad/s（沿 (1,1,1)/√3）：一階修正對重新積分，所有視窗的最大值
+視窗   改變本身    Tangent ΔR°   Manifold ΔR°   Δv m/s     Δp m
+ 0.1 s   0.057°      4.6e-09       2.4e-07      1.5e-07    3.8e-09
+ 0.5 s   0.286°      3.6e-06       3.8e-05      2.1e-05    2.6e-06
+   1 s   0.573°      3.3e-05       2.6e-04      1.6e-04    4.1e-05  <span class="n">1</span>
+   2 s   1.146°      3.1e-04       8.8e-04      1.3e-03    6.5e-04
+   5 s   2.865°      3.4e-03       1.1e-02      2.0e-02    2.5e-02</pre></div>
+<p>上半部是驗收：每 10 秒一個視窗，0.1～5 秒各 18～19 個，兩種寫法和 GTSAM 差最多 1.0e-12，門檻 1e-6。</p>
+
+<h2 id="s4">4. 零偏改了：一階修正</h2>
+<p>最佳化在調整的不只是位姿，還有零偏。零偏一改，ΔR、Δv、Δp 照理要重新積分。預積分在積分的同時，順便把 ΔR、Δv、Δp 對零偏的 Jacobian 也累積起來，零偏改 δb 時就用一階修正：Manifold 是 ΔR·Exp(J_R δb_g)，Tangent 是 Exp(θ + J_θ δb_g)，Δv、Δp 都是加上 J δb。Tangent 的 J_θ 要用到 d(Jr(θ)⁻¹ω)/dθ，小角度時直接算會相消，所以用級數。</p>
+<figure class="code" data-src="imu/src/imu.cpp" data-rev="WORKTREE"><figcaption><code>imu/src/imu.cpp:183–190</code>（工作目錄）— 一階修正：不用重新積分</figcaption><pre data-start="183" data-hl="186"><code>Preintegration::Delta Preintegration::corrected(const Bias&amp; b) const {
+  const Vec3 dg = b.g - bias_.g, da = b.a - bias_.a;
+  Delta d;
+  d.R = scheme_ == Scheme::Manifold ? Mat3(dRm_ * so3::Exp(dR_dbg_ * dg)) : so3::Exp(theta_ + dR_dbg_ * dg);
+  d.v = dv_ + dv_dbg_ * dg + dv_dba_ * da;
+  d.p = dp_ + dp_dbg_ * dg + dp_dba_ * da;
+  return d;
+}
+</code></pre></figure>
+<p>表的下半部（<span class="n">1</span>）：陀螺零偏改 0.01 rad/s（1 秒就是 0.57° 的轉角），1 秒視窗的一階修正和重新積分只差 ΔR 3.3e-5°（Tangent）、Δp 4.1e-5 m。差距是二階的，Δp 的差大致跟視窗長度的 4 次方長：5 秒時到 2.5 cm。所以 VIO 在零偏小改時不必重算預積分，改多了或視窗長了才要重算。Tangent 的旋轉修正比 Manifold 準 3～50 倍，因為它在 θ 上做線性修正。</p>
+
+<h2 id="s5">5. 測試與驗收</h2>
+<p>實作前先放 stub：13 個測試全紅（有兩個原本會因為全部是 0 而碰巧通過，加了「不是 0」的檢查才紅）；真值內插是後加的，也先紅。對照的對象：兩種寫法的 ΔR、Δv、Δp 與 5 個零偏 Jacobian 對 GTSAM（1e-12）；一階修正對 GTSAM 的 <code>biasCorrectedDelta</code>；零偏 Jacobian 對有限差分的重新積分（第三方參考，不經過 GTSAM）。變異：把 Manifold 的 ∂Δp/∂b_g 拿掉旋轉那一項，或 Tangent 不乘 Jr(θ)⁻¹，各有 3 個測試紅。</p>
+<figure class="code" data-src="imu/tests/test_imu.cpp" data-rev="WORKTREE"><figcaption><code>imu/tests/test_imu.cpp:160–177</code>（工作目錄）— 對方規格：GTSAM 的 PreintegratedImuMeasurements（這個版本是 Tangent）</figcaption><pre data-start="160" data-hl="163,168"><code>TEST(Preint, TangentMatchesGtsamPreintegratedImuMeasurements) {
+  const Signal s = signal(200, 2);
+  Preintegration mine(Scheme::Tangent, kBias);
+  gtsam::PreintegratedImuMeasurements ref(params(), gb(kBias));  // TangentPreintegration in this build
+  for (size_t i = 0; i &lt; s.dt.size(); ++i) mine.add(s.gyro[i], s.acc[i], s.dt[i]), ref.integrateMeasurement(s.acc[i], s.gyro[i], s.dt[i]);
+  EXPECT_LT(maxabs(mine.dR() - ref.deltaRij().matrix()), 1e-12);
+  EXPECT_LT(maxabs(mine.dv() - ref.deltaVij()), 1e-12);
+  EXPECT_LT(maxabs(mine.dp() - ref.deltaPij()), 1e-12);
+  // GTSAM orders the tangent state (theta, p, v)
+  const auto&amp; Hg = ref.preintegrated_H_biasOmega();
+  const auto&amp; Ha = ref.preintegrated_H_biasAcc();
+  EXPECT_LT(maxabs(mine.dR_dbg() - Hg.topRows&lt;3&gt;()), 1e-12);
+  EXPECT_LT(maxabs(mine.dp_dbg() - Hg.middleRows&lt;3&gt;(3)), 1e-12);
+  EXPECT_LT(maxabs(mine.dv_dbg() - Hg.bottomRows&lt;3&gt;()), 1e-12);
+  EXPECT_LT(maxabs(Ha.topRows&lt;3&gt;()), 1e-15);
+  EXPECT_LT(maxabs(mine.dp_dba() - Ha.middleRows&lt;3&gt;(3)), 1e-12);
+  EXPECT_LT(maxabs(mine.dv_dba() - Ha.bottomRows&lt;3&gt;()), 1e-12);
+}
+</code></pre></figure>
+<div class="out"><div class="lab">雲端容器上實跑：build/imu/imu_tests，節錄每個測試的結果行</div><pre>[       OK ] Io.ReadImu
+[       OK ] Io.ReadImuRejectsBadInput
+[       OK ] Io.ReadGroundTruth
+[       OK ] Io.InterpolateGroundTruth
+[       OK ] Strapdown.StandingStillStaysStill
+[       OK ] Strapdown.ConstantRateIsExactAndBiasIsRemoved
+[       OK ] Strapdown.FirstIntervalStartsAtTheGivenTime
+[       OK ] Preint.ManifoldMatchesGtsam
+[       OK ] Preint.TangentMatchesGtsamPreintegratedImuMeasurements
+[       OK ] Preint.BiasCorrectionMatchesGtsam
+[       OK ] Preint.BiasJacobiansMatchReintegration
+[       OK ] Preint.PredictEqualsStrapdown
+[       OK ] Preint.SchemesAgreeForAFixedAxis
+[       OK ] Preint.NamesAndErrors
+[  PASSED  ] 14 tests.</pre></div>
+<div class="box"><b>對照 ROADMAP 的驗收標準</b>① 純積分位置誤差隨時間曲線記入基線：5 個起點、0.5～60 秒都記了（圖 10.1），過。② 預積分 ΔR、Δv、Δp 與 GTSAM 差異 &lt; 1e-6：最大 1.0e-12，過。③ 零偏改 0.01 rad/s 時，一階修正與重新積分的差距記入基線：0.1～5 秒都記了，1 秒視窗 Δp 差 4.1e-5 m，過。</div>
+
+<h2 id="s6">6. 常見錯誤</h2>
+<div class="mistakes">
+<div><h4>忘了加速度計量的是比力</h4><p><b>症狀：</b>靜止不動，速度卻一秒長 9.8 m/s。</p><p><b>後果：</b>積出來的位置直接飛走。</p><p><b>正解：</b>世界座標的加速度是 R ã + g，g = (0, 0, −9.81)（§2）。</p></div>
+<div><h4>不扣零偏</h4><p><b>症狀：</b>10 秒差上百公尺。</p><p><b>後果：</b>以為 IMU 很爛，其實是零偏讓重力漏進水平。</p><p><b>正解：</b>扣掉零偏；零偏要估（VIO 的狀態裡就有它）（§2）。</p></div>
+<div><h4>拿論文的式子對 GTSAM 卻對不上</h4><p><b>症狀：</b>ΔR 差 1e-3° 量級，怎麼查都找不到 bug。</p><p><b>後果：</b>白找好幾個小時。</p><p><b>正解：</b>先看 GTSAM 的建置選項：<code>GTSAM_TANGENT_PREINTEGRATION</code> 打開時，<code>PreintegratedImuMeasurements</code> 是 Tangent 寫法（§3）。</p></div>
+<div><h4>Tangent 的狀態順序搞錯</h4><p><b>症狀：</b>Jacobian 的某幾列對不上。</p><p><b>後果：</b>零偏修正套到錯的量上。</p><p><b>正解：</b>GTSAM 的 Tangent 狀態是 (θ, p, v)，位置在中間（§5 的測試）。</p></div>
+<div><h4>時間戳用 double</h4><p><b>症狀：</b>dt 偶爾差幾百奈秒。</p><p><b>後果：</b>長時間積分多出一點點誤差，而且很難找。</p><p><b>正解：</b>1970 年起的奈秒要用 64 位元整數讀（§1）。</p></div>
+</div>
+
+<h2 id="s7">7. 小結與下一步</h2>
+<ul>
+<li>純積分：扣掉真值零偏 10 秒差 1～2.3 m、60 秒 69～330 m；不扣零偏 10 秒 124 m，因為陀螺零偏讓重力漏進水平，誤差跟 t³ 長。</li>
+<li>預積分把一段量測壓成 ΔR、Δv、Δp，和起點的狀態無關；兩種旋轉寫法（Manifold、Tangent）各自和 GTSAM 一致到 1e-12，彼此差 1 秒 0.0014°。</li>
+<li>零偏改 0.01 rad/s，1 秒視窗的一階修正和重新積分差 4e-5 m；視窗越長差越多。</li>
+</ul>
+<p><b>下一步（step-11）</b>：雙目 VO，第一個能跑完 EuRoC 的前端；之後 IMU 的預積分會以因子的形式加進去。</p>
+
+<h3>自我測驗</h3>
+<details><summary>1. 靜止時加速度計讀多少？為什麼？</summary><p>約 +9.81 m/s² 朝上。它量的是比力（加速度減重力），靜止時加速度是 0，比力就是 −g，也就是朝上 9.81。</p></details>
+<details><summary>2. 為什麼陀螺零偏造成的位置誤差跟 t³ 長？</summary><p>零偏讓傾角跟 t 長；傾角讓重力的 g·θ 漏進水平加速度，也跟 t 長；積兩次變成 t³。</p></details>
+<details><summary>3. 預積分為什麼和起點的狀態無關？</summary><p>它把量測積在起點的機體座標裡，只用到量測和零偏；起點的 R、v、p 是最後才乘上去的（§3 的「終點」式子）。</p></details>
+<details><summary>4. Manifold 和 Tangent 兩種寫法哪個對？</summary><p>都是近似：假設一筆量測內角速度不變時，Manifold 那一步是精確的；Tangent 在切空間走一步歐拉法。差別很小（1 秒 0.0014°），重要的是對 GTSAM 時要知道它用哪一個。</p></details>
+<details><summary>5. 什麼時候一階修正不夠、要重新積分？</summary><p>零偏改得多、或視窗長的時候：差距是二階的，5 秒視窗、0.01 rad/s 時 Δp 已差 2.5 cm。實作上常在零偏改變超過某個量時重算。</p></details>
+
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step09.html">← Step 9</a><span class="off">Step 11（還沒寫）→</span></nav>
+</div>
+<script>
+// Line numbers for source excerpts: line i of an excerpt shows (data-start + i),
+// i.e. the line number in the original file. Drawn with ::before, so copying
+// the code does not copy the numbers. Whole-line comments are dimmed.
+document.addEventListener("DOMContentLoaded", () => {
+  for (const pre of document.querySelectorAll("figure.code pre[data-start]")) {
+    const start = +pre.dataset.start;
+    const hl = new Set((pre.dataset.hl || "").split(",").filter(Boolean).map(Number));
+    const code = pre.querySelector("code");
+    const lines = code.innerHTML.split("\n");
+    if (lines.at(-1) === "") lines.pop();
+    code.innerHTML = lines.map((html, i) => {
+      const n = start + i;
+      const cls = "l" + (hl.has(n) ? " hl" : "");
+      const body = /^\s*#/.test(html) ? `<span class="c">${html}</span>` : html;
+      return `<span class="${cls}" data-n="${n}">${body || " "}</span>`;
+    }).join("");
+  }
+});
+
+</script>
+</body>
+</html>
