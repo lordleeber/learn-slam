@@ -35,7 +35,10 @@ struct Stats {
 inline Stats stats(std::vector<double> v) {
   Stats s;
   s.n = v.size();
-  if (v.empty()) return s;
+  if (v.empty()) {  // nothing measured is not a perfect result
+    s.mean = s.median = s.rms = s.max = NAN;
+    return s;
+  }
   // a NaN anywhere (a direction where the true translation is zero) makes
   // every statistic NaN; it must not reach std::sort, which needs an ordering
   if (std::any_of(v.begin(), v.end(), [](double x) { return std::isnan(x); })) {

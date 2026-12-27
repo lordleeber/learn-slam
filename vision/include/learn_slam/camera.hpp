@@ -23,6 +23,7 @@ Vec2 distort(const Camera& c, const Vec2& xn);    // normalized -> distorted nor
 Vec2 project(const Camera& c, const Vec3& Xc);    // camera frame -> pixel; NaN when Z <= 0
 // pixel -> undistorted normalized coordinates: Gauss-Newton on distort(),
 // from the distorted point, until the step is below 1e-14 (at most 50 steps).
+// NaN when it ends more than 1e-9 from the pixel (no inverse there, or no convergence).
 Vec2 undistort(const Camera& c, const Vec2& pixel);
 
 }  // namespace learn_slam::vision

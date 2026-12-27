@@ -132,7 +132,7 @@ summary{cursor:pointer;font-weight:600}
 <tr><td><a href="#s3">§3</a></td><td class="new">vision/src/calib.cpp、vision/src/euroc.cpp、vision/tools/calib_run.cpp</td><td>棋盤格偵測、標定、重投影誤差；EuRoC 讀檔</td></tr>
 <tr><td><a href="#s4">§4</a>～<a href="#s5">§5</a></td><td class="new">vision/src/two_view.cpp、vision/src/geometry.cpp、vision/tools/two_view_run.cpp</td><td>匹配、本質矩陣、Sampson 精修、三角化、PnP</td></tr>
 <tr><td><a href="#s6">§6</a></td><td class="new">vision/src/two_view.cpp（<code>degeneracy</code>）、vision/tools/degeneracy_run.cpp</td><td>純旋轉、共平面的合成場景</td></tr>
-<tr><td><a href="#s7">§7</a></td><td class="new">vision/tests/*.cpp、tests/test_vision.py</td><td>GoogleTest 25 個；pytest 跑驗收</td></tr>
+<tr><td><a href="#s7">§7</a></td><td class="new">vision/tests/*.cpp、tests/test_vision.py</td><td>GoogleTest 28 個；pytest 跑驗收</td></tr>
 <tr><td>—</td><td class="new">vision/CMakeLists.txt、scripts/build_vision.sh</td><td>建置</td></tr>
 <tr><td>—</td><td>tests/test_lie.py、tests/test_optim.py</td><td>step-8 自審排過來的小修：程式當掉時印出它的輸出</td></tr>
 <tr><td>—</td><td>scripts/euroc.sha256、ROADMAP.md、docs/baseline.md、README.md、CLAUDE.md</td><td>雜湊、打勾、基線與踩坑、進度、慣例</td></tr>
@@ -210,14 +210,16 @@ OpenCV 回傳的 RMS 0.2520 px
 <p>流程：兩張影像各抽 2,000 個 ORB 特徵 → 匹配（最近和次近的距離比 &lt; 0.8，而且要雙向一致）→ 去畸變成正規化座標 → 估本質矩陣 → <code>recoverPose</code> 從 E 的四組解裡挑「點在兩台相機前面」的那組。E 只有 5 個自由度：旋轉 3 個、平移方向 2 個，平移的長度從兩張影像看不出來。</p>
 <p>規則在跑之前就定好：MH_01 從第 800 幀（離開起飛前的靜止段）起每 100 幀取一組，第 i 幀配第 i+10 幀（0.5 秒），第 i+20 幀留給 §5 的 PnP。真值是 EuRoC 的 T_WB，相機位姿要再乘 <code>sensor.yaml</code> 的 T_BS。真值基線短於 0.1 m 的 3 組另外列、不算。</p>
 <p>第一次照教科書用一般 RANSAC 跑，26 組的旋轉誤差大多很小，平移方向的誤差中位數卻是 5.3°，只有 12 組在 5° 以內。這是看了結果才改的方法（兩版都記在基線）：先換成 OpenCV 的 MAGSAC++，再用全部內點做一次精修，在 R 和 t/|t| 的 5 個自由度上用 Levenberg-Marquardt 最小化 Sampson 誤差的平方和。RANSAC 的模型只靠 5 個點，精修讓幾百個內點一起決定答案。</p>
-<figure class="code" data-src="vision/src/two_view.cpp" data-rev="WORKTREE"><figcaption><code>vision/src/two_view.cpp:70–83</code>（工作目錄）— 本質矩陣（MAGSAC++）→ recoverPose → 在內點上精修</figcaption><pre data-start="70" data-hl="72,75,83"><code>  // MAGSAC++ (OpenCV's USAC): on MH_01 it halves plain RANSAC's direction
+<figure class="code" data-src="vision/src/two_view.cpp" data-rev="WORKTREE"><figcaption><code>vision/src/two_view.cpp:74–89</code>（工作目錄）— 本質矩陣（MAGSAC++）→ recoverPose → 在內點上精修</figcaption><pre data-start="74" data-hl="76,80,89"><code>  // MAGSAC++ (OpenCV's USAC): on MH_01 it halves plain RANSAC's direction
   // error (docs/baseline.md step-9)
   const cv::Mat E = cv::findEssentialMat(a, b, 1.0, cv::Point2d(0, 0), cv::USAC_MAGSAC, 0.999, thr, mask);
-  if (E.rows != 3) throw std::runtime_error("two_view: no essential matrix");
+  // several solutions come stacked (3k x 3); the first is the best
+  if (E.rows &lt; 3 || E.rows % 3 != 0) throw std::runtime_error("two_view: no essential matrix");
   cv::Mat R, t;
   cv::recoverPose(E.rowRange(0, 3), a, b, R, t, 1.0, cv::Point2d(0, 0), mask);  // mask: inliers in front of both
   r.R_ransac = to_eigen(R), r.t_ransac = to_eigen3(t).normalized();
   r.inliers = cv::countNonZero(mask);
+  if (r.inliers &lt; 5) throw std::runtime_error("two_view: only " + std::to_string(r.inliers) + " inliers");
   {  // the minimal-sample model, polished on all its inliers
     std::vector&lt;Vec2&gt; ia, ib;
     for (int k = 0; k &lt; mask.rows; ++k)
@@ -413,7 +415,7 @@ OpenCV 回傳的 RMS 0.2520 px
 <li><b>純旋轉</b>：t = 0，E = [t]×R 退化成 0，平移方向沒有意義。所有點都滿足 x₂ ∝ K R K⁻¹ x₁，正好是一個單應矩陣，從 K⁻¹HK 就能拿到 R。</li>
 <li><b>共平面</b>：所有點滿足同一個 H = K(R + t nᵀ/d)K⁻¹。8 點法的 9×9 系統多出一個（近）零空間；5 點法在理論上不退化，但平面時有兩組都說得通的解。H 可以拆成最多四組 (R, t, n)，用「點在兩台相機前面」篩掉不可能的。</li>
 </ul>
-<figure class="code" data-src="vision/src/two_view.cpp" data-rev="WORKTREE"><figcaption><code>vision/src/two_view.cpp:203–218</code>（工作目錄）— 單應矩陣：純旋轉取最近的旋轉；平面時分解並篩選</figcaption><pre data-start="203" data-hl="204,215,218"><code>    // pure rotation: H = K R K^-1 up to scale; the nearest rotation to K^-1 H K
+<figure class="code" data-src="vision/src/two_view.cpp" data-rev="WORKTREE"><figcaption><code>vision/src/two_view.cpp:215–230</code>（工作目錄）— 單應矩陣：純旋轉取最近的旋轉；平面時分解並篩選</figcaption><pre data-start="215" data-hl="216,227,230"><code>    // pure rotation: H = K R K^-1 up to scale; the nearest rotation to K^-1 H K
     Mat3 M = Km.inverse() * He * Km;
     M /= std::cbrt(M.determinant());
     Eigen::JacobiSVD&lt;Mat3&gt; svd(M, Eigen::ComputeFullU | Eigen::ComputeFullV);
@@ -443,11 +445,12 @@ OpenCV 回傳的 RMS 0.2520 px
 <p>這就是 ORB-SLAM 初始化同時算 H 和 F、再用分數挑一個的原因：誰對，要看場景。</p>
 
 <h2 id="s7">7. 測試與驗收</h2>
-<p>實作前先放 stub：22 個 GoogleTest 裡 21 個紅（沒紅的那個只檢查場景名稱）。Sampson 誤差與精修的 3 個測試是第一次跑 EuRoC 之後、實作之前加的，先紅。退化場景的預期有兩個是量完才改的，寫在測試檔開頭：單應矩陣的轉移誤差含兩張影像的雜訊（上限 1 px 改成 1.5 px），共平面時 5 點法是錯的。pytest 的 <code>tests/test_vision.py</code> 在工具還是 stub 時 9 個失敗或出錯。</p>
+<p>實作前先放 stub：22 個 GoogleTest 裡 21 個紅（沒紅的那個只檢查場景名稱）。Sampson 誤差與精修的 3 個測試是第一次跑 EuRoC 之後、實作之前加的，先紅。退化場景的預期有兩個是量完才改的，寫在測試檔開頭：單應矩陣的轉移誤差含兩張影像的雜訊（上限 1 px 改成 1.5 px），共平面時 5 點法是錯的。pytest 的 <code>tests/test_vision.py</code> 在工具還是 stub 時 9 個失敗或出錯。開 PR 後自審找到 8 條，都修了，其中 6 條先寫了會紅的測試：例如統計值在沒有樣本時印 0（看起來像完美的結果），現在印 NaN；去畸變沒有反函數時默默回傳最後一步，現在回 NaN；下載腳本缺 yaml 時會停在看不見的「要不要覆蓋」提示。</p>
 <div class="out"><div class="lab">雲端容器上實跑：build/vision/vision_tests，節錄每個測試的結果行</div><pre>[       OK ] Camera.KMatrix
 [       OK ] Camera.ProjectionMatchesOpenCV
 [       OK ] Camera.UndistortInvertsDistortion
 [       OK ] Camera.UndistortMatchesOpenCV
+[       OK ] Camera.UndistortReportsAPixelWithNoInverse
 [       OK ] Euroc.ImageList
 [       OK ] Euroc.CameraYaml
 [       OK ] Euroc.GroundTruthInterpolation
@@ -461,6 +464,7 @@ OpenCV 回傳的 RMS 0.2520 px
 [       OK ] Geometry.SampsonErrorIsTheFirstOrderDistance
 [       OK ] Geometry.RefineRelativePoseRecoversTheMotion
 [       OK ] Geometry.RefineRelativePoseLowersTheSampsonCost
+[       OK ] Geometry.RefineRelativePoseNeedsFivePoints
 [       OK ] Calib.BoardPointsAreRowMajorWithColsFastest
 [       OK ] Calib.DetectsARenderedBoard
 [       OK ] Calib.RecoversAKnownCameraFromSyntheticCorners
@@ -469,7 +473,8 @@ OpenCV 回傳的 RMS 0.2520 px
 [       OK ] Degeneracy.GeneralSceneEveryModelExceptTheHomographyWorks
 [       OK ] Degeneracy.PureRotationOnlyTheHomographyIsRight
 [       OK ] Degeneracy.PlanarSceneBreaksTheEightPointAlgorithm
-[  PASSED  ] 25 tests.</pre></div>
+[       OK ] Degeneracy.NoiseFreeScenesDoNotThrow
+[  PASSED  ] 28 tests.</pre></div>
 <div class="box"><b>對照 ROADMAP 的驗收標準</b>① 標定平均重投影誤差 &lt; 0.5 px：留出的影像 0.184 px，過。② 兩視圖 R 誤差 &lt; 1°：26 組全部 &lt; 1°，過；t 方向誤差 &lt; 5°：24/26 組，中位數 2.07°，照每一組算沒過。③ 純旋轉與共平面各做一組、記錄哪個模型失敗：記了（§6），過。</div>
 
 <h2 id="s8">8. 常見錯誤</h2>

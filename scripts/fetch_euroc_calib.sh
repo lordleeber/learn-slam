@@ -57,12 +57,20 @@ validate() {  # seq-dir
     compgen -G "$d/*.yaml" >/dev/null || die "$SEQ: no target yaml in $d"
 }
 
+pinned=
+[[ -f $SUMS ]] && pinned=$(awk '!/^#/ && $2 == "calibration_datasets.zip" { print $1 }' "$SUMS" | head -n1)
+
 dest=$DIR/calibration/$SEQ
 marker=$dest/.fetch_complete
 if [[ -f $marker && -d $dest/mav0 ]]; then
-    validate "$dest"
-    echo "[skip] $SEQ: already extracted and valid ($dest)"
-    exit 0
+    # trust earlier data only if it came from the archive that is pinned now
+    marked=$(sed -n 's/^archive_sha256=//p' "$marker")
+    if [[ -z $pinned || $marked == "$pinned" ]]; then
+        validate "$dest"
+        echo "[skip] $SEQ: already extracted and valid ($dest)"
+        exit 0
+    fi
+    echo "  $dest was extracted from an archive with sha256 ${marked:-unknown}, not the pinned $pinned; extracting again" >&2
 fi
 
 mkdir -p "$DIR/_archives"
@@ -75,8 +83,6 @@ if [[ ! -f $arch ]]; then
 fi
 sum=$(sha256sum "$arch" | cut -d' ' -f1)
 echo "  sha256 $sum  calibration_datasets.zip"
-pinned=
-[[ -f $SUMS ]] && pinned=$(awk '!/^#/ && $2 == "calibration_datasets.zip" { print $1 }' "$SUMS" | head -n1)
 if [[ -n $pinned ]]; then
     [[ $pinned == "$sum" ]] || die "calibration_datasets.zip: sha256 $sum does not match $pinned pinned in $SUMS.
   Delete $arch and download again; if the server really changed the file, update $SUMS in its own commit."
@@ -94,8 +100,11 @@ prefix=${member%"$SEQ.zip"}
 tmp=$DIR/.tmp-calib-$SEQ
 [[ -e $tmp ]] && safe_rm "$tmp"
 mkdir -p "$tmp/out"
-unzip -q "$arch" "$member" "${prefix}*.yaml" -d "$tmp/outer" 2>/dev/null \
-    || unzip -q "$arch" "$member" -d "$tmp/outer"
+unzip -q "$arch" "$member" -d "$tmp/outer" || die "$SEQ: could not extract $member from the archive"
+# the target yaml(s) beside it; exit 11 = no such member, reported by validate below
+rc=0
+unzip -qo "$arch" "${prefix}*.yaml" -d "$tmp/outer" >/dev/null 2>&1 || rc=$?
+((rc == 0 || rc == 11)) || die "$SEQ: unzip failed (exit $rc) extracting the target yaml"
 out=$(unzip -q "$tmp/outer/$member" -d "$tmp/out" -x '__MACOSX/*' '*/__MACOSX/*' '._*' '*/._*' '.DS_Store' '*/.DS_Store' 2>&1) \
     || { echo "$out" >&2; die "$SEQ: could not extract $member"; }
 cp "$tmp/outer/$prefix"*.yaml "$tmp/out/" 2>/dev/null || true

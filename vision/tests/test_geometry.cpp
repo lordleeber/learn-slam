@@ -169,3 +169,12 @@ TEST(Geometry, RefineRelativePoseLowersTheSampsonCost) {
   EXPECT_LT(rotation_error_deg(R, p.R), 0.5);
   EXPECT_LT(direction_error_deg(t, p.t), 5.0);
 }
+
+TEST(Geometry, RefineRelativePoseNeedsFivePoints) {
+  // self-review: fewer correspondences than the 5 degrees of freedom cannot
+  // be refined; say so instead of returning the input unchanged
+  const Pair p = scene(4, false, 10);
+  Mat3 R = p.R;
+  Vec3 t = p.t;
+  EXPECT_THROW(refine_relative_pose(&R, &t, p.x1, p.x2), std::invalid_argument);
+}

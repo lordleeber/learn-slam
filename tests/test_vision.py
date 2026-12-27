@@ -52,7 +52,7 @@ def test_gtest_suite_passes(built, tmp_path):
     cases = list(ET.parse(xml).getroot().iter("testcase"))
     failed = [c.get("classname") + "." + c.get("name") for c in cases if c.find("failure") is not None]
     assert p.returncode == 0 and not failed, f"failed: {failed}\n{p.stdout[-3000:]}"
-    assert len(cases) == 25  # the exact count: a test that disappears is noticed
+    assert len(cases) == 28  # the exact count: a test that disappears is noticed
 
 
 @pytest.fixture(scope="module")
@@ -185,3 +185,32 @@ def test_build_script_makes_its_own_build_directory(tmp_path):
 def test_build_script_usage():
     p = run(["bash", SCRIPTS / "build_vision.sh", "--what"])
     assert p.returncode == 2
+
+
+@need_calib
+@need_mh01
+def test_calib_run_fails_when_nothing_is_held_out(built):
+    # self-review: an empty held-out set used to print a mean of 0 px
+    p = run([built / "calib_run", "--seq", CALIB, "--euroc-yaml", MH01 / "mav0" / "cam0" / "sensor.yaml",
+             "--every", "20", "--max-frames", "400"], timeout=600)
+    assert p.returncode == 1 and "held out" in p.stderr, (p.returncode, p.stdout[-500:], p.stderr)
+
+
+@need_calib
+@need_mh01
+def test_calib_run_takes_the_one_checkerboard_yaml(built, tmp_path):
+    # self-review: the target used to be whichever .yaml the directory listed last
+    seq = tmp_path / "seq"
+    seq.mkdir()
+    (seq / "mav0").symlink_to(CALIB / "mav0")
+    board = next(CALIB.glob("*.yaml"))
+    (seq / "z_board.yaml").write_text(board.read_text())
+    (seq / "zz_other.yaml").write_text("target_type: 'aprilgrid'\ntagCols: 6\ntagRows: 6\n")
+    args = [built / "calib_run", "--seq", seq, "--euroc-yaml", MH01 / "mav0" / "cam0" / "sensor.yaml",
+            "--every", "50", "--max-frames", "10"]
+    p = run(args, timeout=600)
+    assert p.returncode == 0, p.stderr
+    assert json.loads(p.stdout)["board"]["rows"] == 7
+    (seq / "a_board_copy.yaml").write_text(board.read_text())
+    p = run(args, timeout=600)
+    assert p.returncode == 1 and "checkerboard" in p.stderr, (p.stdout[-300:], p.stderr)

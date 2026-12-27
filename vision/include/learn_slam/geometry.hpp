@@ -32,7 +32,8 @@ EightPoint eight_point(const std::vector<Vec2>& x1, const std::vector<Vec2>& x2)
 double sampson_error(const Mat3& R, const Vec3& t, const Vec2& x1, const Vec2& x2);
 // Gauss-Newton on the 5 degrees of freedom of (R, t/|t|) minimizing the sum of
 // squared Sampson errors over the given correspondences (the inliers). t comes
-// back with |t| = 1. Returns the final sum of squares.
+// back with |t| = 1. Returns the final sum of squares. Needs >= 5
+// correspondences (throws std::invalid_argument otherwise).
 double refine_relative_pose(Mat3* R, Vec3* t, const std::vector<Vec2>& x1, const std::vector<Vec2>& x2,
                             int max_iterations = 30);
 

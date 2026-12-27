@@ -73,21 +73,23 @@ int main(int argc, char** argv) {
       }
       ++pairs;
       const double baseline = T21.translation().norm();
+      const bool counted = baseline >= min_baseline;
       rows << (pairs > 1 ? ",\n  " : "  ") << "{\"frame1\": " << i << ", \"frame2\": " << j << ", \"frame3\": " << k
-           << ", \"baseline_m\": " << num(baseline);
+           << ", \"baseline_m\": " << num(baseline) << ", \"counted\": " << (counted ? "true" : "false");
       TwoView r;
       try {
         r = two_view(load(i), load(j), load(k), s.camera);
       } catch (const std::exception& e) {
-        ++failed;
+        // a pair below the minimum baseline may fail (no motion to find); it is not counted either way
+        if (counted) ++failed;
+        else ++skipped_baseline;
         rows << ", \"error\": " << str(e.what()) << "}";
         continue;
       }
       const double re = rotation_error_deg(r.R, T21.rotation()), de = direction_error_deg(r.t, T21.translation());
       const double re0 = rotation_error_deg(r.R_ransac, T21.rotation()),
                    de0 = direction_error_deg(r.t_ransac, T21.translation());
-      const bool counted = baseline >= min_baseline;
-      rows << ", \"counted\": " << (counted ? "true" : "false") << ", \"matches\": " << r.matches
+      rows << ", \"matches\": " << r.matches
            << ", \"inliers\": " << r.inliers << ", \"points\": " << r.points.size()
            << ", \"rotation_error_deg\": " << num(re) << ", \"direction_error_deg\": " << num(de)
            << ", \"unrefined_rotation_error_deg\": " << num(re0) << ", \"unrefined_direction_error_deg\": " << num(de0)

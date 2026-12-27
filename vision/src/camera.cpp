@@ -41,8 +41,11 @@ Vec2 undistort(const Camera& c, const Vec2& px) {
     J(1, 1) = radial + v * dradial * 2 * v + c.p1 * 6 * v + 2 * c.p2 * u;
     const Vec2 step = J.partialPivLu().solve(target - distort(c, x));
     x += step;
-    if (step.norm() < 1e-14) break;
+    if (!x.allFinite() || step.norm() < 1e-14) break;
   }
+  // no undistorted point maps here (beyond the model's largest distorted
+  // radius) or Gauss-Newton did not get there: say so
+  if (!x.allFinite() || !((distort(c, x) - target).norm() < 1e-9)) return Vec2::Constant(std::numeric_limits<double>::quiet_NaN());
   return x;
 }
 

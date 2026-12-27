@@ -76,3 +76,15 @@ TEST(Camera, UndistortMatchesOpenCV) {
     EXPECT_NEAR(m.y(), ref[i].y, 1e-9) << px[i];
   }
 }
+
+TEST(Camera, UndistortReportsAPixelWithNoInverse) {
+  // self-review: with k1 = -0.5 the distorted radius r (1 - 0.5 r^2) never
+  // exceeds 0.544, so a pixel at distorted radius 0.8 has no undistorted
+  // point; undistort() says so with NaN instead of returning the last iterate
+  Camera c;
+  c.fx = c.fy = 400, c.cx = 320, c.cy = 240, c.k1 = -0.5;
+  const Vec2 bad = undistort(c, Vec2(320 + 400 * 0.8, 240));
+  EXPECT_TRUE(std::isnan(bad.x()) && std::isnan(bad.y())) << bad.transpose();
+  const Vec2 ok = undistort(c, Vec2(320 + 400 * 0.3, 240));
+  EXPECT_NEAR((distort(c, ok) - Vec2(0.3, 0)).norm(), 0.0, 1e-12);
+}

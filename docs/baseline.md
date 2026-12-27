@@ -1200,11 +1200,24 @@ pytest `tests/test_graph.py`：7 個全過（工具還是 stub 時 4 個失敗�
 
 ### 5. 測試
 
-GoogleTest（`build/vision/vision_tests`）：25 個全過。先紅：stub 時 22 個裡 21 個失敗（`step9-evidence/04`；沒紅的那個只檢查場景名稱的列舉）。Sampson 誤差與精修的 3 個測試是第一次跑 EuRoC 之後、實作之前寫的（`05`，3 個都紅）。對照的對象：相機模型對 `cv::projectPoints`／`cv::undistortPoints`（1e-9），DLT 對 `cv::triangulatePoints`，8 點法對 `cv::findFundamentalMat(FM_8POINT)` 與對極約束，標定對合成的棋盤格（已知內參加 0.1 px 雜訊）。
+GoogleTest（`build/vision/vision_tests`）：28 個全過（第 26～28 個是自審加的，見下）。先紅：stub 時 22 個裡 21 個失敗（`step9-evidence/04`；沒紅的那個只檢查場景名稱的列舉）。Sampson 誤差與精修的 3 個測試是第一次跑 EuRoC 之後、實作之前寫的（`05`，3 個都紅）。對照的對象：相機模型對 `cv::projectPoints`／`cv::undistortPoints`（1e-9），DLT 對 `cv::triangulatePoints`，8 點法對 `cv::findFundamentalMat(FM_8POINT)` 與對極約束，標定對合成的棋盤格（已知內參加 0.1 px 雜訊）。
 
 退化場景的測試有兩個預期是量完才改的，寫在測試檔開頭：單應矩陣的轉移誤差包含兩張影像的雜訊（每軸 0.5 px 各一次，RMS 約 1.0 px），上限從 1 px 改 1.5 px；共平面時原本以為 5 點法還是對的，實際 50 次錯 48 次（不同相機參數時 47 次），改成記錄它錯。
 
-pytest `tests/test_vision.py`：11 個（工具還是 stub 時 9 個失敗或出錯，`10`）。`tests/test_fetch_euroc_calib.py`：8 個（`03`，先紅）。`tests/test_lie.py`、`tests/test_optim.py`：GoogleTest 當掉沒寫出 XML 時改成印出程式輸出（`01` 改前只有解析錯誤、`02` 改後看得到 exit −11 與輸出）。
+pytest `tests/test_vision.py`：13 個，t 方向那一個照驗收字面寫、現在是紅的（工具還是 stub 時前 11 個裡 9 個失敗或出錯，`10`；後 2 個是自審加的）。`tests/test_fetch_euroc_calib.py`：10 個（前 8 個 `03` 先紅，後 2 個自審加的）。`tests/test_lie.py`、`tests/test_optim.py`：GoogleTest 當掉沒寫出 XML 時改成印出程式輸出（`01` 改前只有解析錯誤、`02` 改後看得到 exit −11 與輸出）。
+
+### 自審（`/code-review medium`，8 條全修）
+
+1. 統計值在樣本是空的時候印 0（看起來像完美的結果），`calib_run` 在找到的棋盤格不多於 `--max-frames` 時留出集就是空的 → 空樣本一律印 NaN，`calib_run` 沒有留出的影像時失敗（pytest 先紅，`step9-evidence/13`）。
+2. `degeneracy()` 沒檢查 `findEssentialMat` 有沒有回傳模型就取 `rowRange(0, 3)` → 沒有模型記成失敗、不丟例外（加了無雜訊場景的測試；目前的 OpenCV 這樣跑本來就沒當，所以這個測試沒有先紅）。
+3. `two_view()` 在本質矩陣是多組解疊起來（3k×3）時誤判成失敗 → 只要列數是 3 的倍數就取第一組。
+4. 下載腳本少了 yaml 時，第二次 `unzip` 會停在看不見的「要不要覆蓋」提示 → yaml 分開解、加 `-o`，exit 11 才當成「沒有這個檔」（pytest 先紅，`11`）。
+5. `undistort()` 不收斂或沒有反函數時回傳最後一步的值 → 離目標超過 1e-9 就回 NaN；`two_view()` 丟掉這種點（GoogleTest 先紅，`12`）。
+6. 相對位姿精修只乘上阻尼，`JᵀJ` 對角線是 0 的方向沒被阻尼；點少於 5 個時默默回傳原值 → 阻尼加上一個加法項；少於 5 個點丟例外（GoogleTest 先紅，`12`）。因為這條，第 800 幀那組（基線 0.2 mm，不算進統計）變成「只有 2 個內點」的失敗；工具改成只把算進統計的組數成 `failed`。
+7. `calib_run` 拿目錄裡最後列出的 `.yaml` 當棋盤格設定，順序沒有保證 → 只接受剛好一個內容是棋盤格的 yaml（pytest 先紅，`13`）。
+8. 下載腳本只要看到完成標記就跳過，不管它是不是從現在釘住的那個壓縮檔解的 → 標記裡的 SHA-256 和釘住的不同就重解（pytest 先紅，`11`）。
+
+修完後重跑三個工具，數字和上面一樣。
 
 ### 踩坑（原本以為 → 實際）
 

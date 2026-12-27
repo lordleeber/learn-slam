@@ -11,6 +11,7 @@
 //   where it is found, M spread evenly over the sequence are fitted (default
 //   60) and M others, also spread evenly, are held out.
 #include <filesystem>
+#include <fstream>
 #include <opencv2/imgcodecs.hpp>
 
 #include "common.hpp"
@@ -58,10 +59,17 @@ int main(int argc, char** argv) {
   }
   if (seq.empty() || euroc_yaml.empty()) tool::usage("calib_run", "--seq and --euroc-yaml are required", kUsage);
   try {
-    std::string yaml;
-    for (const auto& e : fs::directory_iterator(seq))
-      if (e.path().extension() == ".yaml") yaml = e.path().string();
-    if (yaml.empty()) throw std::runtime_error(seq + ": no target yaml");
+    // the one checkerboard target yaml in the sequence folder
+    std::vector<std::string> boards;
+    for (const auto& e : fs::directory_iterator(seq)) {
+      if (e.path().extension() != ".yaml") continue;
+      std::ifstream in(e.path());
+      const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+      if (text.find("checkerboard") != std::string::npos) boards.push_back(e.path().string());
+    }
+    if (boards.size() != 1)
+      throw std::runtime_error(seq + ": expected one checkerboard target yaml, found " + std::to_string(boards.size()));
+    const std::string yaml = boards[0];
     const Checkerboard board = read_checkerboard_yaml(yaml);
     const std::string cam_dir = seq + "/mav0/" + camera;
     const Sensor euroc = read_camera_yaml(euroc_yaml);
@@ -83,6 +91,9 @@ int main(int argc, char** argv) {
     const auto fit_idx = spread(found.size(), static_cast<size_t>(max_frames), taken);
     for (size_t i : fit_idx) taken[i] = true;
     const auto hold_idx = spread(found.size(), static_cast<size_t>(max_frames), taken);
+    if (hold_idx.empty())
+      throw std::runtime_error("no frame held out: the board was found in " + std::to_string(found.size()) +
+                               " frames, all used for the fit (lower --max-frames)");
     std::vector<Corners> fit, hold;
     for (size_t i : fit_idx) fit.push_back(found[i]);
     for (size_t i : hold_idx) hold.push_back(found[i]);

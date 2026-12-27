@@ -109,6 +109,7 @@ double sampson_error(const Mat3& R, const Vec3& t, const Vec2& x1, const Vec2& x
 double refine_relative_pose(Mat3* R, Vec3* t, const std::vector<Vec2>& x1, const std::vector<Vec2>& x2,
                             int max_iterations) {
   if (x1.size() != x2.size()) throw std::invalid_argument("refine_relative_pose: x1 and x2 differ in size");
+  if (x1.size() < 5) throw std::invalid_argument("refine_relative_pose: needs at least 5 correspondences");
   *t = t->normalized();
   const size_t n = x1.size();
   // R <- exp(w) R, t <- normalize(t + a u + b v) with u, v spanning the tangent plane
@@ -144,7 +145,9 @@ double refine_relative_pose(Mat3* R, Vec3* t, const std::vector<Vec2>& x1, const
     bool stepped = false;
     for (int tries = 0; tries < 10 && !stepped; ++tries) {  // Levenberg-Marquardt damping
       Eigen::Matrix<double, 5, 5> A = H;
-      A.diagonal() *= 1 + lambda;
+      // additive as well as multiplicative, so a zero diagonal (a direction
+      // the points do not observe) is damped too
+      A.diagonal() = A.diagonal() * (1 + lambda) + Eigen::Matrix<double, 5, 1>::Constant(lambda * std::max(H.diagonal().maxCoeff(), 1e-30));
       const Eigen::Matrix<double, 5, 1> dx = -A.ldlt().solve(g);
       Mat3 Rn;
       Vec3 tn;

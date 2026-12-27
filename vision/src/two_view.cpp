@@ -6,6 +6,7 @@
 #include <opencv2/calib3d.hpp>
 #include <opencv2/core/eigen.hpp>
 #include <opencv2/features2d.hpp>
+#include <limits>
 #include <random>
 #include <stdexcept>
 
@@ -54,27 +55,32 @@ TwoView two_view(const cv::Mat& g1, const cv::Mat& g2, const cv::Mat& g3, const 
   TwoView r;
   const Features f1 = orb(g1), f2 = orb(g2), f3 = orb(g3);
   r.keypoints1 = static_cast<int>(f1.kp.size()), r.keypoints2 = static_cast<int>(f2.kp.size());
-  const auto m12 = match(f1, f2);
-  r.matches = static_cast<int>(m12.size());
-  if (r.matches < 15) throw std::runtime_error("two_view: only " + std::to_string(r.matches) + " matches");
-  // undistorted normalized coordinates, by hand (camera.cpp)
+  // undistorted normalized coordinates, by hand (camera.cpp); a keypoint
+  // with no undistorted point (NaN) is dropped
+  std::vector<std::pair<int, int>> m12;
   std::vector<cv::Point2d> a, b;
-  for (const auto& [i, j] : m12) {
+  for (const auto& [i, j] : match(f1, f2)) {
     const Vec2 p = undistort(cam, Vec2(f1.kp[i].pt.x, f1.kp[i].pt.y)), q = undistort(cam, Vec2(f2.kp[j].pt.x, f2.kp[j].pt.y));
+    if (!p.allFinite() || !q.allFinite()) continue;
+    m12.emplace_back(i, j);
     a.emplace_back(p.x(), p.y());
     b.emplace_back(q.x(), q.y());
   }
+  r.matches = static_cast<int>(m12.size());
+  if (r.matches < 15) throw std::runtime_error("two_view: only " + std::to_string(r.matches) + " matches");
   // RANSAC threshold 1 px, in normalized units
   const double thr = 1.0 / std::max(cam.fx, cam.fy);
   cv::Mat mask;
   // MAGSAC++ (OpenCV's USAC): on MH_01 it halves plain RANSAC's direction
   // error (docs/baseline.md step-9)
   const cv::Mat E = cv::findEssentialMat(a, b, 1.0, cv::Point2d(0, 0), cv::USAC_MAGSAC, 0.999, thr, mask);
-  if (E.rows != 3) throw std::runtime_error("two_view: no essential matrix");
+  // several solutions come stacked (3k x 3); the first is the best
+  if (E.rows < 3 || E.rows % 3 != 0) throw std::runtime_error("two_view: no essential matrix");
   cv::Mat R, t;
   cv::recoverPose(E.rowRange(0, 3), a, b, R, t, 1.0, cv::Point2d(0, 0), mask);  // mask: inliers in front of both
   r.R_ransac = to_eigen(R), r.t_ransac = to_eigen3(t).normalized();
   r.inliers = cv::countNonZero(mask);
+  if (r.inliers < 5) throw std::runtime_error("two_view: only " + std::to_string(r.inliers) + " inliers");
   {  // the minimal-sample model, polished on all its inliers
     std::vector<Vec2> ia, ib;
     for (int k = 0; k < mask.rows; ++k)
@@ -118,8 +124,9 @@ TwoView two_view(const cv::Mat& g1, const cv::Mat& g2, const cv::Mat& g3, const 
     std::vector<cv::Point3d> obj;
     std::vector<cv::Point2d> img;
     for (const auto& [i, j] : m23) {
-      obj.emplace_back(r.points[i].x(), r.points[i].y(), r.points[i].z());
       const Vec2 q = undistort(cam, Vec2(f3.kp[j].pt.x, f3.kp[j].pt.y));
+      if (!q.allFinite()) continue;
+      obj.emplace_back(r.points[i].x(), r.points[i].y(), r.points[i].z());
       img.emplace_back(q.x(), q.y());
     }
     if (obj.size() >= 6) {
@@ -173,6 +180,11 @@ Degeneracy degeneracy(Scene s, int n, double noise_px, std::uint32_t seed, const
   d.points = n;
   const double thr = 1.0 / cam.fx;
   auto evaluate = [&](const cv::Mat& E, cv::Mat mask, ModelResult* m) {
+    if (E.rows < 3 || E.cols != 3) {  // the solver found no model: a failure, not an exception
+      m->inliers = 0;
+      m->rotation_error_deg = m->direction_error_deg = std::numeric_limits<double>::infinity();
+      return;
+    }
     cv::Mat Rr, tr;
     m->inliers = cv::recoverPose(E, n1, n2, Rr, tr, 1.0, cv::Point2d(0, 0), mask);
     m->rotation_error_deg = rotation_error_deg(to_eigen(Rr), R);
@@ -181,7 +193,7 @@ Degeneracy degeneracy(Scene s, int n, double noise_px, std::uint32_t seed, const
   {
     cv::Mat mask;
     const cv::Mat E = cv::findEssentialMat(n1, n2, 1.0, cv::Point2d(0, 0), cv::RANSAC, 0.999, thr, mask);
-    evaluate(E.rowRange(0, 3), mask, &d.essential5);
+    evaluate(E.rows >= 3 ? E.rowRange(0, 3) : E, mask, &d.essential5);
   }
   {
     const EightPoint e = eight_point(e1, e2);

@@ -64,3 +64,11 @@ TEST(Degeneracy, PlanarSceneBreaksTheEightPointAlgorithm) {
   // measured: the 5-point solution is the wrong one of the plane's two
   EXPECT_GT(std::max(d.essential5.rotation_error_deg, d.essential5.direction_error_deg), 5.0);
 }
+
+TEST(Degeneracy, NoiseFreeScenesDoNotThrow) {
+  // self-review: with exact data a solver may return no model; degeneracy()
+  // records that as a failure instead of throwing
+  for (Scene s : {Scene::General, Scene::PureRotation, Scene::Planar})
+    for (std::uint32_t seed = 1; seed <= 5; ++seed) EXPECT_NO_THROW(degeneracy(s, 200, 0.0, seed, cam()));
+  EXPECT_LT(degeneracy(Scene::PureRotation, 200, 0.0, 1, cam()).homography_rotation_error_deg, 1e-6);
+}

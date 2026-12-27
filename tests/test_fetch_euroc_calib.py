@@ -36,12 +36,13 @@ def inner_zip(n_img=3, extra_png=False):
     return b.getvalue()
 
 
-def outer_zip(tmp_path, seqs=("cam_checkerboard",), **kw):
+def outer_zip(tmp_path, seqs=("cam_checkerboard",), yaml=True, **kw):
     p = tmp_path / "calibration_datasets.zip"
     with zipfile.ZipFile(p, "w") as z:
         for s in seqs:
             z.writestr(f"calibration_datasets/{s}/{s}.zip", inner_zip(**kw))
-            z.writestr(f"calibration_datasets/{s}/target.yaml", "target_type: 'checkerboard'\n")
+            if yaml:
+                z.writestr(f"calibration_datasets/{s}/target.yaml", "target_type: 'checkerboard'\n")
             z.writestr(f"calibration_datasets/{s}/{s}.bag", b"rosbag, not needed")
             z.writestr(f"calibration_datasets/{s}/.DS_Store", b"junk")
     return p
@@ -113,3 +114,24 @@ def test_the_real_archive_is_pinned():
     from conftest import SCRIPTS as S
     lines = [l.split() for l in (S / "euroc.sha256").read_text().splitlines() if l and not l.startswith("#")]
     assert any(len(l) == 2 and l[1] == "calibration_datasets.zip" and len(l[0]) == 64 for l in lines)
+
+
+def test_archive_without_a_target_yaml(tmp_path):
+    # self-review: the yaml is extracted in a call of its own; a missing one
+    # is reported at once, with no second extraction of the inner zip
+    arch = outer_zip(tmp_path, yaml=False)
+    p = run(["bash", SCRIPT], env=env_for(tmp_path, arch), timeout=60)
+    assert p.returncode == 1 and "no target yaml" in p.stderr, p.stdout + p.stderr
+    assert "replace" not in p.stdout + p.stderr
+
+
+def test_skip_only_when_the_marker_matches_the_pin(tmp_path):
+    # self-review: data extracted before the archive was pinned (or from
+    # another archive) is not trusted once the pin says something else
+    arch = outer_zip(tmp_path)
+    assert run(["bash", SCRIPT], env=env_for(tmp_path, arch)).returncode == 0
+    p = run(["bash", SCRIPT], env=env_for(tmp_path, arch, "0" * 64 + "  calibration_datasets.zip\n"))
+    assert "[skip]" not in p.stdout and p.returncode == 1 and "does not match" in p.stderr, p.stdout + p.stderr
+    sha = hashlib.sha256(arch.read_bytes()).hexdigest()
+    p = run(["bash", SCRIPT], env=env_for(tmp_path, arch, f"{sha}  calibration_datasets.zip\n"))
+    assert p.returncode == 0, p.stdout + p.stderr
