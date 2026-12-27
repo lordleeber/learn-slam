@@ -11,9 +11,11 @@
 //   Right Jacobian: Exp(x + d) ~= Exp(x) * Exp(Jr(x) d)
 //   Left  Jacobian: Exp(x + d) ~= Exp(Jl(x) d) * Exp(x)
 //   Adjoint:        X * Exp(xi) * X^-1 = Exp(Adj(X) xi)
-// Reference: J. Sola, J. Deray, D. Atchuthan, "A micro Lie theory for state
-// estimation in robotics", arXiv:1812.01537 (Jacobians: eqs. 143-146, 179-180);
-// T. Barfoot, "State Estimation for Robotics", the Q matrix of the SE(3) Jacobian.
+// References: J. Sola, J. Deray, D. Atchuthan, "A micro Lie theory for state
+// estimation in robotics", arXiv:1812.01537 (SO(3)/SE(3) Exp, Log, Jacobians);
+// T. Barfoot, "State Estimation for Robotics" (the Q matrix of the SE(3)
+// Jacobian). Every formula is checked by lie_tests against Sophus or against
+// numeric differentiation, not by equation numbers.
 #pragma once
 
 #include <Eigen/Core>

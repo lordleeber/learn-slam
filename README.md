@@ -14,7 +14,8 @@
 | 3 | EuRoC ROS 2 bag 與 Jazzy wrapper 基線 | 完成。同一台雲端容器實測 40 次；驗收標準依實測改寫過兩條（見 ROADMAP step-3） |
 | 4 | PX4 v1.17.0 SITL ＋ Gazebo Harmonic，自建雙目＋IMU 機體，GPS 飛行基線 | 完成。同一台雲端容器（沒有 GPU，軟體算圖）連飛 3 次；GPS 水平誤差中位數 0.61～0.65 m、最大 1.36 m |
 | 5 | 完美視覺：Gazebo 真值走 EKF2 外部視覺，關 GPS 定點 | 完成。定點 60 秒連續 5 次，機體漂移中位數 1.8～2.0 mm、最大 4.5 mm（SLAM 版本的上限）；step-4 的 0.12 s 是 `EKF2_GPS_DELAY` 預設 110 ms |
-| 6–20 | 見 ROADMAP §6 | 未開始 |
+| 6 | SO(3)/SE(3) 手刻與測試 | 完成。10,000 組旋轉向量 `log(exp(φ))` 最大誤差 1.5e-15、和 Sophus 一致；右 Jacobian 對數值微分相對誤差最大 3.7e-11 |
+| 7–20 | 見 ROADMAP §6 | 未開始 |
 
 step-1 已驗證與未驗證的部分：
 
@@ -65,6 +66,14 @@ step-5 已驗證與未驗證的部分：
 | 反例：`EKF2_EV_CTRL 0` | 旗標 0.08 s 變假，4.1 s 後降成 Altitude 模式（1 次） |
 | 用 SLAM 代替真值 | 還沒做（step-17） |
 
+step-6 已驗證與未驗證的部分：
+
+| 項目 | 狀態 |
+|---|---|
+| `lie/`（SO(3)/SE(3) 的 hat、vee、Exp、Log、伴隨、左右 Jacobian 與反 Jacobian） | GoogleTest 16 個全過；對 Sophus 1.24.6、數值微分、long double 冪級數都驗過 |
+| Sophus 的 SE(3) Exp 接近 0 時差到 8e-8 | 量到了、找到原因（`docs/baseline.md` step-6 §4） |
+| float、自動微分、效能 | 還沒做 |
+
 ## 快速開始
 
 在 repo 根目錄：
@@ -91,6 +100,7 @@ scripts/run_sitl_gps_square.sh            # GPS 飛行基線：Gazebo 連跑 3 �
 .venv/bin/python tools/sitl_gps_report.py out/sitl_gps_square   # GPS 誤差、感測器頻率與時間戳
 scripts/run_sitl_perfect_ev_hold.sh       # step-5：真值當外部視覺、關 GPS，定點 60 秒 × 5
 .venv/bin/python tools/sitl_ev_report.py out/sitl_ev_hold        # 融合旗標、漂移、估計誤差（PX4 的 ULog）
+scripts/build_lie.sh && build/lie/lie_tests && build/lie/lie_check   # step-6：SO(3)/SE(3) 手刻、對 Sophus 的測試、驗收數字
 ```
 
 評估一條軌跡（對齊方式一定要指定：`none`、`se3`、`sim3`）：
@@ -111,6 +121,7 @@ scripts/run_sitl_perfect_ev_hold.sh       # step-5：真值當外部視覺、關
 | `tools/` | `eval_traj.py`（evo 包裝）、`perturb_traj.py`、`euroc_cam_gt.py`（cam0 真值）、`summarize_orbslam3.py`、`inspect_euroc_bag.py`、`odom_recorder.py`、`odom_stats.py`、`summarize_ros2_euroc.py`、`px4_square_mission.py`／`px4_square_flight.py`（自動飛方形）、`gps_truth_error.py`、`sitl_gps_report.py`、`time_lag.py`、`px4_hold_mission.py`／`px4_hold_flight.py`（Position 模式定點）、`sitl_ev_report.py` |
 | `tests/` | pytest |
 | `patches/` | 對第三方原始碼的本地修改：`orbslam3/0001～0005`（GPLv3）、`px4/0001`（airframe 4090，BSD-3） |
+| `lie/` | step-6 的 SO(3)/SE(3) 手刻（C++17）：`include/learn_slam/lie.hpp`、`src/lie.cpp`、GoogleTest 測試、`lie_check`、`lie_naive` |
 | `sim/` | Gazebo 模型：`models/x500_stereo`（x500＋雙目＋自己的 IMU） |
 | `ros2/` | ROS 2 package：`learn_slam_orbslam3`（ORB-SLAM3 薄 wrapper，影像＋IMU 進、odometry 出） |
 | `docs/` | `baseline.md`（append-only 基線紀錄）、教學頁 `index.html`、`stepNN.html` |

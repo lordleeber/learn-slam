@@ -852,3 +852,76 @@ airframe `4005_gz_x500_vision`（PX4 自帶），offboard 起飛到 2.5 m、穩 
 - 飛行中關 GPS、反例在最終程式上各跑 1 次（自審前也各跑過 1 次，結果一致）。
 - 飛行中關 GPS 那一趟約 3 cm 的原點差、反例裡約 4 s 的判定條件都沒查。
 - `docs/step05.html` 的渲染沒有人眼看過（只過了 `scripts/check_book.py`）。
+
+## step-6：SO(3)/SE(3) 手刻與測試（2026-12-27）
+
+**機器**：和 step-5 同一個雲端 Ubuntu 24.04 容器（4 個邏輯核心、15.7 GiB RAM、沒有 GPU）；這一步只用 CPU、不需要模擬器。
+本段數字都在 `step-6` 分支、版本 `7adbb4f` 上量。工具鏈：g++ 13.3.0、Eigen 3.4.0（apt）、GoogleTest 1.14.0（apt `libgtest-dev`，已在 `scripts/ros2-jazzy.apt`）、Sophus 1.24.6（`setup_third_party.sh sophus`，step-1 起就在）。這一步沒有裝新東西。
+
+### 1. 做了什麼
+
+`lie/`：`learn_slam::so3` 與 `learn_slam::se3` 的 `hat`、`vee`、`Exp`、`Log`、`Adj`、`Jr`、`Jl`、`JrInv`、`JlInv`（SE(3) 另有 `Inverse`）。Eigen 只當矩陣型別用（不用 AngleAxis、Quaternion、矩陣指數）。慣例照 Sophus：SE(3) 切空間是 `[ρ; φ]`（平移在前）；右 Jacobian 的定義是 `Exp(x + δ) ≈ Exp(x)·Exp(Jr(x)·δ)`。
+
+數值上的兩個處理：
+- **接近 0**：`sin θ/θ`、`(1 − cos θ)/θ²`、`(θ − sin θ)/θ³`、SE(3) Q 矩陣的兩個係數和反 Jacobian 的係數，在 θ < 0.25 時改用 Taylor 級數（加到下一項小於 1e-17 為止）。照公式直接算，`(1 − cos θ)/θ²` 在 θ = 1e-4 相對誤差 5.2e-9、1e-6 是 8.9e-5、1e-8 是 1（`lie_naive`）。
+- **接近 π**：`Log` 的角度用 `atan2(|vee(R)|, (tr R − 1)/2)`，在 θ > π − 0.25 時軸改從對稱部分 `(R + Rᵀ)/2 − cos θ·I = (1 − cos θ)·a·aᵀ` 取（對角最大的那一欄），正負號跟 `vee(R)`。課本的 `θ = acos(…)`、`φ = θ/sin θ·vee(R)` 在 π − 1e-6 誤差 8.4e-4、π − 1e-8 誤差 2.6e8、π − 1e-10 起軸整個失掉（誤差約 π）（`lie_naive`）。
+
+### 2. 測試集與檢查（`lie/tests/samples.hpp`，固定種子）
+
+10,000 組旋轉向量：一般 7,000 組（方向均勻分布在球面上，|φ| 在 [0, π) 均勻）、接近 0 1,500 組（|φ| = 10^u，u 在 [−12, −2] 均勻）、接近 π 1,500 組（|φ| = π − 10^u，u 同上）；另加 0 與三個軸上的 π − 1e-12。SE(3) 用同一組 φ，配 20 m 立方體裡均勻的平移。
+
+數值微分：Jr 的第 i 欄 = `[Log(Exp(x)⁻¹·Exp(x + h·eᵢ)) − Log(Exp(x)⁻¹·Exp(x − h·eᵢ))] / 2h`，h = 1e-5（中心差分，截斷誤差約 h² ≈ 1e-10）；Jl 把乘的順序反過來。相對誤差 = ‖J − J_num‖_F / ‖J_num‖_F。
+
+### 3. 結果（`build/lie/lie_check`，每格是該組的最大值）
+
+| 項目 | 一般 | 接近 0 | 接近 π | 標準 |
+|---|---|---|---|---|
+| SO(3) ‖Log(Exp(φ)) − φ‖ | 1.5e-15 | 1.1e-19 | 1.0e-15 | < 1e-9 |
+| SO(3) Exp 對 Sophus（‖·‖_F） | 1.5e-15 | 2.8e-18 | 1.4e-15 | — |
+| SO(3) Log 對 Sophus | 2.2e-15 | 5.2e-16 | 1.9e-15 | 一致（測試用 < 1e-9） |
+| SO(3) 右 Jacobian 對數值微分（相對） | 2.8e-11 | 8.9e-14 | 3.7e-11 | < 1e-6 |
+| SO(3) 左 Jacobian 對數值微分（相對） | 2.8e-11 | 9.0e-14 | 3.5e-11 | — |
+| SE(3) ‖Log(Exp(ξ)) − ξ‖ | 9.0e-15 | 3.7e-15 | 1.0e-14 | — |
+| SE(3) Exp 對 long double 冪級數 | 5.4e-15 | 4.0e-15 | 5.4e-15 | — |
+| SE(3) Exp 對 Sophus | 1.1e-12 | 8.1e-08 | 4.2e-15 | —（見 §4） |
+| SE(3) Log 對 Sophus | 1.2e-14 | 5.6e-15 | 1.4e-14 | — |
+| SE(3) 右 Jacobian 對數值微分（相對） | 6.9e-11 | 4.8e-11 | 7.4e-11 | — |
+| SE(3) 左 Jacobian 對數值微分（相對） | 1.1e-10 | 5.0e-11 | 1.0e-10 | — |
+
+`lie_check` 的輸出：
+
+```
+{
+ "all": {"n": 10000, "log_exp": 1.460e-15, "exp_vs_sophus": 1.485e-15, "log_vs_sophus": 2.243e-15, "jr_rel": 3.699e-11, "jl_rel": 3.463e-11, "se3_log_exp": 1.024e-14, "se3_exp_vs_series": 5.444e-15, "se3_exp_vs_sophus": 8.064e-08, "se3_log_vs_sophus": 1.394e-14, "se3_jr_rel": 7.387e-11, "se3_jl_rel": 1.054e-10},
+ "general": {"n": 7000, "log_exp": 1.460e-15, "exp_vs_sophus": 1.485e-15, "log_vs_sophus": 2.243e-15, "jr_rel": 2.825e-11, "jl_rel": 2.830e-11, "se3_log_exp": 9.001e-15, "se3_exp_vs_series": 5.444e-15, "se3_exp_vs_sophus": 1.052e-12, "se3_log_vs_sophus": 1.223e-14, "se3_jr_rel": 6.887e-11, "se3_jl_rel": 1.054e-10},
+ "near_0": {"n": 1500, "log_exp": 1.084e-19, "exp_vs_sophus": 2.760e-18, "log_vs_sophus": 5.190e-16, "jr_rel": 8.859e-14, "jl_rel": 8.957e-14, "se3_log_exp": 3.662e-15, "se3_exp_vs_series": 3.972e-15, "se3_exp_vs_sophus": 8.064e-08, "se3_log_vs_sophus": 5.618e-15, "se3_jr_rel": 4.828e-11, "se3_jl_rel": 4.958e-11},
+ "near_pi": {"n": 1500, "log_exp": 1.047e-15, "exp_vs_sophus": 1.444e-15, "log_vs_sophus": 1.948e-15, "jr_rel": 3.699e-11, "jl_rel": 3.463e-11, "se3_log_exp": 1.024e-14, "se3_exp_vs_series": 5.368e-15, "se3_exp_vs_sophus": 4.217e-15, "se3_log_vs_sophus": 1.394e-14, "se3_jr_rel": 7.387e-11, "se3_jl_rel": 1.012e-10}
+}
+```
+
+GoogleTest（`build/lie/lie_tests`）：16 個測試全過（273 ms）。先紅：所有函式回傳 0 的 stub 時 12 個失敗（`step6-evidence/01`）。另外把實作各拿掉一個分支試過，測試都抓得到：拿掉接近 π 的分支，3 個 Log 相關的測試失敗；拿掉 Taylor 級數，6 個失敗（含 Exp、Jacobian、Log(I)）。
+
+### 4. Sophus 的 SE(3) Exp 在接近 0 時不準
+
+SE(3) Exp 和 Sophus 最大差 8.1e-8（接近 0 那組：|φ| = 9.9e-9、|t| = 16.4 m）。拿 `hat(ξ)` 的冪級數（long double、80 項）當第三方對照：這裡的實作差 1.5e-15，Sophus 差 8.1e-8。原因在 Sophus 1.24.6 的 `SO3::leftJacobian`：θ ≥ 1e-10 都照公式算 `(1 − cos θ)/θ²`，θ ≈ 1e-8 時 `cos θ` 捨入成剛好 1，係數變成 0（或約 1.1）而不是 0.5，平移就差了約 5e-9·|ρ|。所以 SE(3) Exp 對 Sophus 的測試容差放寬到 1e-8·(1 + |ρ|)，精確的檢查改用冪級數參考（1e-12·(1 + |ρ|)）。SO(3) 的 Exp／Log 不受影響（Sophus 走四元數）。
+
+### 踩坑（原本以為 → 實際）
+
+- **課本公式直接用就好** → 接近 0 有 0/0 的消去誤差、接近 π 的 `acos` 和 `θ/sin θ` 會把軸弄丟；兩個分支都要（§1、§3）。
+- **Sophus 是正確答案** → 它在 SE(3) Exp 接近 0 時自己就差到 8e-8；「和 Sophus 一致」要加一個獨立的參考才知道誰錯（§4）。
+- **在 θ = π 時 Log 有唯一答案** → φ 和 −φ 是同一個旋轉；剛好 π 的測試只檢查 |Log| = π 且 `Exp(Log(R)) = R`。
+
+### 驗收（ROADMAP step-6）
+
+| 標準 | 結果 |
+|---|---|
+| 10,000 組隨機旋轉向量（含接近 0 與接近 π）`log(exp(φ))` 誤差 < 1e-9，且與 Sophus 一致 | 通過：最大誤差 1.5e-15（一般）、1.1e-19（接近 0）、1.0e-15（接近 π）；對 Sophus 的 Log 最大差 2.2e-15，Exp 1.5e-15 |
+| 右 Jacobian 對數值微分相對誤差 < 1e-6 | 通過：SO(3) 最大 3.7e-11；SE(3) 也做了，最大 7.4e-11 |
+
+### 沒驗到的
+
+- 只有 double；沒有寫 float 或自動微分（Ceres Jet）的版本。
+- 數值微分本身有約 1e-10 的誤差，所以 Jacobian 只驗到這個量級，不是到機器精度。
+- 沒有和 GTSAM 或 manif 對照；Sophus 以外只有冪級數這一個參考（而且只對 SE(3) Exp）。
+- 效能沒量。
+- `docs/step06.html` 的渲染沒有人眼看過（只過了 `scripts/check_book.py`）。

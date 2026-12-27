@@ -118,7 +118,7 @@ summary{cursor:pointer;font-weight:600}
 </head>
 <body>
 <div class="wrap">
-<nav class="book"><a href="index.html">↑ 目錄</a><a href="step04.html">← Step 4</a><span class="off">Step 6（還沒寫）→</span></nav>
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step04.html">← Step 4</a><a href="step06.html">Step 6 →</a></nav>
 
 <span class="badge">Step 5</span>
 <h1>完美視覺：把 Gazebo 的真值當成外部視覺送進 EKF2，關掉 GPS 定點</h1>
@@ -488,7 +488,7 @@ done: /root/work/learn-slam/out/sitl_ev_hold</pre></div>
 <details><summary>4. 反例裡估計誤差才 1 cm 左右，為什麼 Position 模式還是維持不住？</summary><p>EKF2 不是看誤差，而是看「多久沒有量測約束水平位置」：沒有外部視覺也沒有 GPS，只靠 IMU 推算一段時間後就宣告位置無效（<code>xy_valid</code> 假），commander 不能在無效的位置上做 Position 模式，就降成 Altitude 模式。</p></details>
 <details><summary>5. 為什麼這裡的數字只是「上限」？</summary><p>真值沒有雜訊、沒有延遲、不會丟幀，也不會在快速轉向時追蹤失敗。SLAM 給的位姿會有這些問題，所以同樣的定點只會比這裡差；差多少就是 SLAM 的代價。</p></details>
 
-<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step04.html">← Step 4</a><span class="off">Step 6（還沒寫）→</span></nav>
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step04.html">← Step 4</a><a href="step06.html">Step 6 →</a></nav>
 </div>
 <script>
 // Line numbers for source excerpts: line i of an excerpt shows (data-start + i),

@@ -341,12 +341,21 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 **目標**：不用函式庫寫出 `exp`、`log`、`hat`、`vee`、伴隨矩陣、左右 Jacobian。
 
 **內容**
-- [ ] 先以 [Sophus](https://github.com/strasdat/Sophus) 為對方規格寫測試，再實作
-- [ ] 參考：[A micro Lie theory for state estimation in robotics](https://arxiv.org/abs/1812.01537)、《視覺 SLAM 十四講》第 3～4 講（[slambook2](https://github.com/gaoxiang12/slambook2)／[slambook-en](https://github.com/gaoxiang12/slambook-en)）
+- [x] 先以 [Sophus](https://github.com/strasdat/Sophus) 為對方規格寫測試，再實作（`lie/tests/test_lie.cpp`，GoogleTest 16 個；所有函式回傳 0 時 12 個失敗）
+- [x] 參考：[A micro Lie theory for state estimation in robotics](https://arxiv.org/abs/1812.01537)、《視覺 SLAM 十四講》第 3～4 講（[slambook2](https://github.com/gaoxiang12/slambook2)／[slambook-en](https://github.com/gaoxiang12/slambook-en)）：公式照 micro Lie theory，SE(3) Jacobian 的 Q 矩陣照 Barfoot《State Estimation for Robotics》；每一條都由測試對 Sophus 或數值微分驗過，沒有逐頁核對式號
 
 **驗收標準**
 - 10,000 組隨機旋轉向量（含接近 0 與接近 π）`log(exp(φ))` 誤差 < 1e-9，且與 Sophus 一致。
 - 右 Jacobian 對數值微分相對誤差 < 1e-6。
+
+**實作筆記（2026-12-27）**
+- C++17，放在 `lie/`（`learn_slam::so3`、`learn_slam::se3`），`scripts/build_lie.sh` 建到 `build/lie`；Eigen 只當矩陣型別。慣例照 Sophus（SE(3) 切空間平移在前）。
+- θ < 0.25 用 Taylor 級數；θ > π − 0.25 時 Log 的軸改從 R 的對稱部分取。直接照課本公式算，接近 0 會有消去誤差、接近 π 會把軸弄丟（`lie_naive` 印出誤差）。
+- Sophus 1.24.6 自己的 SE(3) Exp 在 θ ≈ 1e-8 時差到 8.1e-8（`(1 − cos θ)/θ²` 照公式算、`cos θ` 捨入成 1）；SE(3) Exp 另用 long double 冪級數當參考。
+
+**驗收狀態（2026-12-27，雲端容器，`7adbb4f`，詳見 `docs/baseline.md` step-6 段）**
+- [x] 10,000 組隨機旋轉向量（一般 7,000、接近 0 1,500、接近 π 1,500）：`log(exp(φ))` 最大誤差 1.5e-15；和 Sophus 的 Log 最大差 2.2e-15、Exp 1.5e-15。
+- [x] 右 Jacobian 對數值微分相對誤差最大 3.7e-11（SO(3)）；SE(3) 也做了，最大 7.4e-11。
 
 ### step-7：高斯牛頓／LM 手刻，Ceres 解 BAL
 
