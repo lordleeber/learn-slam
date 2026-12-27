@@ -156,7 +156,7 @@ summary{cursor:pointer;font-weight:600}
 <tr><td>單應矩陣 H</td><td>平面（或純旋轉）時兩張影像之間的 3×3 映射</td><td>§6</td></tr>
 </table></div></div>
 
-<div class="box"><b>這一章停在哪個版本</b>還在 PR 上，節錄取自工作目錄；合併後會釘到合併 commit。</div>
+<div class="box"><b>這一章停在哪個版本</b>step-9 的合併 commit <code>7cf7565</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout 7cf7565</code>。</div>
 
 <div class="box warn"><b>這一章的數字是在哪台機器量的</b>和前幾章同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、沒有 GPU），g++ 13.3.0、Eigen 3.4.0、GoogleTest 1.14.0、OpenCV 4.6.0（apt，step-2 為 ORB-SLAM3 裝的）。沒有裝新東西。</div>
 
@@ -166,7 +166,7 @@ summary{cursor:pointer;font-weight:600}
 
 <h2 id="s2">2. 相機模型：投影與去畸變</h2>
 <p>EuRoC 用的是針孔加 radtan 畸變：3D 點 X 先除以深度得到正規化座標 (x, y)，再加徑向與切向畸變，最後乘上焦距、加主點。投影是一個式子；反過來的去畸變沒有封閉解，用高斯牛頓解 distort(x) = 目標，Jacobian 手推。</p>
-<figure class="code" data-src="vision/src/camera.cpp" data-rev="WORKTREE"><figcaption><code>vision/src/camera.cpp:16–29</code>（工作目錄）— 投影：正規化座標 → 畸變 → 像素</figcaption><pre data-start="16" data-hl="18,26"><code>Vec2 distort(const Camera&amp; c, const Vec2&amp; xn) {
+<figure class="code" data-src="vision/src/camera.cpp" data-rev="7cf75654f2d7ab7db7eb6b880d4ca49f73cf01bd"><figcaption><code>vision/src/camera.cpp:16–29</code>（7cf7565）— 投影：正規化座標 → 畸變 → 像素</figcaption><pre data-start="16" data-hl="18,26"><code>Vec2 distort(const Camera&amp; c, const Vec2&amp; xn) {
   const double x = xn.x(), y = xn.y(), r2 = x * x + y * y;
   const double radial = 1 + c.k1 * r2 + c.k2 * r2 * r2;
   return Vec2(x * radial + 2 * c.p1 * x * y + c.p2 * (r2 + 2 * x * x),
@@ -185,7 +185,7 @@ Vec2 undistort(const Camera&amp; c, const Vec2&amp; px) {
 
 <h2 id="s3">3. 標定</h2>
 <p>棋盤格有 7×6 個內角點、間隔 0.06 m。每 5 張影像找一次（<code>findChessboardCorners</code> 加 <code>cornerSubPix</code>），476 張裡找到 347 張；在序列裡平均挑 60 張給 <code>calibrateCamera</code> 擬合，另外平均挑 60 張不參與擬合，用來檢查（留出）。畸變模型照 EuRoC 只估 k1、k2、p1、p2。</p>
-<figure class="code" data-src="vision/src/calib.cpp" data-rev="WORKTREE"><figcaption><code>vision/src/calib.cpp:85–95</code>（工作目錄）— 重投影誤差：用自己的 project()，不用 OpenCV 的</figcaption><pre data-start="85" data-hl="92"><code>std::vector&lt;double&gt; reprojection_errors(const Camera&amp; c, const Checkerboard&amp; b, const std::vector&lt;Corners&gt;&amp; frames,
+<figure class="code" data-src="vision/src/calib.cpp" data-rev="7cf75654f2d7ab7db7eb6b880d4ca49f73cf01bd"><figcaption><code>vision/src/calib.cpp:85–95</code>（7cf7565）— 重投影誤差：用自己的 project()，不用 OpenCV 的</figcaption><pre data-start="85" data-hl="92"><code>std::vector&lt;double&gt; reprojection_errors(const Camera&amp; c, const Checkerboard&amp; b, const std::vector&lt;Corners&gt;&amp; frames,
                                         const std::vector&lt;Eigen::Isometry3d&gt;&amp; T_CB) {
   if (frames.size() != T_CB.size()) throw std::invalid_argument("reprojection_errors: one pose per frame");
   const std::vector&lt;Vec3&gt; P = board_points(b);
@@ -210,7 +210,7 @@ OpenCV 回傳的 RMS 0.2520 px
 <p>流程：兩張影像各抽 2,000 個 ORB 特徵 → 匹配（最近和次近的距離比 &lt; 0.8，而且要雙向一致）→ 去畸變成正規化座標 → 估本質矩陣 → <code>recoverPose</code> 從 E 的四組解裡挑「點在兩台相機前面」的那組。E 只有 5 個自由度：旋轉 3 個、平移方向 2 個，平移的長度從兩張影像看不出來。</p>
 <p>規則在跑之前就定好：MH_01 從第 800 幀（離開起飛前的靜止段）起每 100 幀取一組，第 i 幀配第 i+10 幀（0.5 秒），第 i+20 幀留給 §5 的 PnP。真值是 EuRoC 的 T_WB，相機位姿要再乘 <code>sensor.yaml</code> 的 T_BS。真值基線短於 0.1 m 的 3 組另外列、不算。</p>
 <p>第一次照教科書用一般 RANSAC 跑，26 組的旋轉誤差大多很小，平移方向的誤差中位數卻是 5.3°，只有 12 組在 5° 以內。這是看了結果才改的方法（兩版都記在基線）：先換成 OpenCV 的 MAGSAC++，再用全部內點做一次精修，在 R 和 t/|t| 的 5 個自由度上用 Levenberg-Marquardt 最小化 Sampson 誤差的平方和。RANSAC 的模型只靠 5 個點，精修讓幾百個內點一起決定答案。</p>
-<figure class="code" data-src="vision/src/two_view.cpp" data-rev="WORKTREE"><figcaption><code>vision/src/two_view.cpp:74–89</code>（工作目錄）— 本質矩陣（MAGSAC++）→ recoverPose → 在內點上精修</figcaption><pre data-start="74" data-hl="76,80,89"><code>  // MAGSAC++ (OpenCV's USAC): on MH_01 it halves plain RANSAC's direction
+<figure class="code" data-src="vision/src/two_view.cpp" data-rev="7cf75654f2d7ab7db7eb6b880d4ca49f73cf01bd"><figcaption><code>vision/src/two_view.cpp:74–89</code>（7cf7565）— 本質矩陣（MAGSAC++）→ recoverPose → 在內點上精修</figcaption><pre data-start="74" data-hl="76,80,89"><code>  // MAGSAC++ (OpenCV's USAC): on MH_01 it halves plain RANSAC's direction
   // error (docs/baseline.md step-9)
   const cv::Mat E = cv::findEssentialMat(a, b, 1.0, cv::Point2d(0, 0), cv::USAC_MAGSAC, 0.999, thr, mask);
   // several solutions come stacked (3k x 3); the first is the best
@@ -227,7 +227,7 @@ OpenCV 回傳的 RMS 0.2520 px
     r.R = r.R_ransac, r.t = r.t_ransac;
     refine_relative_pose(&amp;r.R, &amp;r.t, ia, ib);
 </code></pre></figure>
-<figure class="code" data-src="vision/src/geometry.cpp" data-rev="WORKTREE"><figcaption><code>vision/src/geometry.cpp:101–107</code>（工作目錄）— Sampson 誤差：代數誤差除以它對四個座標的梯度長度</figcaption><pre data-start="101" data-hl="106"><code>double sampson_error(const Mat3&amp; R, const Vec3&amp; t, const Vec2&amp; x1, const Vec2&amp; x2) {
+<figure class="code" data-src="vision/src/geometry.cpp" data-rev="7cf75654f2d7ab7db7eb6b880d4ca49f73cf01bd"><figcaption><code>vision/src/geometry.cpp:101–107</code>（7cf7565）— Sampson 誤差：代數誤差除以它對四個座標的梯度長度</figcaption><pre data-start="101" data-hl="106"><code>double sampson_error(const Mat3&amp; R, const Vec3&amp; t, const Vec2&amp; x1, const Vec2&amp; x2) {
   const Mat3 E = skew(t.normalized()) * R;
   const Vec3 a = x1.homogeneous(), b = x2.homogeneous();
   const Vec3 Ea = E * a, Etb = E.transpose() * b;
@@ -416,7 +416,7 @@ OpenCV 回傳的 RMS 0.2520 px
 <li><b>純旋轉</b>：t = 0，E = [t]×R 退化成 0，平移方向沒有意義。所有點都滿足 x₂ ∝ K R K⁻¹ x₁，正好是一個單應矩陣，從 K⁻¹HK 就能拿到 R。</li>
 <li><b>共平面</b>：所有點滿足同一個 H = K(R + t nᵀ/d)K⁻¹。8 點法的 9×9 系統多出一個（近）零空間；5 點法在理論上不退化，但平面時有兩組都說得通的解。H 可以拆成最多四組 (R, t, n)，用「點在兩台相機前面」篩掉不可能的。</li>
 </ul>
-<figure class="code" data-src="vision/src/two_view.cpp" data-rev="WORKTREE"><figcaption><code>vision/src/two_view.cpp:215–230</code>（工作目錄）— 單應矩陣：純旋轉取最近的旋轉；平面時分解並篩選</figcaption><pre data-start="215" data-hl="216,227,230"><code>    // pure rotation: H = K R K^-1 up to scale; the nearest rotation to K^-1 H K
+<figure class="code" data-src="vision/src/two_view.cpp" data-rev="7cf75654f2d7ab7db7eb6b880d4ca49f73cf01bd"><figcaption><code>vision/src/two_view.cpp:215–230</code>（7cf7565）— 單應矩陣：純旋轉取最近的旋轉；平面時分解並篩選</figcaption><pre data-start="215" data-hl="216,227,230"><code>    // pure rotation: H = K R K^-1 up to scale; the nearest rotation to K^-1 H K
     Mat3 M = Km.inverse() * He * Km;
     M /= std::cbrt(M.determinant());
     Eigen::JacobiSVD&lt;Mat3&gt; svd(M, Eigen::ComputeFullU | Eigen::ComputeFullV);
