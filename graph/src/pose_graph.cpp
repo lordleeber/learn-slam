@@ -92,6 +92,7 @@ Solution solve(const Config& c, bool with_loop) {
   const gtsam::Marginals m(g, est);
   s.end_cov = m.marginalCovariance(c.steps);
   s.start_cov = m.marginalCovariance(0);
+  s.mid_cov = m.marginalCovariance(c.steps / 2);
   const Pose2& e = s.estimate.back();
   s.end_position_error = (e.translation() - t.back().translation()).norm();
   s.end_heading_error = std::abs(Pose2::Logmap(e.between(t.back()))(2));

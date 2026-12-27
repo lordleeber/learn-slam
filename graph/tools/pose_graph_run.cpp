@@ -50,10 +50,11 @@ std::string mat(const Eigen::Matrix3d& m) {
 }
 
 std::string solution(const Solution& s) {
-  const Eigen::Vector3d sd = s.end_cov.diagonal().cwiseSqrt();
+  const Eigen::Vector3d sd = s.end_cov.diagonal().cwiseSqrt(), md = s.mid_cov.diagonal().cwiseSqrt();
   return "{\"end_position_error_m\": " + num(s.end_position_error) +
          ", \"end_heading_error_deg\": " + num(s.end_heading_error * 180 / M_PI) +
          ", \"end_sigma\": [" + num(sd[0]) + ", " + num(sd[1]) + ", " + num(sd[2] * 180 / M_PI) + "]" +
+         ", \"mid_sigma\": [" + num(md[0]) + ", " + num(md[1]) + ", " + num(md[2] * 180 / M_PI) + "]" +
          ", \"end_sigma_units\": \"m, m, deg\", \"end_cov\": " + mat(s.end_cov) +
          ", \"end_cov_det\": " + num(s.end_cov.determinant()) + ", \"end_nees\": " + num(s.end_nees) +
          ", \"iterations\": " + std::to_string(s.iterations) + ", \"initial_error\": " + num(s.initial_error) +

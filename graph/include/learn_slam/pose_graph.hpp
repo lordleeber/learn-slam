@@ -44,6 +44,7 @@ struct Solution {
   std::vector<gtsam::Pose2> initial;   // dead reckoning: x_0 composed with every z_k
   Eigen::Matrix3d end_cov;             // marginal covariance of x_N
   Eigen::Matrix3d start_cov;           // marginal covariance of x_0
+  Eigen::Matrix3d mid_cov;             // marginal covariance of x_{N/2}, across the circle
   double end_position_error = 0;       // |t(x_N) - t(truth_N)|, m
   double end_heading_error = 0;        // |wrapped theta difference|, rad
   double end_nees = 0;                 // d^T end_cov^-1 d, d = Log(est_N^-1 truth_N)

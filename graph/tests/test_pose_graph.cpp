@@ -106,8 +106,12 @@ TEST(PoseGraph, WithLoopTheCovarianceIsTheInverseHessianAtTheEstimate) {
   gtsam::Ordering order;
   for (int k = 0; k <= c.steps; ++k) v.insert(k, s.estimate[k]), order.push_back(k);
   const Eigen::MatrixXd H = g.linearize(v)->hessian(order).first;
-  const Eigen::Matrix3d ref = H.inverse().block<3, 3>(3 * c.steps, 3 * c.steps);
+  const Eigen::MatrixXd Hinv = H.inverse();
+  const Eigen::Matrix3d ref = Hinv.block<3, 3>(3 * c.steps, 3 * c.steps);
   EXPECT_LT((s.end_cov - ref).norm(), 1e-9 * ref.norm()) << "\n" << s.end_cov << "\n\n" << ref;
+  const int m = c.steps / 2;
+  const Eigen::Matrix3d mid = Hinv.block<3, 3>(3 * m, 3 * m);
+  EXPECT_LT((s.mid_cov - mid).norm(), 1e-9 * mid.norm());
 }
 
 TEST(PoseGraph, TheLoopEdgeShrinksErrorAndCovariance) {

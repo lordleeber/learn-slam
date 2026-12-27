@@ -66,6 +66,8 @@ def test_acceptance_loop_edge_changes_recorded(pose_graph):
     assert c["end_position_error_m"] < o["end_position_error_m"]
     assert all(a < b for a, b in zip(c["end_sigma"], o["end_sigma"]))
     assert c["end_cov_det"] < o["end_cov_det"]
+    # and so does the pose across the circle from the loop (x_{N/2})
+    assert all(a < b for a, b in zip(c["mid_sigma"], o["mid_sigma"]))
     # without the loop the optimum is dead reckoning: nothing to correct
     assert o["final_error"] < 1e-9 and c["final_error"] < c["initial_error"]
 
