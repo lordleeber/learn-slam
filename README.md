@@ -16,7 +16,8 @@
 | 5 | 完美視覺：Gazebo 真值走 EKF2 外部視覺，關 GPS 定點 | 完成。定點 60 秒連續 5 次，機體漂移中位數 1.8～2.0 mm、最大 4.5 mm（SLAM 版本的上限）；step-4 的 0.12 s 是 `EKF2_GPS_DELAY` 預設 110 ms |
 | 6 | SO(3)/SE(3) 手刻與測試 | 完成。10,000 組旋轉向量 `log(exp(φ))` 最大誤差 1.5e-15、和 Sophus 一致；右 Jacobian 對數值微分相對誤差最大 3.7e-11 |
 | 7 | 高斯牛頓／LM 手刻，Ceres 解 BAL | 完成。手刻 GN 和 Ceres 的最小平方解差 2.6e-11；BAL 平均重投影誤差 6.72 → 0.42 px。第一條驗收依 poyi 的選擇改成對 Ceres 解比（見 ROADMAP step-7） |
-| 8–20 | 見 ROADMAP §6 | 未開始 |
+| 8 | GTSAM 位姿圖與邊緣化 | 完成。一圈 2D 里程計加一條迴環邊：終點誤差 0.558 → 0.035 m、終點 σ 0.44 m → 0.02 m；手算 3 變數 Schur 補和程式差 1.7e-15 |
+| 9–20 | 見 ROADMAP §6 | 未開始 |
 
 step-1 已驗證與未驗證的部分：
 
@@ -84,6 +85,14 @@ step-7 已驗證與未驗證的部分：
 | BAL 官網的原檔、更大的 BAL 問題 | 沒驗：官網從雲端容器連不到 |
 | Ceres 角軸旋轉在 θ ≈ 1e-10～1e-8 的導數不準 | 量到了（`docs/baseline.md` step-7 §4）；`bal::rotate` 改用級數 |
 
+step-8 已驗證與未驗證的部分：
+
+| 項目 | 狀態 |
+|---|---|
+| `graph/` 2D 位姿圖（GTSAM LM、`Marginals`、iSAM2） | GoogleTest 全過；協方差對一階傳播、反 Hessian 一致到 1e-9，500 次 Monte Carlo NEES 平均 2.93～2.94 |
+| 3 變數 Schur 補手算 | 和程式、GTSAM 差 < 2e-15 |
+| 錯誤迴環、robust kernel、公開位姿圖資料集、iSAM2 耗時 | 還沒做 |
+
 ## 快速開始
 
 在 repo 根目錄：
@@ -112,6 +121,7 @@ scripts/run_sitl_perfect_ev_hold.sh       # step-5：真值當外部視覺、關
 .venv/bin/python tools/sitl_ev_report.py out/sitl_ev_hold        # 融合旗標、漂移、估計誤差（PX4 的 ULog）
 scripts/build_lie.sh && build/lie/lie_tests && build/lie/lie_check   # step-6：SO(3)/SE(3) 手刻、對 Sophus 的測試、驗收數字
 scripts/build_optim.sh && build/optim/optim_tests && build/optim/curve_fit_run && scripts/run_bal.sh   # step-7：GN／LM 手刻、Ceres 解 BAL
+scripts/build_graph.sh && build/graph/graph_tests && build/graph/pose_graph_run && build/graph/schur_check   # step-8：GTSAM 位姿圖、Schur 補
 ```
 
 評估一條軌跡（對齊方式一定要指定：`none`、`se3`、`sim3`）：
@@ -134,6 +144,7 @@ scripts/build_optim.sh && build/optim/optim_tests && build/optim/curve_fit_run &
 | `patches/` | 對第三方原始碼的本地修改：`orbslam3/0001～0005`（GPLv3）、`px4/0001`（airframe 4090，BSD-3） |
 | `lie/` | step-6 的 SO(3)/SE(3) 手刻（C++17）：`include/learn_slam/lie.hpp`、`src/lie.cpp`、GoogleTest 測試、`lie_check`、`lie_naive` |
 | `optim/` | step-7：手刻 GN／LM（`curve_fit`）與 Ceres 解 BAL（`bal`），C++17；GoogleTest 測試、`curve_fit_run`、`bal_solve` |
+| `graph/` | step-8：GTSAM 2D 位姿圖（`pose_graph`）與手刻 Schur 補（`schur`），C++17；GoogleTest 測試、`pose_graph_run`、`schur_check` |
 | `sim/` | Gazebo 模型：`models/x500_stereo`（x500＋雙目＋自己的 IMU） |
 | `ros2/` | ROS 2 package：`learn_slam_orbslam3`（ORB-SLAM3 薄 wrapper，影像＋IMU 進、odometry 出） |
 | `docs/` | `baseline.md`（append-only 基線紀錄）、教學頁 `index.html`、`stepNN.html` |

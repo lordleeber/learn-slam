@@ -118,7 +118,7 @@ summary{cursor:pointer;font-weight:600}
 </head>
 <body>
 <div class="wrap">
-<nav class="book"><a href="index.html">↑ 目錄</a><a href="step06.html">← Step 6</a><span class="off">Step 8（還沒寫）→</span></nav>
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step06.html">← Step 6</a><a href="step08.html">Step 8 →</a></nav>
 
 <span class="badge">Step 7</span>
 <h1>高斯牛頓與 Levenberg–Marquardt 手刻，再用 Ceres 解一個真的 BA 問題</h1>
@@ -515,7 +515,7 @@ SPARSE_NORMAL_CHOLESKY   mean reprojection 6.7173 -&gt; 0.4228 px (15.9x), 7 ite
 <details><summary>4. Schur 補為什麼對 BA 特別有效？</summary><p>點和點之間沒有殘差相連，H 的點區塊是 3×3 的區塊對角，反矩陣幾乎不花成本；剩下的系統只和相機數有關（這裡 144 維），比 66,462 維小得多。</p></details>
 <details><summary>5. 什麼時候該用 SPARSE_SCHUR 而不是 DENSE_SCHUR？</summary><p>相機多到 Schur 補後的系統大、而且稀疏時（大多數相機之間沒有共同看到的點），通常是幾百台以上。16 台時稠密分解最快。</p></details>
 
-<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step06.html">← Step 6</a><span class="off">Step 8（還沒寫）→</span></nav>
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step06.html">← Step 6</a><a href="step08.html">Step 8 →</a></nav>
 </div>
 <script>
 // Line numbers for source excerpts: line i of an excerpt shows (data-start + i),

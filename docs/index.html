@@ -225,7 +225,8 @@ cd learn-slam</pre></div>
 <a class="card" href="step05.html"><b>Step 5　完美視覺：真值走 EKF2 外部視覺，關 GPS 定點</b>SLAM 接進來之前，先用 Gazebo 的真值當外部視覺、關掉 GPS，定點 60 秒只漂幾毫米（上限）；找出 step-4 那 0.12 秒的原因。</a>
 <a class="card" href="step06.html"><b>Step 6　SO(3)/SE(3) 手刻與測試</b>不用函式庫寫出 exp、log、伴隨與左右 Jacobian，拿 Sophus 當對方規格測 10,000 組；真正難的是接近 0 和接近 π 的數值，還順便抓到 Sophus 自己的一個誤差。</a>
 <a class="card" href="step07.html"><b>Step 7　高斯牛頓／LM 手刻，Ceres 解 BAL</b>自己寫 GN 和 LM，看 LM 怎麼從 GN 會溢位的起點收斂；再用 Ceres 解 16 台相機的 BAL，看 Schur 補為什麼是 BA 的標準做法。順便發現「收斂誤差」量到的其實是雜訊。</a>
-<div class="card off"><b>Step 8　GTSAM 位姿圖與邊緣化</b>還沒寫</div>
+<a class="card" href="step08.html"><b>Step 8　GTSAM 位姿圖與邊緣化</b>一圈 2D 里程計加一條迴環邊，看終點誤差和邊緣協方差怎麼變；再手算一個 3 變數的 Schur 補，看邊緣化其實就是高斯消去。</a>
+<div class="card off"><b>Step 9　相機模型、標定、兩視圖幾何</b>還沒寫</div>
 </div>
 
 <nav class="book bottom"><span><a href="index.html">↑ 目錄</a></span><span class="off">← 沒有上一章</span><a href="step01.html">Step 1 →</a></nav>

@@ -384,12 +384,21 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 **目標**：用因子圖表達 SLAM，理解迴環邊與邊緣協方差。
 
 **內容**
-- [ ] 參考 [Factor Graphs for Robot Perception](https://www.cs.cmu.edu/~kaess/pub/Dellaert17fnt.html)、[iSAM2](https://www.cs.cmu.edu/~kaess/pub/Kaess12ijrr.html)、[GTSAM 教學](https://doc-gtsam.readthedocs.io/en/latest/Tutorials.html)
-- [ ] 2D 位姿圖：一圈里程計 ＋ 一條迴環邊
+- [x] 參考 [Factor Graphs for Robot Perception](https://www.cs.cmu.edu/~kaess/pub/Dellaert17fnt.html)、[iSAM2](https://www.cs.cmu.edu/~kaess/pub/Kaess12ijrr.html)、[GTSAM 教學](https://doc-gtsam.readthedocs.io/en/latest/Tutorials.html)：用法和 GTSAM 4.3 原始碼附的 `Pose2SLAMExample.cpp` 相同；iSAM2 只拿來和批次結果對照。沒有逐頁核對式號，協方差由測試對一階傳播、反 Hessian 與 Monte Carlo 驗過
+- [x] 2D 位姿圖：一圈里程計 ＋ 一條迴環邊（`graph/src/pose_graph.cpp`：半徑 5 m、36 步；`graph/src/schur.cpp`：Schur 補）
 
 **驗收標準**
 - 加迴環前後終點誤差與 `Marginals` 協方差的變化記入基線。
 - 手算一個 3 變數的 Schur 補，與程式結果一致到 1e-9。
+
+**實作筆記（2026-12-27）**
+- C++17，放在 `graph/`，`scripts/build_graph.sh` 建到 `build/graph`；GTSAM 是對方規格，它的 `Marginals` 另用一階傳播、反 Hessian 與 Monte Carlo NEES 對照。
+- `scripts/third_party.lock` 的 gtsam 加 `CMAKE_INSTALL_RPATH=$ORIGIN`：原本裝好的 `libgtsam.so` 找不到自己的 `libmetis-gtsam.so`。
+- 加迴環後終點的 σ 幾乎等於迴環邊的 σ；最不確定的是半圈處。
+
+**驗收狀態（2026-12-27，雲端容器，詳見 `docs/baseline.md` step-8 段）**
+- [x] 終點誤差 0.558 → 0.035 m；`Marginals` 終點 σ 0.442/0.358 m、3.00° → 0.020/0.020 m、0.199°（半圈處 0.308/0.257 m、2.12° → 0.212/0.156 m、1.32°），已記入基線；500 次 Monte Carlo 的 NEES 平均 2.93、2.94。
+- [x] 3 變數 Schur 補手算 x3 的邊緣資訊 9/11，程式差 1.7e-15、GTSAM 差 1.8e-15。
 
 ### step-9：相機模型、標定、兩視圖幾何
 
@@ -398,6 +407,7 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 **內容**
 - [ ] 用 EuRoC 標定序列或自己的相機標定；參考 [Kalibr](https://github.com/ethz-asl/kalibr)、[Multiple View Geometry](https://www.cambridge.org/core_title/gb/237911)
 - [ ] EuRoC 兩影格：匹配 → RANSAC 本質矩陣 → R, t → 三角化 → PnP
+- [ ] 順帶（step-8 自審排過來）：`tests/test_lie.py`、`tests/test_optim.py` 的 GoogleTest 若當掉沒寫出 XML，pytest 只報解析錯誤；改成先確認 XML 存在，否則印出程式輸出（`tests/test_graph.py` 已這樣做）
 
 **驗收標準**
 - 標定平均重投影誤差 < 0.5 px。
