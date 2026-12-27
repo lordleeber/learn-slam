@@ -151,7 +151,7 @@ summary{cursor:pointer;font-weight:600}
 <tr><td>右／左 Jacobian</td><td>Exp(x + δ) ≈ Exp(x)·Exp(Jr(x)·δ)（右）、≈ Exp(Jl(x)·δ)·Exp(x)（左）</td><td>每一個 SLAM 優化問題的導數都會用到（§5）</td></tr>
 </table></div></div>
 
-<div class="box"><b>這一章停在哪個版本</b>還沒合併：章裡的節錄取自 <code>step-6</code> 分支。合併後會改成釘在合併 commit。</div>
+<div class="box"><b>這一章停在哪個版本</b>step-6 的合併 commit <code>c4679bb</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout c4679bb</code>。</div>
 
 <div class="box warn"><b>這一章的數字是在哪台機器量的</b>和前幾章同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、沒有 GPU），g++ 13.3.0、Eigen 3.4.0、GoogleTest 1.14.0、Sophus 1.24.6。這一步只用 CPU，沒有裝新東西（Sophus 從 step-1 就照鎖定檔建好了）。</div>
 
@@ -160,7 +160,7 @@ summary{cursor:pointer;font-weight:600}
 <p>做法照 ROADMAP：先拿 Sophus 當「對方的規格」寫測試，再實作。實作只用 Eigen 當矩陣型別，不用它的 <code>AngleAxis</code>、四元數或矩陣指數。</p>
 
 <h2 id="s2">2. 介面與慣例</h2>
-<figure class="code" data-src="lie/include/learn_slam/lie.hpp" data-rev="WORKTREE"><figcaption><code>lie/include/learn_slam/lie.hpp:6–13</code>（工作目錄）— 慣例和 Sophus 1.24 一樣，測試才能直接比</figcaption><pre data-start="6" data-hl="9,11,12"><code>// Conventions (the same as Sophus 1.24, which the tests use as the other
+<figure class="code" data-src="lie/include/learn_slam/lie.hpp" data-rev="c4679bb065b7653d3348c3980de27e00cd82d02d"><figcaption><code>lie/include/learn_slam/lie.hpp:6–13</code>（c4679bb）— 慣例和 Sophus 1.24 一樣，測試才能直接比</figcaption><pre data-start="6" data-hl="9,11,12"><code>// Conventions (the same as Sophus 1.24, which the tests use as the other
 // side's specification):
 //   SO(3): R = Exp(phi), phi in R^3, theta = |phi|; Log returns |phi| &lt;= pi.
 //   SE(3): T = [R t; 0 1] as a 4x4 matrix; tangent xi = [rho; phi]
@@ -182,7 +182,7 @@ summary{cursor:pointer;font-weight:600}
   1e-06    8.9e-05          7.8e-05         
   1e-08    1.0e+00          1.0e+00         </pre></div>
 <p>θ = 1e-8 時 cos θ 捨入成剛好 1，(1 − cos θ)/θ² 算出 0，正確值是 0.5。所以 θ &lt; 0.25 時改用 Taylor 級數，一項一項加到下一項小於 1e-17 為止：</p>
-<figure class="code" data-src="lie/src/lie.cpp" data-rev="WORKTREE"><figcaption><code>lie/src/lie.cpp:19–40</code>（工作目錄）— 一個通用的級數：sum (-1)^k x^2k num(k) / (2k+m)!</figcaption><pre data-start="19" data-hl="35,38,39,40"><code>template &lt;class Num&gt;
+<figure class="code" data-src="lie/src/lie.cpp" data-rev="c4679bb065b7653d3348c3980de27e00cd82d02d"><figcaption><code>lie/src/lie.cpp:19–40</code>（c4679bb）— 一個通用的級數：sum (-1)^k x^2k num(k) / (2k+m)!</figcaption><pre data-start="19" data-hl="35,38,39,40"><code>template &lt;class Num&gt;
 double series(double x2, int m, Num num) {
   double fact = 1.0;
   for (int i = 2; i &lt;= m; ++i) fact *= i;   // m!
@@ -205,7 +205,7 @@ double coefA(double t) { return t &lt; kSmall ? series(t * t, 1, one) : std::sin
 double coefB(double t) { return t &lt; kSmall ? series(t * t, 2, one) : (1 - std::cos(t)) / (t * t); }
 double coefC(double t) { return t &lt; kSmall ? series(t * t, 3, one) : (t - std::sin(t)) / (t * t * t); }
 </code></pre></figure>
-<figure class="code" data-src="lie/src/lie.cpp" data-rev="WORKTREE"><figcaption><code>lie/src/lie.cpp:78–82</code>（工作目錄）— Exp：Rodrigues</figcaption><pre data-start="78" data-hl="81"><code>Mat3 Exp(const Vec3&amp; phi) {
+<figure class="code" data-src="lie/src/lie.cpp" data-rev="c4679bb065b7653d3348c3980de27e00cd82d02d"><figcaption><code>lie/src/lie.cpp:78–82</code>（c4679bb）— Exp：Rodrigues</figcaption><pre data-start="78" data-hl="81"><code>Mat3 Exp(const Vec3&amp; phi) {
   const double t = phi.norm();
   const Mat3 K = hat(phi);
   return Mat3::Identity() + coefA(t) * K + coefB(t) * K * K;
@@ -266,7 +266,7 @@ double coefC(double t) { return t &lt; kSmall ? series(t * t, 3, one) : (t - std
 <figcaption>圖 6.1 — 接近 π 時 Log 的誤差（對數座標）。課本公式從 π − 1e-2 的 1e-11 一路變大，π − 1e-8 時到 2.6e8，π − 1e-10 起軸完全錯掉（誤差約 π）；這裡的實作一直在 1e-15 附近。產生方式：<code>fig_step06.py</code>（放在教學頁的產生器旁，不在 repo 裡）。</figcaption>
 </figure>
 <p>修法有兩件：角度改用 <code>atan2(|vee(R)|, (tr R − 1)/2)</code>，在整個 [0, π] 都準；接近 π 時，軸改從 R 的<b>對稱部分</b>拿：(R + Rᵀ)/2 − cos θ·I = (1 − cos θ)·a·aᵀ，這時 1 − cos θ ≈ 2，取對角最大的那一欄就是 a 的倍數，正負號再看 vee(R)（它還是 sin θ·a，只是很小）。</p>
-<figure class="code" data-src="lie/src/lie.cpp" data-rev="WORKTREE"><figcaption><code>lie/src/lie.cpp:84–102</code>（工作目錄）— Log：atan2 取角度，接近 π 時從對稱部分取軸</figcaption><pre data-start="84" data-hl="89,97,100"><code>Vec3 Log(const Mat3&amp; R) {
+<figure class="code" data-src="lie/src/lie.cpp" data-rev="c4679bb065b7653d3348c3980de27e00cd82d02d"><figcaption><code>lie/src/lie.cpp:84–102</code>（c4679bb）— Log：atan2 取角度，接近 π 時從對稱部分取軸</figcaption><pre data-start="84" data-hl="89,97,100"><code>Vec3 Log(const Mat3&amp; R) {
   // w = vee of the antisymmetric part = sin(theta) * axis
   const Vec3 w = vee(R);
   const double s = w.norm();
@@ -290,7 +290,7 @@ double coefC(double t) { return t &lt; kSmall ? series(t * t, 3, one) : (t - std
 
 <h2 id="s5">5. Jacobian 與 SE(3)</h2>
 <p>SO(3) 的右 Jacobian 和它的反矩陣：</p>
-<figure class="code" data-src="lie/src/lie.cpp" data-rev="WORKTREE"><figcaption><code>lie/src/lie.cpp:106–120</code>（工作目錄）— Jr = I − B[φ]× + C[φ]×²；Jl(φ) = Jr(−φ)</figcaption><pre data-start="106" data-hl="109,117"><code>Mat3 Jr(const Vec3&amp; phi) {
+<figure class="code" data-src="lie/src/lie.cpp" data-rev="c4679bb065b7653d3348c3980de27e00cd82d02d"><figcaption><code>lie/src/lie.cpp:106–120</code>（c4679bb）— Jr = I − B[φ]× + C[φ]×²；Jl(φ) = Jr(−φ)</figcaption><pre data-start="106" data-hl="109,117"><code>Mat3 Jr(const Vec3&amp; phi) {
   const double t = phi.norm();
   const Mat3 K = hat(phi);
   return Mat3::Identity() - coefB(t) * K + coefC(t) * K * K;
@@ -307,7 +307,7 @@ Mat3 JrInv(const Vec3&amp; phi) {
 Mat3 JlInv(const Vec3&amp; phi) { return JrInv(-phi); }
 </code></pre></figure>
 <p>SE(3) 的 Exp 是 R = Exp(φ)、t = Jl(φ)·ρ；它的 Jacobian 是一個 6×6 的上三角區塊矩陣，對角是 SO(3) 的 Jacobian，右上角是 Barfoot 的 Q 矩陣。Q 有三個係數，第三個 (2θ − 3 sin θ + θ cos θ)/(2θ⁵) 消去得最嚴重：直接算時相對誤差在 θ = 0.1 是 8.9e-11、0.01 是 1.7e-6、0.001 是 1.8e-3（拿 long double 的級數對照）。同樣在 θ &lt; 0.25 換成級數 Σ(−1)ᵏ(k+1)θ²ᵏ/(2k+5)!。</p>
-<figure class="code" data-src="lie/src/lie.cpp" data-rev="WORKTREE"><figcaption><code>lie/src/lie.cpp:127–133</code>（工作目錄）— Q(ρ, φ)：SE(3) 左 Jacobian 的右上角</figcaption><pre data-start="127" data-hl="131,132"><code>Mat3 Q(const Vec3&amp; rho, const Vec3&amp; phi) {
+<figure class="code" data-src="lie/src/lie.cpp" data-rev="c4679bb065b7653d3348c3980de27e00cd82d02d"><figcaption><code>lie/src/lie.cpp:127–133</code>（c4679bb）— Q(ρ, φ)：SE(3) 左 Jacobian 的右上角</figcaption><pre data-start="127" data-hl="131,132"><code>Mat3 Q(const Vec3&amp; rho, const Vec3&amp; phi) {
   const double t = phi.norm();
   const Mat3 P = so3::hat(phi), Rh = so3::hat(rho);
   const Mat3 PR = P * Rh, RP = Rh * P, PRP = P * Rh * P;
@@ -318,7 +318,7 @@ Mat3 JlInv(const Vec3&amp; phi) { return JrInv(-phi); }
 
 <h2 id="s6">6. 測試：先寫、先紅</h2>
 <p>測試集固定種子，三組共 10,000 個旋轉向量：一般 7,000 組（方向在球面上均勻、|φ| 在 [0, π) 均勻）、接近 0 1,500 組（|φ| = 10^u，u 在 [−12, −2]）、接近 π 1,500 組（|φ| = π − 10^u）。SE(3) 用同樣的 φ，配 20 m 立方體裡的平移。Jacobian 用中心差分對照：</p>
-<figure class="code" data-src="lie/tests/samples.hpp" data-rev="WORKTREE"><figcaption><code>lie/tests/samples.hpp:58–67</code>（工作目錄）— 右 Jacobian 的定義直接寫成差分，h = 1e-5</figcaption><pre data-start="58" data-hl="64"><code>inline Mat3 numeric_jr_so3(const Vec3&amp; phi, double h = 1e-5) {
+<figure class="code" data-src="lie/tests/samples.hpp" data-rev="c4679bb065b7653d3348c3980de27e00cd82d02d"><figcaption><code>lie/tests/samples.hpp:58–67</code>（c4679bb）— 右 Jacobian 的定義直接寫成差分，h = 1e-5</figcaption><pre data-start="58" data-hl="64"><code>inline Mat3 numeric_jr_so3(const Vec3&amp; phi, double h = 1e-5) {
   Mat3 J;
   const Mat3 Rt = so3::Exp(phi).transpose();
   for (int i = 0; i &lt; 3; ++i) {
@@ -350,7 +350,7 @@ Mat3 JlInv(const Vec3&amp; phi) { return JrInv(-phi); }
 [==========] 16 tests from 2 test suites ran. (266 ms total)
 [  PASSED  ] 16 tests.</pre></div>
 <p>有一個測試一開始沒過：SE(3) 的 Exp 和 Sophus 差了 2.9e-8，超過當時寫的 1e-10。到底是誰錯？拿第三方來判：<code>hat(ξ)</code> 的矩陣指數直接用冪級數算（long double、80 項）。這裡的實作和它差 1.5e-15，Sophus 差 8.1e-8。原因在 Sophus 1.24.6 的 <code>SO3::leftJacobian</code>：θ ≥ 1e-10 都照公式算 (1 − cos θ)/θ²，就是 §3 那張表 θ = 1e-8 的那一列。平移乘上 16 m，誤差就到 1e-7 的量級。測試因此分成兩個：對冪級數 1e-12·(1 + |ρ|)，對 Sophus 放寬到 1e-8·(1 + |ρ|)，並把原因寫在測試裡。</p>
-<figure class="code" data-src="lie/tests/test_lie.cpp" data-rev="WORKTREE"><figcaption><code>lie/tests/test_lie.cpp:125–131</code>（工作目錄）— 「和對方規格一致」也要知道對方哪裡不準</figcaption><pre data-start="125" data-hl="127"><code>TEST(SE3, HatVeeAndExpMatchSophus) {
+<figure class="code" data-src="lie/tests/test_lie.cpp" data-rev="c4679bb065b7653d3348c3980de27e00cd82d02d"><figcaption><code>lie/tests/test_lie.cpp:125–131</code>（c4679bb）— 「和對方規格一致」也要知道對方哪裡不準</figcaption><pre data-start="125" data-hl="127"><code>TEST(SE3, HatVeeAndExpMatchSophus) {
   // Sophus 1.24.6 computes (1 - cos t) / t^2 as written down to t = 1e-10;
   // at t ~ 1e-8 cos t rounds to exactly 1 and the coefficient comes out 0
   // or ~1.1 instead of 0.5, so its translation is off by up to ~5e-9 * |rho|
