@@ -431,13 +431,23 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 **目標**：理解 IMU 誤差模型、純積分的發散、預積分與零偏一階修正。
 
 **內容**
-- [ ] 參考 [On-Manifold Preintegration](https://arxiv.org/abs/1512.02363)、[Kalibr IMU 雜訊模型](https://github.com/ethz-asl/kalibr/wiki/camera-imu-calibration)
-- [ ] EuRoC IMU 從真值起點純積分；實作預積分，以 GTSAM `PreintegratedImuMeasurements` 為對方規格寫測試
+- [x] 參考 [On-Manifold Preintegration](https://arxiv.org/abs/1512.02363)、[Kalibr IMU 雜訊模型](https://github.com/ethz-asl/kalibr/wiki/camera-imu-calibration)：Manifold 寫法照論文的離散式，Tangent 寫法照 GTSAM 4.3 的 `TangentPreintegration`；沒有逐頁核對式號，每個量都由測試對 GTSAM 與重新積分驗過。Kalibr 的雜訊參數（EuRoC `imu0/sensor.yaml`）只拿來設 GTSAM 的協方差，協方差本身沒驗
+- [x] EuRoC IMU 從真值起點純積分；實作預積分，以 GTSAM `PreintegratedImuMeasurements` 為對方規格寫測試（`imu/src/imu.cpp`；這個 GTSAM 的 `PreintegratedImuMeasurements` 是 Tangent 版本，所以兩種寫法都做、各自對 GTSAM 的那一個）
 
 **驗收標準**
 - 純積分位置誤差隨時間曲線記入基線。
 - 預積分 ΔR、Δv、Δp 與 GTSAM 差異 < 1e-6。
 - 零偏改 0.01 rad/s 時，一階修正與重新積分的差距記入基線。
+
+**實作筆記（2026-12-27）**
+- C++17，放在 `imu/`，`scripts/build_imu.sh` 建到 `build/imu`；SO(3) 用 step-6 的 `lie/`（直接編進來），GTSAM 只在測試與工具裡當對方規格。
+- 這個 GTSAM 是用 `GTSAM_TANGENT_PREINTEGRATION` 建的，`PreintegratedImuMeasurements` 是 θ 在切空間累積的 Tangent 版本，和論文的 Manifold 寫法 1 秒差 0.0014°；兩種都寫了。
+- 不扣零偏時純積分 10 秒就差 124 m：陀螺零偏讓重力漏進水平，跟 t³ 長。
+
+**驗收狀態（2026-12-27，雲端容器，詳見 `docs/baseline.md` step-10 段）**
+- [x] 純積分（MH_01，5 個起點、60 秒）：用真值零偏時 10 秒 0.99～2.29 m、60 秒 69～330 m；不扣零偏 10 秒 124～132 m。曲線記入基線。
+- [x] 預積分對 GTSAM：Tangent 對 `PreintegratedImuMeasurements` 最大 2.9e-13，Manifold 對 `ManifoldPreintegration` 最大 1.0e-12（0.1～5 秒視窗）。
+- [x] 陀螺零偏改 0.01 rad/s：1 秒視窗一階修正對重新積分 ΔR 3.3e-5°（Tangent）、Δv 1.6e-4 m/s、Δp 4.1e-5 m；0.1～5 秒都記入基線。
 
 ### step-11：雙目 VO
 

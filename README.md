@@ -18,7 +18,8 @@
 | 7 | 高斯牛頓／LM 手刻，Ceres 解 BAL | 完成。手刻 GN 和 Ceres 的最小平方解差 2.6e-11；BAL 平均重投影誤差 6.72 → 0.42 px。第一條驗收依 poyi 的選擇改成對 Ceres 解比（見 ROADMAP step-7） |
 | 8 | GTSAM 位姿圖與邊緣化 | 完成。一圈 2D 里程計加一條迴環邊：終點誤差 0.558 → 0.035 m、終點 σ 0.44 m → 0.02 m；手算 3 變數 Schur 補和程式差 1.7e-15 |
 | 9 | 相機模型、標定、兩視圖幾何 | 完成。標定留出影像平均重投影誤差 0.18 px；MH_01 兩影格 26 組 R 全部 < 1°、t 方向中位數 2.1°（92% < 5°）；t 方向那條驗收依實測改寫過（見 ROADMAP step-9）；純旋轉、共平面時哪個模型失敗已記錄 |
-| 10–20 | 見 ROADMAP §6 | 未開始 |
+| 10 | IMU 積分與預積分 | 完成。MH_01 純積分用真值零偏時 10 秒差 1～2.3 m、60 秒 69～330 m；手寫預積分兩種寫法對 GTSAM 差 ≤ 1e-12；陀螺零偏改 0.01 rad/s，1 秒視窗一階修正對重新積分 Δp 差 4e-5 m |
+| 11–20 | 見 ROADMAP §6 | 未開始 |
 
 step-1 已驗證與未驗證的部分：
 
@@ -104,6 +105,14 @@ step-9 已驗證與未驗證的部分：
 | MH_01 兩影格（26 組） | R 全部 < 1°；t 方向 24/26 < 5°，兩組超過的原因查過（轉得快、場景遠）；每 10 幀一組 255 組的分布記在基線 |
 | 雙目外參、相機-IMU 標定、Kalibr、AprilGrid 序列、自己的相機 | 還沒做 |
 
+step-10 已驗證與未驗證的部分：
+
+| 項目 | 狀態 |
+|---|---|
+| `imu/` 純積分、預積分（Manifold、Tangent）、零偏 Jacobian | GoogleTest 全過；對 GTSAM 4.3 的兩個預積分類別、有限差分的重新積分都驗過 |
+| MH_01 純積分（5 個起點 × 60 秒） | 誤差曲線記在 `docs/baseline.md` step-10 段 |
+| 預積分的雜訊協方差、加速度計零偏在 EuRoC 上的一階修正差距 | 還沒做 |
+
 ## 快速開始
 
 在 repo 根目錄：
@@ -137,6 +146,8 @@ scripts/fetch_euroc_calib.sh cam_checkerboard   # step-9：EuRoC 標定序列（
 scripts/build_vision.sh && build/vision/vision_tests && build/vision/degeneracy_run   # step-9：相機模型、兩視圖幾何、退化場景
 build/vision/calib_run --seq datasets/euroc/calibration/cam_checkerboard --euroc-yaml datasets/euroc/MH_01_easy/mav0/cam0/sensor.yaml
 build/vision/two_view_run --seq datasets/euroc/MH_01_easy   # step-9：兩影格 → R, t → 三角化 → PnP，對真值
+scripts/build_imu.sh && build/imu/imu_tests   # step-10：IMU 純積分與預積分，對 GTSAM
+build/imu/imu_integrate_run --seq datasets/euroc/MH_01_easy && build/imu/preint_run --seq datasets/euroc/MH_01_easy
 ```
 
 評估一條軌跡（對齊方式一定要指定：`none`、`se3`、`sim3`）：
@@ -161,6 +172,7 @@ build/vision/two_view_run --seq datasets/euroc/MH_01_easy   # step-9：兩影格
 | `optim/` | step-7：手刻 GN／LM（`curve_fit`）與 Ceres 解 BAL（`bal`），C++17；GoogleTest 測試、`curve_fit_run`、`bal_solve` |
 | `graph/` | step-8：GTSAM 2D 位姿圖（`pose_graph`）與手刻 Schur 補（`schur`），C++17；GoogleTest 測試、`pose_graph_run`、`schur_check` |
 | `vision/` | step-9：相機模型（`camera`）、EuRoC 讀檔（`euroc`）、三角化與 8 點法與 Sampson 精修（`geometry`）、標定（`calib`）、兩影格與退化場景（`two_view`），C++17；GoogleTest 測試、`calib_run`、`two_view_run`、`degeneracy_run` |
+| `imu/` | step-10：EuRoC IMU 與真值讀檔、純積分、預積分（Manifold、Tangent 兩種寫法）與零偏一階修正，C++17；GoogleTest 測試、`imu_integrate_run`、`preint_run` |
 | `sim/` | Gazebo 模型：`models/x500_stereo`（x500＋雙目＋自己的 IMU） |
 | `ros2/` | ROS 2 package：`learn_slam_orbslam3`（ORB-SLAM3 薄 wrapper，影像＋IMU 進、odometry 出） |
 | `docs/` | `baseline.md`（append-only 基線紀錄）、教學頁 `index.html`、`stepNN.html` |
