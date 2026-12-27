@@ -10,7 +10,9 @@
 // and for SE(3) twists [t; phi] (t uniform in a 20 m cube):
 //   se3_log_exp, se3_exp_vs_series (long-double power series of hat(xi)),
 //   se3_exp_vs_sophus, se3_log_vs_sophus, se3_jr_rel, se3_jl_rel.
+//   nonfinite    how many of those values were NaN or inf (any one fails the test)
 // Usage: lie_check   (prints one JSON object; exit 0)
+#include <cmath>
 #include <cstdio>
 #include <map>
 #include <sophus/se3.hpp>
@@ -30,10 +32,13 @@ int main() {
                         "se3_log_exp", "se3_exp_vs_series", "se3_exp_vs_sophus", "se3_log_vs_sophus", "se3_jr_rel", "se3_jl_rel"};
   std::map<std::string, std::map<std::string, double>> worst;
   std::map<std::string, int> count;
+  std::map<std::string, int> nonfinite;
   auto put = [&](const std::string& g, const char* k, double v) {
     for (const std::string& gg : {g, std::string("all")}) {
       double& w = worst[gg][k];
-      if (v > w) w = v;
+      // a NaN compares false with everything: count it, and let it win (self-review)
+      if (!std::isfinite(v)) ++nonfinite[gg];
+      if (std::isnan(v) || (!std::isnan(w) && v > w)) w = v;   // a NaN stays
     }
   };
   for (size_t i = 0; i < rot.size(); ++i) {
@@ -60,8 +65,14 @@ int main() {
   std::printf("{\n");
   bool first_g = true;
   for (const char* g : {"all", "general", "near_0", "near_pi"}) {
-    std::printf("%s \"%s\": {\"n\": %d", first_g ? "" : ",\n", g, count[g]);
-    for (const char* k : keys) std::printf(", \"%s\": %.3e", k, worst[g][k]);
+    std::printf("%s \"%s\": {\"n\": %d, \"nonfinite\": %d", first_g ? "" : ",\n", g, count[g], nonfinite[g]);
+    for (const char* k : keys) {
+      const double v = worst[g][k];
+      // NaN / Infinity as Python's json module reads them (not valid strict JSON)
+      if (std::isnan(v)) std::printf(", \"%s\": NaN", k);
+      else if (std::isinf(v)) std::printf(", \"%s\": Infinity", k);
+      else std::printf(", \"%s\": %.3e", k, v);
+    }
     std::printf("}");
     first_g = false;
   }

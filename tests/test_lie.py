@@ -8,8 +8,10 @@ acceptance numbers that lie_check prints:
 - the right Jacobian against numeric differentiation: relative error < 1e-6.
 """
 import json
+import math
 import shutil
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 import pytest
 
@@ -17,8 +19,10 @@ from conftest import REPO, SCRIPTS, run
 
 BUILD = REPO / "build" / "lie"
 have = (REPO / "third_party" / "install" / "include" / "sophus" / "so3.hpp").exists() \
+    and Path("/usr/include/gtest/gtest.h").exists() and Path("/usr/include/eigen3/Eigen/Core").exists() \
     and shutil.which("cmake") and shutil.which("ninja")
-pytestmark = pytest.mark.skipif(not have, reason="needs Sophus (setup_third_party.sh sophus), cmake, ninja")
+pytestmark = pytest.mark.skipif(not have, reason="needs Sophus (setup_third_party.sh sophus), "
+                                "libgtest-dev, libeigen3-dev, cmake, ninja-build")
 
 
 @pytest.fixture(scope="module")
@@ -42,13 +46,23 @@ def test_acceptance_numbers(built):
     r = json.loads(p.stdout)
     assert r["all"]["n"] == 10000
     assert {g: r[g]["n"] for g in ("general", "near_0", "near_pi")} == {"general": 7000, "near_0": 1500, "near_pi": 1500}
+    # a NaN would compare false with every bound: lie_check counts them (self-review)
+    assert r["all"]["nonfinite"] == 0, r["all"]
+    limits = {"log_exp": 1e-9, "log_vs_sophus": 1e-9, "exp_vs_sophus": 1e-12, "jr_rel": 1e-6, "jl_rel": 1e-6,
+              # SE(3): translations up to 17 m, so absolute bounds scale with it
+              "se3_log_exp": 1e-12, "se3_exp_vs_series": 1e-12, "se3_log_vs_sophus": 1e-12,
+              "se3_exp_vs_sophus": 1e-6, "se3_jr_rel": 1e-6, "se3_jl_rel": 1e-6}
     for g in ("general", "near_0", "near_pi"):
-        assert r[g]["log_exp"] < 1e-9, (g, r[g])
-        assert r[g]["log_vs_sophus"] < 1e-9, (g, r[g])
-        assert r[g]["exp_vs_sophus"] < 1e-12, (g, r[g])
-        assert r[g]["jr_rel"] < 1e-6, (g, r[g])
-        assert r[g]["jl_rel"] < 1e-6, (g, r[g])
-        assert r[g]["se3_jr_rel"] < 1e-6, (g, r[g])
+        for k, lim in limits.items():
+            assert math.isfinite(r[g][k]) and r[g][k] < lim, (g, k, r[g][k])
+
+
+def test_build_script_makes_its_own_build_directory(tmp_path):
+    # self-review: on a fresh clone build/ does not exist yet
+    out = tmp_path / "no" / "such" / "lie"
+    p = run(["bash", SCRIPTS / "build_lie.sh"], env={"LIE_BUILD": str(out)}, timeout=600)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert (out / "lie_tests").exists() and (out / "lie_check").exists()
 
 
 def test_build_script_usage():

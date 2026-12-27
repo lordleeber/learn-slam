@@ -42,14 +42,14 @@ TEST(SO3, ExpMatchesSophusAndIsARotation) {
 }
 
 TEST(SO3, LogOfExpGivesPhiBackTo1e9) {
-  for (const auto& s : ck::rotation_vectors()) {
+  for (const auto& s : all_rotations()) {   // with 0 and the axes at pi - 1e-12
     const Vec3 back = so3::Log(so3::Exp(s.phi));
     ASSERT_LT((back - s.phi).norm(), 1e-9) << s.group << " |phi|=" << s.phi.norm();
   }
 }
 
 TEST(SO3, LogMatchesSophus) {
-  for (const auto& s : ck::rotation_vectors()) {
+  for (const auto& s : all_rotations()) {
     const Mat3 R = so3::Exp(s.phi);
     const Vec3 mine = so3::Log(R);
     const Vec3 theirs = Sophus::SO3d::fitToSO3(R).log();
@@ -87,8 +87,8 @@ TEST(SO3, RightAndLeftJacobiansAgainstNumericDifferentiation) {
 }
 
 TEST(SO3, InverseJacobiansAreInverses) {
-  for (const auto& s : ck::rotation_vectors()) {
-    if (s.phi.norm() > M_PI - 1e-3) continue;  // Jr is singular at 2 pi only; near pi it is fine
+  // Jr is singular only at |phi| = 2 pi; up to pi its inverse is finite
+  for (const auto& s : all_rotations()) {
     ASSERT_LT((so3::JrInv(s.phi) * so3::Jr(s.phi) - Mat3::Identity()).norm(), 1e-10) << s.group;
     ASSERT_LT((so3::JlInv(s.phi) * so3::Jl(s.phi) - Mat3::Identity()).norm(), 1e-10) << s.group;
   }
@@ -167,7 +167,6 @@ TEST(SE3, RightAndLeftJacobiansAgainstNumericDifferentiation) {
 
 TEST(SE3, InverseJacobiansAreInverses) {
   for (const auto& xi : twists()) {
-    if (xi.tail<3>().norm() > M_PI - 1e-3) continue;
     ASSERT_LT((se3::JrInv(xi) * se3::Jr(xi) - Mat6::Identity()).norm(), 1e-9) << xi.transpose();
     ASSERT_LT((se3::JlInv(xi) * se3::Jl(xi) - Mat6::Identity()).norm(), 1e-9) << xi.transpose();
   }

@@ -5,7 +5,7 @@
 //   general 7000: direction uniform on the sphere, |phi| uniform in [0, pi)
 //   near_0  1500: |phi| = 10^u, u uniform in [-12, -2]
 //   near_pi 1500: |phi| = pi - 10^u, u uniform in [-12, -2]
-// plus a few exact cases (0, and the axes at pi - 1e-12).
+// plus a few exact cases (0, and four axis vectors of length pi - 1e-12: +x, +y, +z, -x).
 #pragma once
 
 #include <cmath>

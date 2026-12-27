@@ -6,6 +6,7 @@
 //   2. the coefficients (1 - cos t)/t^2 and (t - sin t)/t^3 near 0, relative
 //      error against the same expressions in long double with their series.
 // Usage: lie_naive
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
