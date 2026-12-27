@@ -38,7 +38,7 @@ TEST(PoseGraph, MeasurementsAreReproducibleAndNoisy) {
   for (int k = 0; k < c.steps; ++k) EXPECT_TRUE(a.odometry[k].equals(b.odometry[k], 0));
   c.seed = 2;
   EXPECT_FALSE(measure(c).odometry[0].equals(a.odometry[0], 1e-9));
-  c.odom_sigma_xy = c.odom_sigma_theta = c.loop_sigma_xy = c.loop_sigma_theta = 0;
+  c.noise_scale = 0;  // the noise models keep their sigmas; nothing is sampled
   const auto t = truth(c);
   const Measurements z = measure(c);
   for (int k = 0; k < c.steps; ++k) EXPECT_LT(pose_diff(z.odometry[k], t[k].between(t[k + 1])), 1e-12);
@@ -47,16 +47,26 @@ TEST(PoseGraph, MeasurementsAreReproducibleAndNoisy) {
 
 TEST(PoseGraph, NoiseFreeGraphRecoversTheTruth) {
   Config c;
-  c.odom_sigma_xy = c.odom_sigma_theta = 0;  // measurements only: the noise models stay
-  c.loop_sigma_xy = c.loop_sigma_theta = 0;
-  // zero sigmas would make the noise models singular: the solver keeps its own
-  // nonzero sigmas, so only the sampled noise is off here
+  c.noise_scale = 0;  // perfect measurements, the usual noise models
   for (bool loop : {false, true}) {
     const Solution s = solve(c, loop);
     ASSERT_EQ(s.estimate.size(), size_t(c.steps + 1));
     EXPECT_LT(s.end_position_error, 1e-9) << loop;
     EXPECT_LT(s.end_heading_error, 1e-9) << loop;
   }
+}
+
+TEST(PoseGraph, RejectsANonPositiveSigma) {
+  // self-review: a zero sigma used to be swapped silently for another value
+  for (double Config::*f : {&Config::odom_sigma_xy, &Config::odom_sigma_theta, &Config::loop_sigma_xy,
+                            &Config::loop_sigma_theta, &Config::prior_sigma_xy, &Config::prior_sigma_theta}) {
+    Config c;
+    c.*f = 0;
+    EXPECT_THROW(solve(c, true), std::invalid_argument);
+  }
+  Config c;
+  c.noise_scale = -1;
+  EXPECT_THROW(measure(c), std::invalid_argument);
 }
 
 TEST(PoseGraph, WithoutLoopTheOptimumIsDeadReckoning) {

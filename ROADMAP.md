@@ -407,6 +407,7 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 **內容**
 - [ ] 用 EuRoC 標定序列或自己的相機標定；參考 [Kalibr](https://github.com/ethz-asl/kalibr)、[Multiple View Geometry](https://www.cambridge.org/core_title/gb/237911)
 - [ ] EuRoC 兩影格：匹配 → RANSAC 本質矩陣 → R, t → 三角化 → PnP
+- [ ] 順帶（step-8 自審排過來）：`tests/test_lie.py`、`tests/test_optim.py` 的 GoogleTest 若當掉沒寫出 XML，pytest 只報解析錯誤；改成先確認 XML 存在，否則印出程式輸出（`tests/test_graph.py` 已這樣做）
 
 **驗收標準**
 - 標定平均重投影誤差 < 0.5 px。

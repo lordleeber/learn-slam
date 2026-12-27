@@ -130,7 +130,7 @@ summary{cursor:pointer;font-weight:600}
 <tr><td><a href="#s2">§2</a>～<a href="#s3">§3</a></td><td class="new">graph/include/learn_slam/pose_graph.hpp、graph/src/pose_graph.cpp</td><td>真值、量測、建圖、LM、Marginals、iSAM2</td></tr>
 <tr><td><a href="#s5">§5</a></td><td class="new">graph/include/learn_slam/schur.hpp、graph/src/schur.cpp</td><td>用 Schur 補算邊緣資訊</td></tr>
 <tr><td><a href="#s4">§4</a>、<a href="#s5">§5</a></td><td class="new">graph/tools/pose_graph_run.cpp、graph/tools/schur_check.cpp</td><td>驗收數字（JSON）</td></tr>
-<tr><td><a href="#s6">§6</a></td><td class="new">graph/tests/test_pose_graph.cpp、graph/tests/test_schur.cpp、tests/test_graph.py</td><td>GoogleTest 14 個；pytest 跑驗收</td></tr>
+<tr><td><a href="#s6">§6</a></td><td class="new">graph/tests/test_pose_graph.cpp、graph/tests/test_schur.cpp、tests/test_graph.py</td><td>GoogleTest 15 個；pytest 跑驗收</td></tr>
 <tr><td>—</td><td class="new">graph/CMakeLists.txt、scripts/build_graph.sh</td><td>建置</td></tr>
 <tr><td>—</td><td>scripts/third_party.lock</td><td>GTSAM 加 <code>CMAKE_INSTALL_RPATH=$ORIGIN</code> 重建</td></tr>
 <tr><td>—</td><td>ROADMAP.md、docs/baseline.md、README.md、CLAUDE.md</td><td>打勾、基線與踩坑、進度、慣例</td></tr>
@@ -161,7 +161,7 @@ summary{cursor:pointer;font-weight:600}
 
 <h2 id="s2">2. 問題：一圈里程計</h2>
 <p>真值是半徑 5 m 的圓上 37 個位姿，每步前進一段弦、轉 10°，第 36 個回到起點。里程計量相鄰兩個位姿的相對運動，雜訊加在切空間：σ = (0.05 m, 0.05 m, 0.5°)。迴環邊量「x₃₆ 相對於 x₀」，真值是單位變換，雜訊 σ = (0.02 m, 0.02 m, 0.2°)。x₀ 加一個很緊的先驗，把整張圖釘住（不然整張圖可以任意平移旋轉）。</p>
-<figure class="code" data-src="graph/src/pose_graph.cpp" data-rev="WORKTREE"><figcaption><code>graph/src/pose_graph.cpp:68–79</code>（工作目錄）— 建圖：先驗、36 條里程計邊、可選的一條迴環邊；初值是推算航跡</figcaption><pre data-start="68" data-hl="71,75,76,79"><code>  gtsam::NonlinearFactorGraph g;
+<figure class="code" data-src="graph/src/pose_graph.cpp" data-rev="WORKTREE"><figcaption><code>graph/src/pose_graph.cpp:74–85</code>（工作目錄）— 建圖：先驗、36 條里程計邊、可選的一條迴環邊；初值是推算航跡</figcaption><pre data-start="74" data-hl="77,81,82,85"><code>  gtsam::NonlinearFactorGraph g;
   gtsam::Values init;
   Solution s;
   g.addPrior&lt;Pose2&gt;(0, t[0], prior);
@@ -178,13 +178,13 @@ summary{cursor:pointer;font-weight:600}
 
 <h2 id="s3">3. 邊緣協方差</h2>
 <p>最佳化之後，GTSAM 的 <code>Marginals</code> 在最佳解處把整張圖線性化，得到資訊矩陣 H = JᵀΣ⁻¹J；某個位姿的邊緣協方差就是 H⁻¹ 裡它那個 3×3 的區塊。慣例：在估計值的切空間、右乘擾動 x = est·Exp(δ)，順序 (x, y, θ)。</p>
-<figure class="code" data-src="graph/src/pose_graph.cpp" data-rev="WORKTREE"><figcaption><code>graph/src/pose_graph.cpp:92–95</code>（工作目錄）— 協方差一定要在最佳解 est 處線性化</figcaption><pre data-start="92" data-hl="93,94,95"><code>  const gtsam::Marginals m(g, est);
+<figure class="code" data-src="graph/src/pose_graph.cpp" data-rev="WORKTREE"><figcaption><code>graph/src/pose_graph.cpp:98–101</code>（工作目錄）— 協方差一定要在最佳解 est 處線性化</figcaption><pre data-start="98" data-hl="99,100,101"><code>  const gtsam::Marginals m(g, est);
   s.end_cov = m.marginalCovariance(c.steps);
   s.start_cov = m.marginalCovariance(0);
   s.mid_cov = m.marginalCovariance(c.steps / 2);
 </code></pre></figure>
 <p>沒有迴環時，終點的協方差也可以不靠 GTSAM 算：沿著鏈一階傳播，Σ_{k+1} = Ad(u⁻¹)·Σ_k·Ad(u⁻¹)ᵀ + Q，u 是這一步的相對運動。測試拿這個和 <code>Marginals</code> 比，一致到 1e-9。終點的 σ_θ = 0.5°·√36 = 3.0°：不確定性隨步數的平方根長。</p>
-<figure class="code" data-src="graph/tests/test_pose_graph.cpp" data-rev="WORKTREE"><figcaption><code>graph/tests/test_pose_graph.cpp:71–87</code>（工作目錄）— 第三方參考：沿鏈傳播協方差</figcaption><pre data-start="71" data-hl="83,84"><code>TEST(PoseGraph, WithoutLoopTheCovarianceIsTheChainPropagation) {
+<figure class="code" data-src="graph/tests/test_pose_graph.cpp" data-rev="WORKTREE"><figcaption><code>graph/tests/test_pose_graph.cpp:81–97</code>（工作目錄）— 第三方參考：沿鏈傳播協方差</figcaption><pre data-start="81" data-hl="93,94"><code>TEST(PoseGraph, WithoutLoopTheCovarianceIsTheChainPropagation) {
   // independent of GTSAM's Marginals: right-perturbation propagation along
   // the chain, Sigma_{k+1} = Ad(u^-1) Sigma_k Ad(u^-1)^T + Q, u = x_k^-1 x_{k+1}
   Config c;
@@ -275,23 +275,24 @@ x1→x3（σ = 0.5） [4 0 -4; 0 0 0; -4 0 4]
 <p>程式對手算最大差 1.7e-15，對 GTSAM 的 <code>Marginals</code> 1.8e-15；GTSAM 從這張圖建出來的資訊矩陣，和手寫的 Λ 逐位相同。step-7 的 BA 用的 Schur 補是同一個公式：在那裡被消去的是 3D 點，留下相機。</p>
 
 <h2 id="s6">6. 測試與驗收</h2>
-<p>實作前先放 stub：13 個測試裡 12 個紅（沒紅的那個只檢查 GTSAM 建出的資訊矩陣等於手寫的 Λ，不經過我們的程式）。之後加的「有迴環時協方差等於反 Hessian 的區塊」，是因為一個變異沒被抓到：把 <code>Marginals</code> 改成在推算航跡處線性化，原本 8 個位姿圖測試全過。加了這個測試之後它會紅。Schur 補拿掉減掉的那一項，3 個 Schur 測試紅。</p>
+<p>實作前先放 stub：13 個測試裡 12 個紅（沒紅的那個只檢查 GTSAM 建出的資訊矩陣等於手寫的 Λ，不經過我們的程式）。之後加的「有迴環時協方差等於反 Hessian 的區塊」，是因為一個變異沒被抓到：把 <code>Marginals</code> 改成在推算航跡處線性化，原本 8 個位姿圖測試全過。加了這個測試之後它會紅。Schur 補拿掉減掉的那一項，3 個 Schur 測試紅。開 PR 後自審又找到一個：σ 設成 0 時程式會偷偷換成別的值，現在一律要求 σ &gt; 0，要完美量測改用 <code>noise_scale = 0</code>；新測試先紅再修。</p>
 <div class="out"><div class="lab">雲端容器上實跑：build/graph/graph_tests，節錄每個測試的結果行</div><pre>[       OK ] PoseGraph.TruthIsOneClosedLap (0 ms)
 [       OK ] PoseGraph.MeasurementsAreReproducibleAndNoisy (0 ms)
 [       OK ] PoseGraph.NoiseFreeGraphRecoversTheTruth (8 ms)
+[       OK ] PoseGraph.RejectsANonPositiveSigma (0 ms)
 [       OK ] PoseGraph.WithoutLoopTheOptimumIsDeadReckoning (3 ms)
 [       OK ] PoseGraph.WithoutLoopTheCovarianceIsTheChainPropagation (3 ms)
-[       OK ] PoseGraph.WithLoopTheCovarianceIsTheInverseHessianAtTheEstimate (7 ms)
-[       OK ] PoseGraph.TheLoopEdgeShrinksErrorAndCovariance (9 ms)
+[       OK ] PoseGraph.WithLoopTheCovarianceIsTheInverseHessianAtTheEstimate (6 ms)
+[       OK ] PoseGraph.TheLoopEdgeShrinksErrorAndCovariance (11 ms)
 [       OK ] PoseGraph.Isam2MatchesBatch (9 ms)
-[       OK ] PoseGraph.CovarianceIsConsistentWithMonteCarlo (2564 ms)
+[       OK ] PoseGraph.CovarianceIsConsistentWithMonteCarlo (2575 ms)
 [       OK ] Schur.TheGraphHasTheHandWrittenInformationMatrix (0 ms)
 [       OK ] Schur.MatchesTheHandCalculation (0 ms)
 [       OK ] Schur.MatchesGtsamMarginals (0 ms)
 [       OK ] Schur.EqualsTheInverseOfTheCovarianceBlock (0 ms)
 [       OK ] Schur.RejectsBadInput (0 ms)
-[==========] 14 tests from 2 test suites ran. (2609 ms total)
-[  PASSED  ] 14 tests.</pre></div>
+[==========] 15 tests from 2 test suites ran. (2619 ms total)
+[  PASSED  ] 15 tests.</pre></div>
 <div class="box"><b>對照 ROADMAP 的驗收標準</b>① 加迴環前後終點誤差與 <code>Marginals</code> 協方差的變化記入基線：終點誤差 0.558 → 0.035 m；終點 σ 0.442/0.358 m、3.00° → 0.020/0.020 m、0.199°；半圈處與 500 次 Monte Carlo 也記了，過。② 手算一個 3 變數的 Schur 補，與程式結果一致到 1e-9：差 1.7e-15，過。</div>
 
 <h2 id="s7">7. 常見錯誤</h2>

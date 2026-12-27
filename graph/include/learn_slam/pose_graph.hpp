@@ -14,6 +14,7 @@
 #include <gtsam/geometry/Pose2.h>
 
 #include <Eigen/Core>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -29,6 +30,9 @@ struct Config {
   double prior_sigma_xy = 1e-3;
   double prior_sigma_theta = 1e-3 * M_PI / 180;
   std::uint32_t seed = 1;
+  // scales the sampled noise only (0: perfect measurements); every sigma above
+  // is also the noise model's and must be > 0 (solve() throws otherwise)
+  double noise_scale = 1.0;
 };
 
 std::vector<gtsam::Pose2> truth(const Config& c);  // N + 1 poses
@@ -44,7 +48,7 @@ struct Solution {
   std::vector<gtsam::Pose2> initial;   // dead reckoning: x_0 composed with every z_k
   Eigen::Matrix3d end_cov;             // marginal covariance of x_N
   Eigen::Matrix3d start_cov;           // marginal covariance of x_0
-  Eigen::Matrix3d mid_cov;             // marginal covariance of x_{N/2}, across the circle
+  Eigen::Matrix3d mid_cov;             // marginal covariance of x_{floor(N/2)}: across the circle for even N
   double end_position_error = 0;       // |t(x_N) - t(truth_N)|, m
   double end_heading_error = 0;        // |wrapped theta difference|, rad
   double end_nees = 0;                 // d^T end_cov^-1 d, d = Log(est_N^-1 truth_N)

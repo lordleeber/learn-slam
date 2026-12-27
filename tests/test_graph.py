@@ -36,10 +36,12 @@ def built():
 def test_gtest_suite_passes(built, tmp_path):
     xml = tmp_path / "graph.xml"
     p = run([built / "graph_tests", f"--gtest_output=xml:{xml}"], timeout=600)
+    # a crash writes no XML: show its output, not a parse error (self-review)
+    assert xml.exists(), f"exit {p.returncode}\n{p.stdout[-3000:]}\n{p.stderr[-3000:]}"
     cases = list(ET.parse(xml).getroot().iter("testcase"))
     failed = [c.get("classname") + "." + c.get("name") for c in cases if c.find("failure") is not None]
     assert p.returncode == 0 and not failed, f"failed: {failed}\n{p.stdout[-3000:]}"
-    assert len(cases) >= 13
+    assert len(cases) == 15  # the exact count: a test that disappears is noticed (self-review)
 
 
 @pytest.fixture(scope="module")

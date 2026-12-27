@@ -7,7 +7,10 @@
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
 #include <gtsam/slam/BetweenFactor.h>
 
+#include <algorithm>
+#include <cmath>
 #include <random>
+#include <stdexcept>
 
 namespace learn_slam::pose_graph {
 
@@ -38,16 +41,19 @@ class Normal {
 };
 
 
-// the noise models never take a zero sigma (a zero-noise test still needs an
-// invertible model): the measurement noise is off, the model is not
+// a noise model needs every sigma > 0 (self-review: a zero used to be swapped
+// silently for another value); perfect measurements are noise_scale = 0
 gtsam::Vector3 model_sigmas(double xy, double theta) {
-  return gtsam::Vector3(xy > 0 ? xy : 0.05, xy > 0 ? xy : 0.05, theta > 0 ? theta : 0.01);
+  if (!(xy > 0) || !(theta > 0)) throw std::invalid_argument("pose_graph: every sigma must be > 0");
+  return gtsam::Vector3(xy, xy, theta);
 }
 }  // namespace
 
 Measurements measure(const Config& c) {
+  if (!(c.noise_scale >= 0)) throw std::invalid_argument("pose_graph: noise_scale must be >= 0");
   const std::vector<Pose2> t = truth(c);
-  Normal n(c.seed);
+  Normal raw(c.seed);
+  auto n = [&raw, &c] { return c.noise_scale * raw(); };
   Measurements m;
   for (int k = 0; k < c.steps; ++k) {
     const gtsam::Vector3 d(c.odom_sigma_xy * n(), c.odom_sigma_xy * n(), c.odom_sigma_theta * n());

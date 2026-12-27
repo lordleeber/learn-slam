@@ -1094,13 +1094,22 @@ x1→x3 (σ = 0.5): [4 0 -4; 0 0 0; -4 0 4]
 
 ### 4. 測試
 
-GoogleTest（`build/graph/graph_tests`）：14 個全過。先紅：stub 時 13 個裡 12 個失敗（`step8-evidence/01`；沒紅的那個檢查 GTSAM 建出的資訊矩陣等於手寫的，不經過我們的程式）。`Marginals` 用三個獨立的方式對照：
+GoogleTest（`build/graph/graph_tests`）：15 個全過。先紅：stub 時 13 個裡 12 個失敗（`step8-evidence/01`；沒紅的那個檢查 GTSAM 建出的資訊矩陣等於手寫的，不經過我們的程式）。第 14 個（反 Hessian）是因為下面的變異沒被抓到才加的；第 15 個是自審加的（`08`，先紅）。`Marginals` 用三個獨立的方式對照：
 - 沒有迴環時，沿著鏈做一階傳播 Σ_{k+1} = Ad(u⁻¹)·Σ_k·Ad(u⁻¹)ᵀ + Q（u = x_k⁻¹x_{k+1}），終點協方差一致到 1e-9。
 - 有迴環時，在測試裡從量測重建同一張圖，在估計值處線性化、把 111×111 的 Hessian 直接求逆，終點與半圈處的區塊一致到 1e-9。
 - 300 次 Monte Carlo 的 NEES 平均在 3 ± 0.5 內。
 變異：Schur 補不減那一項 → 3 個 Schur 測試失敗（`03`）；`Marginals` 在推算航跡（而不是估計值）處線性化 → 反 Hessian 的測試失敗（`04`）。
 
 pytest `tests/test_graph.py`：7 個全過（工具還是 stub 時 4 個失敗或出錯，`02`）。
+
+### 自審（`/code-review medium`，6 條全修）
+
+1. `Config` 的 σ 設 0 時，求解器偷偷換成另一個值（0.05 m 或 0.57°），量測卻真的沒加雜訊 → σ 一律要 > 0（否則丟例外），要完美量測改用 `noise_scale = 0`（測試先紅）。
+2. 「半圈處」在奇數步時其實是 x_{floor(N/2)} → 註解寫清楚，JSON 多一個 `mid_index`。
+3. 基線寫 14 個測試、紅的時候寫 13 個，而 pytest 只檢查 ≥ 13 → 寫清楚哪個是後加的，pytest 改成檢查剛好 15 個。
+4. `graph/tools/json.hpp` 是 `optim/` 那份的複本，註解還寫 step-7 → 註解改正，說明兩個專案各自一份是為了各自能單獨建。
+5. 標頭用到 `M_PI`、`std::sqrt` 等卻沒有自己 include → 加 `<cmath>`、`<algorithm>`。
+6. `graph_tests` 若當掉沒寫出 XML，pytest 只報解析錯誤 → 先確認 XML 存在，否則印出程式輸出。`tests/test_lie.py`、`tests/test_optim.py` 也是同一個寫法，屬於前兩步的檔案，排到 step-9 一起改。
 
 ### 踩坑（原本以為 → 實際）
 

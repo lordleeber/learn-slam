@@ -1,4 +1,5 @@
-// json.hpp — the few JSON writers the step-7 tools need (no library).
+// json.hpp — the few JSON writers the step-8 tools need (no library); the
+// same as optim/tools/json.hpp (step-7), kept per project so each builds alone.
 #pragma once
 #include <cmath>
 #include <cstdio>
