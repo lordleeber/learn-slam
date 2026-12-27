@@ -148,6 +148,21 @@ TEST(CurveFit, LevenbergMarquardtNeverRaisesTheCost) {
   }
 }
 
+TEST(CurveFit, LevenbergMarquardtRecoversWhereGaussNewtonOverflows) {
+  // measured: from a = -5 the first GN step jumps to where exp() overflows
+  const Data d = make_data(kTruth, 100, 1.0, 1);
+  const Vec3 far(-5.0, 0.0, 0.0);
+  const Result gn = gauss_newton(d, far), lm = levenberg_marquardt(d, far);
+  EXPECT_FALSE(gn.converged);
+  EXPECT_EQ(gn.stop, "nonfinite");
+  EXPECT_TRUE(lm.converged) << lm.stop;
+  EXPECT_LT((lm.p - ceres_optimum(d, kStart)).cwiseAbs().maxCoeff(), 1e-6) << lm.p.transpose();
+  // LM got there by refusing the steps that raised the cost
+  int rejected = 0;
+  for (const Iteration& it : lm.history) rejected += !it.accepted;
+  EXPECT_GT(rejected, 0);
+}
+
 TEST(CurveFit, GaussNewtonStopsOnASingularSystem) {
   // every x = 0: a and b have no effect, so J^T J has rank 1
   Data d{std::vector<double>(10, 0.0), std::vector<double>(10, 2.0), 1.0};
