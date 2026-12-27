@@ -47,8 +47,11 @@ print(f"{r['num_cameras']} cameras, {r['num_points']} points, {r['num_observatio
       f"threads {r['threads']}, {r['repeat']} runs each")
 for name, s in r["solvers"].items():
     run = s["runs"][0]
-    print(f"{name:24s} mean reprojection {run['before']['mean']:.4f} -> {run['after']['mean']:.4f} px "
-          f"({run['before']['mean'] / run['after']['mean']:.1f}x), {run['iterations']} iterations, "
+    b, a = run["before"]["mean"], run["after"]["mean"]
+    # an exact problem ends at 0: no ratio to print (self-review)
+    ratio = f"{b / a:.1f}x" if a > 0 else "after = 0"
+    print(f"{name:24s} mean reprojection {b:.4f} -> {a:.4f} px "
+          f"({ratio}), {run['iterations']} iterations, "
           f"{run['termination']}; total median {s['median_total_s']:.3f} s "
           f"(min {s['min_total_s']:.3f}), linear solver median {s['median_linear_solver_s']:.3f} s")
 PY

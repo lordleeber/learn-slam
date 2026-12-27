@@ -27,15 +27,18 @@ Problem load(const std::string& path) {
     fail(path, "bad header (expected three positive counts: cameras points observations)");
   p.num_cameras = static_cast<int>(nc);
   p.num_points = static_cast<int>(np);
-  p.observations.resize(no);
+  // grow while reading: the header alone must not decide how much memory is
+  // taken (a corrupt count would otherwise allocate ~48 GB up front)
+  p.observations.reserve(static_cast<size_t>(std::min<long long>(no, 1 << 20)));
   for (long long i = 0; i < no; ++i) {
-    Observation& o = p.observations[i];
+    Observation o;
     if (!(in >> o.camera >> o.point >> o.x >> o.y))
       fail(path, "too few numbers in observation " + std::to_string(i));
     if (o.camera < 0 || o.camera >= p.num_cameras)
       fail(path, "camera index " + std::to_string(o.camera) + " out of range in observation " + std::to_string(i));
     if (o.point < 0 || o.point >= p.num_points)
       fail(path, "point index " + std::to_string(o.point) + " out of range in observation " + std::to_string(i));
+    p.observations.push_back(o);
   }
   p.cameras.resize(9 * nc);
   for (double& v : p.cameras)
@@ -68,8 +71,10 @@ Reprojection reprojection(const Problem& p) {
     if (!std::isfinite(v)) ++r.nonfinite;
     sum += v;
     sum2 += v * v;
-    // a NaN is never hidden: it makes max NaN too (max ignores it otherwise)
-    if (std::isnan(v) || !(v <= r.max)) r.max = v;
+    // a NaN is never hidden: once max is NaN it stays NaN (self-review: a
+    // later finite error used to overwrite it)
+    if (std::isnan(r.max)) continue;
+    if (std::isnan(v) || v > r.max) r.max = v;
   }
   r.mean = sum / e.size();
   r.rms = std::sqrt(sum2 / e.size());

@@ -129,8 +129,12 @@ Result levenberg_marquardt(const Data& d, const Vec3& p0, const Options& opt) {
       return res;
     }
     if (step_small(dp, res.p, opt.step_tol)) {
-      res.converged = true;
-      res.stop = "step";
+      // a short step is convergence only when the damping is not what made it
+      // short: with mu above the largest diagonal of J^T J the step is about
+      // -g / mu, small because mu is huge (self-review)
+      const bool damped = mu > H.diagonal().maxCoeff();
+      res.converged = !damped;
+      res.stop = damped ? "damping" : "step";
       return res;
     }
     const Vec3 p_new = res.p + dp;

@@ -15,7 +15,7 @@
 | 4 | PX4 v1.17.0 SITL ＋ Gazebo Harmonic，自建雙目＋IMU 機體，GPS 飛行基線 | 完成。同一台雲端容器（沒有 GPU，軟體算圖）連飛 3 次；GPS 水平誤差中位數 0.61～0.65 m、最大 1.36 m |
 | 5 | 完美視覺：Gazebo 真值走 EKF2 外部視覺，關 GPS 定點 | 完成。定點 60 秒連續 5 次，機體漂移中位數 1.8～2.0 mm、最大 4.5 mm（SLAM 版本的上限）；step-4 的 0.12 s 是 `EKF2_GPS_DELAY` 預設 110 ms |
 | 6 | SO(3)/SE(3) 手刻與測試 | 完成。10,000 組旋轉向量 `log(exp(φ))` 最大誤差 1.5e-15、和 Sophus 一致；右 Jacobian 對數值微分相對誤差最大 3.7e-11 |
-| 7 | 高斯牛頓／LM 手刻，Ceres 解 BAL | 進行中。GN 和 Ceres 的解差 2.6e-11；BAL 平均重投影誤差 6.72 → 0.42 px。第一條驗收（對真值 < 0.05）在 slambook 的資料上受雜訊限制沒過，條文待定 |
+| 7 | 高斯牛頓／LM 手刻，Ceres 解 BAL | 完成。手刻 GN 和 Ceres 的最小平方解差 2.6e-11；BAL 平均重投影誤差 6.72 → 0.42 px。第一條驗收依 poyi 的選擇改成對 Ceres 解比（見 ROADMAP step-7） |
 | 8–20 | 見 ROADMAP §6 | 未開始 |
 
 step-1 已驗證與未驗證的部分：

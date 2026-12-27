@@ -7,8 +7,10 @@
 #include <vector>
 
 namespace learn_slam::json {
-// NaN and Inf are not JSON numbers: written as the strings Python's json
-// module reads back as floats (NaN, Infinity), so a bad value is never hidden.
+// NaN and Inf are not JSON numbers: written as the bare tokens NaN, Infinity
+// and -Infinity, which Python's json module (the only reader here: tests and
+// scripts) reads back as floats, so a bad value is never hidden. Strict
+// parsers such as jq reject them.
 inline std::string num(double v) {
   if (std::isnan(v)) return "NaN";
   if (std::isinf(v)) return v > 0 ? "Infinity" : "-Infinity";

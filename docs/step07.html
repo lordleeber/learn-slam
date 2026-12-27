@@ -130,13 +130,13 @@ summary{cursor:pointer;font-weight:600}
 <tr><td><a href="#s2">§2</a>～<a href="#s4">§4</a></td><td class="new">optim/include/learn_slam/curve_fit.hpp、optim/src/curve_fit.cpp</td><td>曲線擬合：殘差、Jacobian、GN、LM</td></tr>
 <tr><td><a href="#s6">§6</a></td><td class="new">optim/include/learn_slam/bal.hpp、optim/src/bal.cpp</td><td>BAL 讀檔、相機模型、Ceres 求解</td></tr>
 <tr><td><a href="#s5">§5</a>、<a href="#s7">§7</a></td><td class="new">optim/tools/curve_fit_run.cpp、optim/tools/bal_solve.cpp、scripts/run_bal.sh、scripts/bal.sha256</td><td>驗收數字（JSON）；BAL 檔先核對 SHA-256</td></tr>
-<tr><td><a href="#s8">§8</a></td><td class="new">optim/tests/test_curve_fit.cpp、optim/tests/test_bal.cpp、tests/test_optim.py</td><td>GoogleTest 22 個（對 Ceres）；pytest 跑驗收</td></tr>
+<tr><td><a href="#s8">§8</a></td><td class="new">optim/tests/test_curve_fit.cpp、optim/tests/test_bal.cpp、tests/test_optim.py</td><td>GoogleTest 24 個（對 Ceres）；pytest 跑驗收</td></tr>
 <tr><td>—</td><td class="new">optim/CMakeLists.txt、scripts/build_optim.sh</td><td>建置</td></tr>
 <tr><td>—</td><td>ROADMAP.md、docs/baseline.md、README.md、CLAUDE.md</td><td>打勾、基線與踩坑、進度、慣例</td></tr>
 </table></div>
 
 <div class="guide">
-<div><b>一句話</b>手刻的 GN 和 Ceres 解同一組殘差，差 2.6e-11；BAL 的平均重投影誤差從 6.72 px 降到 0.42 px。對真值的差（0.14、0.20、0.06）是雜訊決定的，不是 GN。</div>
+<div><b>一句話</b>手刻的 GN 和 Ceres 解同一組殘差，差 2.6e-11（驗收門檻 1e-6）；BAL 的平均重投影誤差從 6.72 px 降到 0.42 px。對真值的差（0.14、0.20、0.06）是雜訊決定的，不是 GN。</div>
 <div><b>這一章的互動雙方</b>自己寫的 <code>curve_fit.cpp</code>、<code>bal.hpp</code> ⇄ Ceres 2.2.0（對方規格：同一組殘差的解，和它附的 BAL 殘差）⇄ step-6 的 <code>lie</code>（第三方參考）。</div>
 <div><b>這一步不做</b>不手刻 Schur 補或稀疏分解（交給 Ceres）；不加 robust loss；不用在 SLAM 的真實資料上（step-8 的位姿圖才開始）。</div>
 </div>
@@ -200,7 +200,7 @@ summary{cursor:pointer;font-weight:600}
 
 <h2 id="s4">4. Levenberg–Marquardt</h2>
 <p>LM 在正規方程的對角加上 μ：μ → 0 時就是 GN，μ 很大時變成沿著負梯度走一小步（長度約 ‖g‖/μ）。每一步先算「線性模型預期 cost 會降多少」，再算實際降了多少，兩者的比值 ρ 決定接不接受這一步、μ 怎麼調：</p>
-<figure class="code" data-src="optim/src/curve_fit.cpp" data-rev="WORKTREE"><figcaption><code>optim/src/curve_fit.cpp:123–157</code>（工作目錄）— LM：增益比 ρ > 0 才接受；拒絕就加大 μ（Madsen、Nielsen、Tingleff 2004，演算法 3.16）</figcaption><pre data-start="123" data-hl="138,140,141,142,151,154"><code>    // damped normal equations (H + mu I) dp = -g: mu -&gt; 0 is Gauss-Newton,
+<figure class="code" data-src="optim/src/curve_fit.cpp" data-rev="WORKTREE"><figcaption><code>optim/src/curve_fit.cpp:123–161</code>（工作目錄）— LM：增益比 ρ > 0 才接受；拒絕就加大 μ（Madsen、Nielsen、Tingleff 2004，演算法 3.16）</figcaption><pre data-start="123" data-hl="142,144,145,146,155,158"><code>    // damped normal equations (H + mu I) dp = -g: mu -&gt; 0 is Gauss-Newton,
     // large mu is a short steepest-descent step of length |g| / mu
     const Eigen::Matrix3d A = H + mu * Eigen::Matrix3d::Identity();
     const Vec3 dp = A.ldlt().solve(-g);
@@ -209,8 +209,12 @@ summary{cursor:pointer;font-weight:600}
       return res;
     }
     if (step_small(dp, res.p, opt.step_tol)) {
-      res.converged = true;
-      res.stop = "step";
+      // a short step is convergence only when the damping is not what made it
+      // short: with mu above the largest diagonal of J^T J the step is about
+      // -g / mu, small because mu is huge (self-review)
+      const bool damped = mu &gt; H.diagonal().maxCoeff();
+      res.converged = !damped;
+      res.stop = damped ? "damping" : "step";
       return res;
     }
     const Vec3 p_new = res.p + dp;
@@ -360,9 +364,9 @@ std_error = [0.127, 0.18, 0.063]</pre></div>
 <p>最後幾步的 cost 在第 15、16 位數上下跳（60.258226622476826 → …862），這是 double 的捨入，不是演算法變差。LM 在這裡也會拒絕幾步（13、15），因為步長已經小到 cost 的變化算不出來。</p>
 
 <h2 id="s5">5. 「收斂誤差 &lt; 0.05」量到的其實是雜訊</h2>
-<p>ROADMAP 的第一條驗收寫「手刻 GN 每個參數收斂誤差 &lt; 0.05」。照字面拿真值比，GN 的解差 0.144、0.198、0.059，<b>沒過</b>。但 GN 和 Ceres 的解只差 2.6e-11：GN 已經精確地收斂到這組資料的最小平方解，離真值遠是因為資料本身有雜訊。</p>
+<p>ROADMAP 的第一條驗收原本寫「手刻 GN 每個參數收斂誤差 &lt; 0.05」。照字面拿真值比，GN 的解差 0.144、0.198、0.059，<b>沒過</b>。但 GN 和 Ceres 的解只差 2.6e-11：GN 已經精確地收斂到這組資料的最小平方解，離真值遠是因為資料本身有雜訊。</p>
 <p>雜訊造成的參數不確定性可以直接算：殘差已經除過 σ，參數的共變異數約是 (JᵀJ)⁻¹，標準差 √diag = 0.127、0.180、0.063，三個都比 0.05 大。換 1,000 組種子重跑，GN 每次都收斂，三個參數同時在 0.05 內的只有 188 組。雜訊改成 σ = 0.1 是 993 組，σ = 0.05 是 1,000 組；完全沒有雜訊時 9 次收斂到真值，差 &lt; 1e-15。</p>
-<div class="box warn"><b>這一條還沒定案</b>「收斂誤差」可以讀成對最小平方解的差（量的是 GN 有沒有收斂，現在 2.6e-11），也可以讀成對真值的差（量的是資料夠不夠好，要把雜訊調小才會過）。條文由 poyi 決定；這一章停在決定之前的狀態。</div>
+<div class="box"><b>條文怎麼改的</b>「收斂誤差」可以讀成對最小平方解的差（量的是 GN 有沒有收斂），也可以讀成對真值的差（量的是資料夠不夠好，要把雜訊調小才會過）。poyi 選了前者：條文改成「每個參數和 Ceres 最小平方解的差 &lt; 1e-6」，對真值的差和標準差照樣記進基線。</div>
 
 <h2 id="s6">6. BAL：相機模型與一個導數的坑</h2>
 <p>BAL 的相機是 Bundler（Noah Snavely）的模型：每台相機 9 個數（角軸旋轉 3、平移 3、焦距、兩個徑向畸變係數），相機看向 −z。投影寫成模板，同一份程式碼給 double 算值、給 Ceres 的 Jet 算自動微分：</p>
@@ -407,7 +411,7 @@ std_error = [0.127, 0.18, 0.063]</pre></div>
   for (int i = 0; i &lt; 3; ++i) out[i] = X[i] + A * wxX[i] + B * wxwxX[i];
 }
 </code></pre></figure>
-<figure class="code" data-src="optim/tests/test_bal.cpp" data-rev="WORKTREE"><figcaption><code>optim/tests/test_bal.cpp:112–132</code>（工作目錄）— 用 step-6 的 Jr 當第三方參考，13 個角度從 0 到 3</figcaption><pre data-start="112" data-hl="124,126"><code>// d(R(w) X)/dw = -R hat(X) Jr(w), with R and Jr from step-6's lie library.
+<figure class="code" data-src="optim/tests/test_bal.cpp" data-rev="WORKTREE"><figcaption><code>optim/tests/test_bal.cpp:115–135</code>（工作目錄）— 用 step-6 的 Jr 當第三方參考，13 個角度從 0 到 3</figcaption><pre data-start="115" data-hl="127,129"><code>// d(R(w) X)/dw = -R hat(X) Jr(w), with R and Jr from step-6's lie library.
 TEST(Bal, RotationJacobianMatchesTheLieGroupFormula) {
   ceres::AutoDiffCostFunction&lt;Rot, 3, 3, 3&gt; f(new Rot);
   for (double angle : {0.0, 1e-12, 1e-10, 1e-8, 2e-8, 1e-7, 1e-6, 1e-4, 0.1, 0.2499, 0.2501, 1.0, 3.0}) {
@@ -430,7 +434,7 @@ TEST(Bal, RotationJacobianMatchesTheLieGroupFormula) {
 TEST(Bal, AutomaticDerivativesMatchCeresResidual) {
 </code></pre></figure>
 <p>實際的 BAL 相機角度都不小，這個差別對下面的數字沒有影響；它影響的是相機剛好幾乎沒轉的情況，例如靜止時的 VIO。殘差交給 Ceres 的自動微分，每個觀測一個 2 維殘差、兩個參數區塊（相機 9 維、點 3 維）：</p>
-<figure class="code" data-src="optim/src/bal.cpp" data-rev="WORKTREE"><figcaption><code>optim/src/bal.cpp:126–129</code>（工作目錄）— 83,718 個殘差區塊，沒有 robust loss</figcaption><pre data-start="126" data-hl="128"><code>  ceres::Problem problem;
+<figure class="code" data-src="optim/src/bal.cpp" data-rev="WORKTREE"><figcaption><code>optim/src/bal.cpp:131–134</code>（工作目錄）— 83,718 個殘差區塊，沒有 robust loss</figcaption><pre data-start="131" data-hl="133"><code>  ceres::Problem problem;
   for (const Observation&amp; ob : p.observations)
     problem.AddResidualBlock(new ceres::AutoDiffCostFunction&lt;Residual, 2, 9, 3&gt;(new Residual(ob.x, ob.y)),
                              nullptr, p.camera(ob.camera), p.point(ob.point));
@@ -455,10 +459,10 @@ SPARSE_NORMAL_CHOLESKY   mean reprojection 6.7173 -&gt; 0.4228 px (15.9x), 7 ite
 <p>每種解法 5 次的中位數，四種都從同一個 cost 4.186e6 收斂到 1.803e4（和 Ceres 文件裡這個檔案的範例輸出一致）。只有 16 台相機時，Schur 補後的系統小到稠密分解最快；稀疏版多了排序與符號分析的成本，要到幾百台相機才划算。不做 Schur、直接分解 66,462 維的正規方程，線性解法時間是 DENSE_SCHUR 的 4.8 倍。多數時間其實花在算殘差和 Jacobian：4 執行緒主要加快的是這部分，DENSE_SCHUR 的線性解法反而從 0.19 s 變成 0.27 s。</p>
 
 <h2 id="s8">8. 測試與驗收</h2>
-<p>實作之前先放 stub（每個函式回傳 0 或什麼都不做），19 個測試全紅。之後量到現象才加的三個（LM 從遠處收斂、旋轉導數對 Lie 公式、LM 記錄的 μ），都看過它們紅：讓 LM 接受每一步，2 個 LM 測試失敗；讓旋轉一律用閉式公式，4 個 BAL 測試失敗；歷史裡原本記的是更新後的 μ，新測試先紅、修正後才綠。</p>
+<p>實作之前先放 stub（每個函式回傳 0 或什麼都不做），19 個測試全紅。之後量到現象才加的三個（LM 從遠處收斂、旋轉導數對 Lie 公式、LM 記錄的 μ），都看過它們紅：讓 LM 接受每一步，2 個 LM 測試失敗；讓旋轉一律用閉式公式，4 個 BAL 測試失敗；歷史裡原本記的是更新後的 μ，新測試先紅、修正後才綠。開 PR 後自審又找到兩個要補測試的問題：LM 被拒絕多次時 μ 很大、步長跟著變小，原本會誤報「收斂」，現在停在 <code>damping</code>；NaN 之後的有限誤差會把最大值的 NaN 蓋掉。兩個都先寫會紅的測試再修。</p>
 <div class="out"><div class="lab">雲端容器上實跑：build/optim/optim_tests，節錄每個測試的結果行</div><pre>[       OK ] CurveFit.ModelResidualCost (0 ms)
 [       OK ] CurveFit.JacobianMatchesNumericDifferentiation (0 ms)
-[       OK ] CurveFit.DataIsReproducibleAndHasTheRequestedNoise (10 ms)
+[       OK ] CurveFit.DataIsReproducibleAndHasTheRequestedNoise (11 ms)
 [       OK ] CurveFit.GaussNewtonRecoversNoiseFreeParameters (0 ms)
 [       OK ] CurveFit.LevenbergMarquardtRecoversNoiseFreeParameters (0 ms)
 [       OK ] CurveFit.BothReachTheCeresOptimumOnNoisyData (2 ms)
@@ -467,6 +471,8 @@ SPARSE_NORMAL_CHOLESKY   mean reprojection 6.7173 -&gt; 0.4228 px (15.9x), 7 ite
 [       OK ] CurveFit.LevenbergMarquardtRecoversWhereGaussNewtonOverflows (0 ms)
 [       OK ] CurveFit.GaussNewtonStopsOnASingularSystem (0 ms)
 [       OK ] CurveFit.GaussNewtonStopsWhenTheCostOverflows (0 ms)
+[       OK ] CurveFit.LevenbergMarquardtRecordsTheDampingItUsed (0 ms)
+[       OK ] CurveFit.LevenbergMarquardtDoesNotCallAStalledStepConvergence (0 ms)
 [       OK ] CurveFit.MaxIterationsIsReported (0 ms)
 [       OK ] Bal.RotateMatchesCeres (0 ms)
 [       OK ] Bal.ProjectionMatchesTheResidualThatShipsWithCeres (0 ms)
@@ -474,13 +480,14 @@ SPARSE_NORMAL_CHOLESKY   mean reprojection 6.7173 -&gt; 0.4228 px (15.9x), 7 ite
 [       OK ] Bal.AutomaticDerivativesMatchCeresResidual (0 ms)
 [       OK ] Bal.LoadReadsEveryNumber (0 ms)
 [       OK ] Bal.LoadRejectsBrokenFiles (0 ms)
+[       OK ] Bal.LoadFailsCleanlyWhenTheHeaderOverstatesTheObservations (0 ms)
 [       OK ] Bal.ReprojectionStatistics (0 ms)
-[       OK ] Bal.SolveRecoversAPerturbedSyntheticProblem (3 ms)
+[       OK ] Bal.SolveRecoversAPerturbedSyntheticProblem (4 ms)
 [       OK ] Bal.SolveRejectsAnUnknownLinearSolver (0 ms)
-[==========] 21 tests from 2 test suites ran. (19 ms total)
-[  PASSED  ] 21 tests.</pre></div>
+[==========] 24 tests from 2 test suites ran. (19 ms total)
+[  PASSED  ] 24 tests.</pre></div>
 <p>和 Ceres 比參數時，容差不能設得比約 1e-8 更緊：最小值附近 cost 在 double 下是平的，Ceres 在「cost 不再變」時停下，梯度還有 1e-6，參數就和我們差了 2.9e-8（σ = 1、種子 3）。測試改成「參數差 &lt; 1e-6，而且我們的 cost 不高於 Ceres」。</p>
-<div class="box"><b>對照 ROADMAP 的驗收標準</b>① 手刻 GN 每個參數收斂誤差 &lt; 0.05，並輸出 cost 曲線：cost 曲線有（§4）；對最小平方解的差 2.6e-11，對真值的差 0.144、0.198、0.059，照字面沒過，條文待定（§5）。② BAL 最佳化後平均重投影誤差下降一個數量級以上，DENSE_SCHUR 與 SPARSE_SCHUR 耗時對照記入基線：6.717 → 0.423 px（1/15.9），耗時已記入 <code>docs/baseline.md</code>，過。</div>
+<div class="box"><b>對照 ROADMAP 的驗收標準</b>① 手刻 GN 每個參數收斂誤差 &lt; 1e-6（對 Ceres 最小平方解），並輸出 cost 曲線：最大差 2.6e-11，cost 曲線有（§4）；對真值的差 0.144、0.198、0.059 與標準差記入基線（§5），過。② BAL 最佳化後平均重投影誤差下降一個數量級以上，DENSE_SCHUR 與 SPARSE_SCHUR 耗時對照記入基線：6.717 → 0.423 px（1/15.9），耗時已記入 <code>docs/baseline.md</code>，過。</div>
 
 <h2 id="s9">9. 常見錯誤</h2>
 <div class="mistakes">
@@ -495,7 +502,7 @@ SPARSE_NORMAL_CHOLESKY   mean reprojection 6.7173 -&gt; 0.4228 px (15.9x), 7 ite
 <ul>
 <li>GN 解 JᵀJ·Δp = −Jᵀr；LM 多一個 μ，cost 沒降就拒絕、加大阻尼。手刻的兩個都和 Ceres 一致到 1e-8 以內。</li>
 <li>從近的起點 GN 比 LM 快；從 (−5, 0, 0) GN 第一步就溢位，LM 照樣收斂。</li>
-<li>對真值的差由雜訊決定：slambook 的設定下標準差 0.13～0.18，驗收的 0.05 照字面過不了，條文待定。</li>
+<li>對真值的差由雜訊決定：slambook 的設定下標準差 0.13～0.18，原本的 0.05 照字面過不了，條文改成對 Ceres 解比。</li>
 <li>BAL problem-16-22106：平均重投影誤差 6.72 → 0.42 px；16 台相機時 DENSE_SCHUR 最快，不做 Schur 慢 4.8 倍。</li>
 <li>Ceres 2.2 的角軸旋轉在 θ ≈ 1e-10～1e-8 時導數不準；用 step-6 的 Jr 當第三方才看出來。</li>
 </ul>

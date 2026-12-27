@@ -55,7 +55,8 @@ struct Result {
   std::vector<Iteration> history;  // history.front() is the start point
   bool converged = false;
   // "step", "gradient", "max_iterations", "singular" (J^T J not positive
-  // definite), "nonfinite" (cost or step became NaN/Inf)
+  // definite), "nonfinite" (cost or step became NaN/Inf), "damping" (LM
+  // only: the step got short because mu grew, not converged)
   std::string stop;
 };
 

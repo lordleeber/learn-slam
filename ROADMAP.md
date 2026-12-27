@@ -366,7 +366,7 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 - [x] 用 [Ceres](https://ceres-solver.readthedocs.io/latest/nnls_tutorial.html) 解 [BAL](https://grail.cs.washington.edu/projects/bal) 小資料集（`optim/src/bal.cpp`、`scripts/run_bal.sh`；BAL 官網連不到，用 Ceres 原始碼附的 `problem-16-22106-pre.txt`，SHA-256 釘在 `scripts/bal.sha256`）
 
 **驗收標準**
-- 手刻 GN 每個參數收斂誤差 < 0.05，並輸出 cost 曲線。
+- 手刻 GN 每個參數收斂誤差 < 1e-6（對同一組殘差的 Ceres 最小平方解），並輸出 cost 曲線；對真值的差與雜訊造成的標準差記入基線。（2026-12-27 poyi 選定：原本寫「每個參數收斂誤差 < 0.05」，照字面對真值比時量到的是雜訊，slambook 的設定下標準差 0.13～0.18。）
 - BAL 最佳化後平均重投影誤差下降一個數量級以上；`DENSE_SCHUR` 與 `SPARSE_SCHUR` 耗時對照記入基線。
 
 **實作筆記（2026-12-27）**
@@ -376,7 +376,7 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 - 只有 16 台相機，Schur 補後的系統只有 144×144，DENSE_SCHUR 比 SPARSE_SCHUR 快；不做 Schur（SPARSE_NORMAL_CHOLESKY）線性解法慢 4.8 倍。
 
 **驗收狀態（2026-12-27，雲端容器，詳見 `docs/baseline.md` step-7 段）**
-- [ ] 手刻 GN 每個參數收斂誤差 < 0.05：照字面（對真值）在 slambook 的資料上沒過，差 0.144、0.198、0.059；雜訊造成的標準差就有 0.127、0.180、0.063，1,000 組種子只有 188 組三個都在 0.05 內。GN 和 Ceres 的最小平方解差 2.6e-11。cost 曲線已輸出（11 次）。條文怎麼讀等 poyi 決定。
+- [x] 手刻 GN 對 Ceres 最小平方解的差最大 2.6e-11（門檻 1e-6）；cost 曲線已輸出（11 次，1.6e6 → 60.258）。對真值的差 0.144、0.198、0.059，雜訊造成的標準差 0.127、0.180、0.063，已記入基線。
 - [x] BAL 平均重投影誤差 6.717 → 0.423 px（降為 1/15.9，DENSE_SCHUR 與 SPARSE_SCHUR 相同）；耗時（1 執行緒，5 次中位數）DENSE_SCHUR 0.883 s、SPARSE_SCHUR 0.948 s，4 執行緒 0.569 s、0.603 s，已記入基線。
 
 ### step-8：GTSAM 位姿圖與邊緣化

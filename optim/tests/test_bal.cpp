@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <random>
+#include <unistd.h>
 
 #include "learn_slam/bal.hpp"
 #include "learn_slam/lie.hpp"  // step-6, tested against Sophus
@@ -30,7 +31,9 @@ void random_camera(double* c, double angle) {
 }
 
 std::string write(const std::string& name, const std::string& text) {
-  const auto p = std::filesystem::temp_directory_path() / ("learn_slam_bal_" + name);
+  // one name per process: two runs at once must not share fixtures (self-review)
+  const auto p = std::filesystem::temp_directory_path() /
+                 ("learn_slam_bal_" + std::to_string(::getpid()) + "_" + name);
   std::ofstream(p) << text;
   return p.string();
 }
@@ -182,6 +185,13 @@ TEST(Bal, LoadRejectsBrokenFiles) {
   expect_throw_mentioning(write("nan.txt", "1 1 1\n0 0 abc 0\n0 0 0 0 0 0 0 0 0\n0 0 0\n"), "too few");
 }
 
+TEST(Bal, LoadFailsCleanlyWhenTheHeaderOverstatesTheObservations) {
+  // self-review: the header used to size the observation array before any
+  // data was read, so a corrupt count could take ~48 GB
+  const std::string f = write("huge.txt", "1 1 2000000000\n0 0 1 2\n");
+  expect_throw_mentioning(f, "too few");
+}
+
 TEST(Bal, ReprojectionStatistics) {
   Problem p = synthetic(2, 5);  // 10 observations, all exact
   Reprojection r = reprojection(p);
@@ -201,6 +211,7 @@ TEST(Bal, ReprojectionStatistics) {
   r = reprojection(p);
   EXPECT_EQ(r.nonfinite, 2);
   EXPECT_TRUE(std::isnan(r.mean));  // never hidden
+  EXPECT_TRUE(std::isnan(r.max));   // not even by the finite errors after it (self-review)
 }
 
 TEST(Bal, SolveRecoversAPerturbedSyntheticProblem) {

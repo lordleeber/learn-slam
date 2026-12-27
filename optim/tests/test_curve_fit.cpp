@@ -194,6 +194,17 @@ TEST(CurveFit, LevenbergMarquardtRecordsTheDampingItUsed) {
   EXPECT_EQ(r.history[0].lambda, 0.0);
 }
 
+TEST(CurveFit, LevenbergMarquardtDoesNotCallAStalledStepConvergence) {
+  // self-review: with huge damping the step is tiny because mu is huge, not
+  // because the gradient vanished; that is not convergence
+  const Data d = make_data(kTruth, 100, 1.0, 1);
+  Options o;
+  o.tau = 1e20;
+  const Result r = levenberg_marquardt(d, kStart, o);
+  EXPECT_FALSE(r.converged);
+  EXPECT_EQ(r.stop, "damping");
+}
+
 TEST(CurveFit, MaxIterationsIsReported) {
   const Data d = make_data(kTruth, 100, 1.0, 1);
   Options o;

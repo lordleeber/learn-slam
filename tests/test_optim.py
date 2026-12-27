@@ -10,6 +10,7 @@ acceptance numbers that the tools print:
   SPARSE_SCHUR both timed.
 """
 import json
+import math
 import shutil
 from pathlib import Path
 
@@ -76,10 +77,23 @@ def test_gn_reaches_the_least_squares_optimum(built):
 
 
 def test_acceptance_gn_parameter_error(built):
-    # ROADMAP: "手刻 GN 每個參數收斂誤差 < 0.05" (placeholder: the reading is
-    # poyi's choice, see the PR)
+    # ROADMAP (poyi chose on 2026-12-27): every parameter of the hand-written
+    # GN within 1e-6 of the least-squares optimum that Ceres finds for the
+    # same residuals. The error against the truth is the noise's (std_error)
+    # and goes to the baseline, not into the threshold.
     r = curve_fit(built)
-    assert r["gn"]["max_abs_error"] < 0.05, r["gn"]["abs_error"]
+    assert r["ceres"]["usable"], r["ceres"]
+    for g, c in zip(r["gn"]["p"], r["ceres"]["p"]):
+        assert abs(g - c) < 1e-6, (r["gn"]["p"], r["ceres"]["p"])
+    assert r["gn_minus_ceres"] < 1e-6
+    assert len(r["std_error"]) == 3 and all(e > 0 for e in r["std_error"])
+
+
+def test_std_error_only_at_a_converged_gn(built):
+    # self-review: (J^T J)^-1 at a point where GN stopped is not the noise's
+    r = curve_fit(built, "--start", "-5,0,0")
+    assert r["gn"]["stop"] == "nonfinite"
+    assert all(math.isnan(e) for e in r["std_error"]), r["std_error"]
 
 
 def test_curve_fit_usage(built):
@@ -137,6 +151,37 @@ def test_run_bal_needs_a_known_file(built, tmp_path):
     other.write_text("1 1 1\n0 0 0 0\n" + "0\n" * 12)
     p = run(["bash", SCRIPTS / "run_bal.sh", tmp_path / "out"], env={"BAL_FILE": str(other)})
     assert p.returncode == 1 and "no SHA-256" in p.stderr, p.stderr
+
+
+def test_run_bal_summary_survives_an_exact_problem(built, tmp_path):
+    # self-review: a mean of 0 after the solve made the summary divide by zero
+    # no rotation, no distortion, points on z = 0: u = -500 (x + t_x) / (0 - 10)
+    # is exact in double, so every error is exactly 0 before and after
+    cams = [[0.0, 0.0, 0.0, 0.0, 0.0, -10.0, 500.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0, 0.0, -10.0, 500.0, 0.0, 0.0]]
+    pts = [[float(x), float(y), 0.0] for x in (-1, 0, 1) for y in (-1, 1)]
+
+    def project(c, X):
+        P = [X[i] + c[3 + i] for i in range(3)]
+        return [-c[6] * P[0] / P[2], -c[6] * P[1] / P[2]]
+
+    lines = [f"{len(cams)} {len(pts)} {len(cams) * len(pts)}"]
+    for i, c in enumerate(cams):
+        for j, X in enumerate(pts):
+            u, v = project(c, X)
+            lines.append(f"{i} {j} {u!r} {v!r}")
+    lines += [repr(v) for c in cams for v in c] + [repr(v) for X in pts for v in X]
+    f = tmp_path / "exact.txt"
+    f.write_text("\n".join(lines) + "\n")
+    sums = tmp_path / "sums"
+    import hashlib
+    sums.write_text(hashlib.sha256(f.read_bytes()).hexdigest() + "  exact.txt\n")
+    out = tmp_path / "out"
+    p = run(["bash", SCRIPTS / "run_bal.sh", out],
+            env={"BAL_FILE": str(f), "BAL_SHA256_FILE": str(sums), "BAL_REPEAT": "1"}, timeout=600)
+    assert p.returncode == 0, p.stdout + p.stderr
+    r = json.loads((out / "result.json").read_text())
+    assert r["solvers"]["DENSE_SCHUR"]["runs"][0]["before"]["mean"] == 0.0
 
 
 def test_run_bal_usage():

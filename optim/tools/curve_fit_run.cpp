@@ -8,6 +8,7 @@
 //                      [--start a,b,c] [--monte-carlo M]
 // Defaults are slambook ch. 6: n 100, sigma 1, truth 1,2,1, start 2,-1,5; seed 1.
 // --monte-carlo M repeats the GN fit for seeds K..K+M-1 and adds a summary.
+// Exit 1 when the Ceres reference solve is not usable (the JSON says so too).
 #include <ceres/ceres.h>
 
 #include <Eigen/LU>
@@ -136,8 +137,9 @@ int main(int argc, char** argv) {
 
   // standard error from the noise alone: Cov(p) ~ (J^T J)^-1 for residuals
   // already divided by sigma (needs sigma > 0)
+  // only at a converged GN: (J^T J)^-1 anywhere else is not the noise's (self-review)
   Vec3 se = Vec3::Constant(std::nan(""));
-  if (sigma > 0 && gn.p.allFinite()) {
+  if (sigma > 0 && gn.converged) {
     const Eigen::MatrixXd J = jacobian(d, gn.p);
     const Eigen::Matrix3d cov = (J.transpose() * J).inverse();
     se = cov.diagonal().cwiseSqrt();
@@ -150,7 +152,8 @@ int main(int argc, char** argv) {
             << " \"lm\": " << result_json(lm, truth, d) << ",\n"
             << " \"ceres\": {\"p\": " << arr(cp) << ", \"cost\": " << num(cost(d, cp))
             << ", \"iterations\": " << s.iterations.size() - 1
-            << ", \"termination\": " << str(ceres::TerminationTypeToString(s.termination_type)) << "},\n"
+            << ", \"termination\": " << str(ceres::TerminationTypeToString(s.termination_type))
+            << ", \"usable\": " << (s.IsSolutionUsable() ? "true" : "false") << "},\n"
             << " \"gn_minus_ceres\": " << num((gn.p - cp).cwiseAbs().maxCoeff()) << ",\n"
             << " \"std_error\": " << arr(se);
   if (mc > 0) {
@@ -175,5 +178,6 @@ int main(int argc, char** argv) {
               << ", \"max_abs_error\": " << arr(worst) << "}";
   }
   std::cout << "}\n";
-  return 0;
+  // the comparison with Ceres means nothing when Ceres failed: say so in the exit code
+  return s.IsSolutionUsable() ? 0 : 1;
 }
