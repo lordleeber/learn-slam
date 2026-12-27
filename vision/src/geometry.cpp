@@ -29,7 +29,9 @@ Vec3 triangulate_dlt(const Mat34& P1, const Mat34& P2, const Vec2& x1, const Vec
   A.row(1) = x1.y() * P1.row(2) - P1.row(1);
   A.row(2) = x2.x() * P2.row(2) - P2.row(0);
   A.row(3) = x2.y() * P2.row(2) - P2.row(1);
-  // scale each row: the solution does not change and the SVD is better conditioned
+  // scale each row: with exact data the solution does not change; with noise
+  // this is a slightly different least-squares problem from the unscaled one
+  // (cv::triangulatePoints), so the two differ most for far, low-parallax points
   for (int i = 0; i < 4; ++i) A.row(i) /= A.row(i).norm();
   const Eigen::JacobiSVD<Eigen::Matrix4d> svd(A, Eigen::ComputeFullV);
   const Eigen::Vector4d X = svd.matrixV().col(3);
