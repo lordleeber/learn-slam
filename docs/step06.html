@@ -333,21 +333,21 @@ Mat3 JlInv(const Vec3&amp; phi) { return JrInv(-phi); }
 <div class="out"><div class="lab">雲端容器上實跑：build/lie/lie_tests，節錄每個測試的結果行</div><pre>[==========] Running 16 tests from 2 test suites.
 [       OK ] SO3.HatIsTheCrossProductAndVeeUndoesIt (0 ms)
 [       OK ] SO3.ExpMatchesSophusAndIsARotation (4 ms)
-[       OK ] SO3.LogOfExpGivesPhiBackTo1e9 (4 ms)
-[       OK ] SO3.LogMatchesSophus (9 ms)
+[       OK ] SO3.LogOfExpGivesPhiBackTo1e9 (3 ms)
+[       OK ] SO3.LogMatchesSophus (6 ms)
 [       OK ] SO3.LogAtExactlyPiGivesARotationVectorOfLengthPi (0 ms)
 [       OK ] SO3.LogOfIdentityIsZero (0 ms)
 [       OK ] SO3.AdjointIsRAndConjugates (0 ms)
 [       OK ] SO3.RightAndLeftJacobiansAgainstNumericDifferentiation (18 ms)
-[       OK ] SO3.InverseJacobiansAreInverses (6 ms)
+[       OK ] SO3.InverseJacobiansAreInverses (4 ms)
 [       OK ] SO3.LeftJacobianIsRightJacobianOfMinusPhiAndRotatedByR (0 ms)
-[       OK ] SE3.ExpMatchesTheSeriesReference (122 ms)
-[       OK ] SE3.HatVeeAndExpMatchSophus (7 ms)
-[       OK ] SE3.LogOfExpAndLogMatchesSophus (11 ms)
+[       OK ] SE3.ExpMatchesTheSeriesReference (119 ms)
+[       OK ] SE3.HatVeeAndExpMatchSophus (6 ms)
+[       OK ] SE3.LogOfExpAndLogMatchesSophus (10 ms)
 [       OK ] SE3.AdjointMatchesSophusAndConjugates (0 ms)
-[       OK ] SE3.RightAndLeftJacobiansAgainstNumericDifferentiation (76 ms)
-[       OK ] SE3.InverseJacobiansAreInverses (18 ms)
-[==========] 16 tests from 2 test suites ran. (281 ms total)
+[       OK ] SE3.RightAndLeftJacobiansAgainstNumericDifferentiation (74 ms)
+[       OK ] SE3.InverseJacobiansAreInverses (17 ms)
+[==========] 16 tests from 2 test suites ran. (266 ms total)
 [  PASSED  ] 16 tests.</pre></div>
 <p>有一個測試一開始沒過：SE(3) 的 Exp 和 Sophus 差了 2.9e-8，超過當時寫的 1e-10。到底是誰錯？拿第三方來判：<code>hat(ξ)</code> 的矩陣指數直接用冪級數算（long double、80 項）。這裡的實作和它差 1.5e-15，Sophus 差 8.1e-8。原因在 Sophus 1.24.6 的 <code>SO3::leftJacobian</code>：θ ≥ 1e-10 都照公式算 (1 − cos θ)/θ²，就是 §3 那張表 θ = 1e-8 的那一列。平移乘上 16 m，誤差就到 1e-7 的量級。測試因此分成兩個：對冪級數 1e-12·(1 + |ρ|)，對 Sophus 放寬到 1e-8·(1 + |ρ|)，並把原因寫在測試裡。</p>
 <figure class="code" data-src="lie/tests/test_lie.cpp" data-rev="WORKTREE"><figcaption><code>lie/tests/test_lie.cpp:125–131</code>（工作目錄）— 「和對方規格一致」也要知道對方哪裡不準</figcaption><pre data-start="125" data-hl="127"><code>TEST(SE3, HatVeeAndExpMatchSophus) {
@@ -361,10 +361,10 @@ Mat3 JlInv(const Vec3&amp; phi) { return JrInv(-phi); }
 
 <h2 id="s7">7. 驗收數字</h2>
 <div class="out"><div class="lab">雲端容器上實跑：build/lie/lie_check，原樣貼上</div><pre>{
- "all": {"n": 10000, "log_exp": 1.460e-15, "exp_vs_sophus": 1.485e-15, "log_vs_sophus": 2.243e-15, "jr_rel": 3.699e-11, "jl_rel": 3.463e-11, "se3_log_exp": 1.024e-14, "se3_exp_vs_series": 5.444e-15, "se3_exp_vs_sophus": 8.064e-08, "se3_log_vs_sophus": 1.394e-14, "se3_jr_rel": 7.387e-11, "se3_jl_rel": 1.054e-10},
- "general": {"n": 7000, "log_exp": 1.460e-15, "exp_vs_sophus": 1.485e-15, "log_vs_sophus": 2.243e-15, "jr_rel": 2.825e-11, "jl_rel": 2.830e-11, "se3_log_exp": 9.001e-15, "se3_exp_vs_series": 5.444e-15, "se3_exp_vs_sophus": 1.052e-12, "se3_log_vs_sophus": 1.223e-14, "se3_jr_rel": 6.887e-11, "se3_jl_rel": 1.054e-10},
- "near_0": {"n": 1500, "log_exp": 1.084e-19, "exp_vs_sophus": 2.760e-18, "log_vs_sophus": 5.190e-16, "jr_rel": 8.859e-14, "jl_rel": 8.957e-14, "se3_log_exp": 3.662e-15, "se3_exp_vs_series": 3.972e-15, "se3_exp_vs_sophus": 8.064e-08, "se3_log_vs_sophus": 5.618e-15, "se3_jr_rel": 4.828e-11, "se3_jl_rel": 4.958e-11},
- "near_pi": {"n": 1500, "log_exp": 1.047e-15, "exp_vs_sophus": 1.444e-15, "log_vs_sophus": 1.948e-15, "jr_rel": 3.699e-11, "jl_rel": 3.463e-11, "se3_log_exp": 1.024e-14, "se3_exp_vs_series": 5.368e-15, "se3_exp_vs_sophus": 4.217e-15, "se3_log_vs_sophus": 1.394e-14, "se3_jr_rel": 7.387e-11, "se3_jl_rel": 1.012e-10}
+ "all": {"n": 10000, "nonfinite": 0, "log_exp": 1.460e-15, "exp_vs_sophus": 1.485e-15, "log_vs_sophus": 2.243e-15, "jr_rel": 3.699e-11, "jl_rel": 3.463e-11, "se3_log_exp": 1.024e-14, "se3_exp_vs_series": 5.444e-15, "se3_exp_vs_sophus": 8.064e-08, "se3_log_vs_sophus": 1.394e-14, "se3_jr_rel": 7.387e-11, "se3_jl_rel": 1.054e-10},
+ "general": {"n": 7000, "nonfinite": 0, "log_exp": 1.460e-15, "exp_vs_sophus": 1.485e-15, "log_vs_sophus": 2.243e-15, "jr_rel": 2.825e-11, "jl_rel": 2.830e-11, "se3_log_exp": 9.001e-15, "se3_exp_vs_series": 5.444e-15, "se3_exp_vs_sophus": 1.052e-12, "se3_log_vs_sophus": 1.223e-14, "se3_jr_rel": 6.887e-11, "se3_jl_rel": 1.054e-10},
+ "near_0": {"n": 1500, "nonfinite": 0, "log_exp": 1.084e-19, "exp_vs_sophus": 2.760e-18, "log_vs_sophus": 5.190e-16, "jr_rel": 8.859e-14, "jl_rel": 8.957e-14, "se3_log_exp": 3.662e-15, "se3_exp_vs_series": 3.972e-15, "se3_exp_vs_sophus": 8.064e-08, "se3_log_vs_sophus": 5.618e-15, "se3_jr_rel": 4.828e-11, "se3_jl_rel": 4.958e-11},
+ "near_pi": {"n": 1500, "nonfinite": 0, "log_exp": 1.047e-15, "exp_vs_sophus": 1.444e-15, "log_vs_sophus": 1.948e-15, "jr_rel": 3.699e-11, "jl_rel": 3.463e-11, "se3_log_exp": 1.024e-14, "se3_exp_vs_series": 5.368e-15, "se3_exp_vs_sophus": 4.217e-15, "se3_log_vs_sophus": 1.394e-14, "se3_jr_rel": 7.387e-11, "se3_jl_rel": 1.012e-10}
 }</pre></div>
 <div class="tw"><table>
 <tr><th>項目</th><th>一般</th><th>接近 0</th><th>接近 π</th><th>標準</th></tr>

@@ -856,7 +856,7 @@ airframe `4005_gz_x500_vision`（PX4 自帶），offboard 起飛到 2.5 m、穩 
 ## step-6：SO(3)/SE(3) 手刻與測試（2026-12-27）
 
 **機器**：和 step-5 同一個雲端 Ubuntu 24.04 容器（4 個邏輯核心、15.7 GiB RAM、沒有 GPU）；這一步只用 CPU、不需要模擬器。
-本段數字都在 `step-6` 分支、版本 `7adbb4f` 上量。工具鏈：g++ 13.3.0、Eigen 3.4.0（apt）、GoogleTest 1.14.0（apt `libgtest-dev`，已在 `scripts/ros2-jazzy.apt`）、Sophus 1.24.6（`setup_third_party.sh sophus`，step-1 起就在）。這一步沒有裝新東西。
+本段數字都在 `step-6` 分支上量（自審修正後的 `0148543`；修正前的 `7adbb4f` 數字相同）。工具鏈：g++ 13.3.0、Eigen 3.4.0（apt）、GoogleTest 1.14.0（apt `libgtest-dev`，已在 `scripts/ros2-jazzy.apt`）、Sophus 1.24.6（`setup_third_party.sh sophus`，step-1 起就在）。這一步沒有裝新東西。
 
 ### 1. 做了什麼
 
@@ -892,10 +892,10 @@ airframe `4005_gz_x500_vision`（PX4 自帶），offboard 起飛到 2.5 m、穩 
 
 ```
 {
- "all": {"n": 10000, "log_exp": 1.460e-15, "exp_vs_sophus": 1.485e-15, "log_vs_sophus": 2.243e-15, "jr_rel": 3.699e-11, "jl_rel": 3.463e-11, "se3_log_exp": 1.024e-14, "se3_exp_vs_series": 5.444e-15, "se3_exp_vs_sophus": 8.064e-08, "se3_log_vs_sophus": 1.394e-14, "se3_jr_rel": 7.387e-11, "se3_jl_rel": 1.054e-10},
- "general": {"n": 7000, "log_exp": 1.460e-15, "exp_vs_sophus": 1.485e-15, "log_vs_sophus": 2.243e-15, "jr_rel": 2.825e-11, "jl_rel": 2.830e-11, "se3_log_exp": 9.001e-15, "se3_exp_vs_series": 5.444e-15, "se3_exp_vs_sophus": 1.052e-12, "se3_log_vs_sophus": 1.223e-14, "se3_jr_rel": 6.887e-11, "se3_jl_rel": 1.054e-10},
- "near_0": {"n": 1500, "log_exp": 1.084e-19, "exp_vs_sophus": 2.760e-18, "log_vs_sophus": 5.190e-16, "jr_rel": 8.859e-14, "jl_rel": 8.957e-14, "se3_log_exp": 3.662e-15, "se3_exp_vs_series": 3.972e-15, "se3_exp_vs_sophus": 8.064e-08, "se3_log_vs_sophus": 5.618e-15, "se3_jr_rel": 4.828e-11, "se3_jl_rel": 4.958e-11},
- "near_pi": {"n": 1500, "log_exp": 1.047e-15, "exp_vs_sophus": 1.444e-15, "log_vs_sophus": 1.948e-15, "jr_rel": 3.699e-11, "jl_rel": 3.463e-11, "se3_log_exp": 1.024e-14, "se3_exp_vs_series": 5.368e-15, "se3_exp_vs_sophus": 4.217e-15, "se3_log_vs_sophus": 1.394e-14, "se3_jr_rel": 7.387e-11, "se3_jl_rel": 1.012e-10}
+ "all": {"n": 10000, "nonfinite": 0, "log_exp": 1.460e-15, "exp_vs_sophus": 1.485e-15, "log_vs_sophus": 2.243e-15, "jr_rel": 3.699e-11, "jl_rel": 3.463e-11, "se3_log_exp": 1.024e-14, "se3_exp_vs_series": 5.444e-15, "se3_exp_vs_sophus": 8.064e-08, "se3_log_vs_sophus": 1.394e-14, "se3_jr_rel": 7.387e-11, "se3_jl_rel": 1.054e-10},
+ "general": {"n": 7000, "nonfinite": 0, "log_exp": 1.460e-15, "exp_vs_sophus": 1.485e-15, "log_vs_sophus": 2.243e-15, "jr_rel": 2.825e-11, "jl_rel": 2.830e-11, "se3_log_exp": 9.001e-15, "se3_exp_vs_series": 5.444e-15, "se3_exp_vs_sophus": 1.052e-12, "se3_log_vs_sophus": 1.223e-14, "se3_jr_rel": 6.887e-11, "se3_jl_rel": 1.054e-10},
+ "near_0": {"n": 1500, "nonfinite": 0, "log_exp": 1.084e-19, "exp_vs_sophus": 2.760e-18, "log_vs_sophus": 5.190e-16, "jr_rel": 8.859e-14, "jl_rel": 8.957e-14, "se3_log_exp": 3.662e-15, "se3_exp_vs_series": 3.972e-15, "se3_exp_vs_sophus": 8.064e-08, "se3_log_vs_sophus": 5.618e-15, "se3_jr_rel": 4.828e-11, "se3_jl_rel": 4.958e-11},
+ "near_pi": {"n": 1500, "nonfinite": 0, "log_exp": 1.047e-15, "exp_vs_sophus": 1.444e-15, "log_vs_sophus": 1.948e-15, "jr_rel": 3.699e-11, "jl_rel": 3.463e-11, "se3_log_exp": 1.024e-14, "se3_exp_vs_series": 5.368e-15, "se3_exp_vs_sophus": 4.217e-15, "se3_log_vs_sophus": 1.394e-14, "se3_jr_rel": 7.387e-11, "se3_jl_rel": 1.012e-10}
 }
 ```
 
