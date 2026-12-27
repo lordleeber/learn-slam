@@ -1274,12 +1274,12 @@ pytest `tests/test_vision.py`：13 個，t 方向那一個照驗收字面寫、�
 
 ### 1. 做了什麼
 
-`imu/`（C++17，函式庫只用 Eigen；SO(3) 的 Exp、Log、Jr、Jr⁻¹ 直接編進 step-6 的 `lie/`）：
+`imu/`（C++17，函式庫只用 Eigen；SO(3) 的 Exp、Log、Jr、Jr⁻¹ 用 step-6 的 `lie/`，`lie/src/lie.cpp` 直接編進 `imu/` 的函式庫）：
 - 讀 EuRoC 的 IMU 與真值（真值含速度和零偏），真值內插（位置、速度、零偏線性，姿態 slerp）。
 - 純積分（strapdown）：一筆量測保持到下一筆（zero-order hold），R⁺ = R·Exp(ω̃ dt)、v⁺ = v + g dt + R ã dt、p⁺ = p + v dt + ½(g + R ã) dt²，ω̃、ã 是扣掉零偏的量測，g = (0, 0, −9.81)。
 - 預積分（Forster et al., TRO 2017）兩種寫法，都帶零偏 Jacobian 和一階修正：
   - Manifold：ΔR⁺ = ΔR·Exp(ω̃ dt)，和 `gtsam::ManifoldPreintegration` 同一個離散式。
-  - Tangent：θ⁺ = θ + Jr(θ)⁻¹ ω̃ dt、ΔR = Exp(θ)，和 `gtsam::TangentPreintegration` 同一個離散式。這個 GTSAM 是用 `GTSAM_TANGENT_PREINTEGRATION` 建的，所以 `PreintegratedImuMeasurements` 就是它。θ 的零偏 Jacobian 要用到 d(Jr(θ)⁻¹ω)/dθ，自己推、小角度用級數。
+  - Tangent：θ⁺ = θ + Jr(θ)⁻¹ ω̃ dt、ΔR = Exp(θ)，和 `gtsam::TangentPreintegration` 同一個離散式。這個 GTSAM 是用 `GTSAM_TANGENT_PREINTEGRATION` 建的，所以 `PreintegratedImuMeasurements` 就是它。θ 的零偏 Jacobian 要用到 d(Jr(θ)⁻¹ω)/dθ，自己推、小角度用級數。θ 不會繞回，Jr(θ)⁻¹ 在 |θ| = 2π 時奇異，所以 |θ| 要超過 π 時就丟例外（Manifold 沒有這個限制）；MH_01 的 0.1～5 秒視窗都在 π 以內。
   - 兩種都是 Δv⁺ = Δv + ΔR ã dt、Δp⁺ = Δp + Δv dt + ½ΔR ã dt²（ΔR 用更新前的）。
 - 工具：`imu_integrate_run`（純積分的位置誤差隨時間）、`preint_run`（EuRoC 視窗上對 GTSAM、零偏改變的一階修正對重新積分），都印 JSON。
 
@@ -1339,13 +1339,28 @@ pytest `tests/test_vision.py`：13 個，t 方向那一個照驗收字面寫、�
 
 ### 5. 測試
 
-GoogleTest（`build/imu/imu_tests`）：14 個全過。先紅：stub 時 13 個全紅（`step10-evidence/01`；有兩個在 stub 上原本會因為全是 0 而碰巧通過，加了「非 0」的檢查才紅）；真值內插那個是後加的，也先紅（`02`）。對照的對象：兩種寫法的 ΔR、Δv、Δp 和 5 個零偏 Jacobian 對 GTSAM（1e-12）；一階修正對 `biasCorrectedDelta`；零偏 Jacobian 對有限差分的重新積分；預積分套在起點上推出的狀態對純積分（1e-10）；等角速度轉動的精確解。變異：Manifold 的 ∂Δp/∂b_g 少掉旋轉那一項 → 3 個失敗（`06`）；Tangent 不乘 Jr(θ)⁻¹ → 3 個失敗（`07`）。
+GoogleTest（`build/imu/imu_tests`）：15 個全過（第 15 個是自審加的，見下）。先紅：stub 時 13 個全紅（`step10-evidence/01`；有兩個在 stub 上原本會因為全是 0 而碰巧通過，加了「非 0」的檢查才紅）；真值內插那個是後加的，也先紅（`02`）。對照的對象：兩種寫法的 ΔR、Δv、Δp 和 5 個零偏 Jacobian 對 GTSAM（1e-12）；一階修正對 `biasCorrectedDelta`；零偏 Jacobian 對有限差分的重新積分（Tangent 的 θ 那一塊是自審後補的）；預積分套在起點上推出的狀態對純積分（1e-10）；等角速度轉動的精確解。變異：Manifold 的 ∂Δp/∂b_g 少掉旋轉那一項 → 3 個失敗（`06`）；Tangent 不乘 Jr(θ)⁻¹ → 3 個失敗（`07`）。
 
-pytest `tests/test_imu.py`：8 個全過（工具還是 stub 時 5 個失敗或出錯，`03`）。
+pytest `tests/test_imu.py`：12 個全過（前 8 個在工具還是 stub 時 5 個失敗或出錯，`03`；後 4 個是自審加的，`09` 先紅）。
+
+### 自審（`/code-review medium`，9 條全修）
+
+1. `imu_integrate_run` 的視窗結束在最後一筆真值上時，會多取一筆超出真值的 IMU、內插失敗 → 最後一筆超出真值就退一筆；IMU 比要求的早結束 50 ms 以上時失敗（pytest 先紅，用自己做的小序列）。
+2. `preint_run --every` 小於 1 ns 時步長四捨五入成 0、迴圈不會結束 → 當成用法錯誤（pytest 先紅）。
+3. 曲線一筆量測只加一個點，IMU 中間斷了一段時，後面的點標錯時間 → 曲線改記那一筆自己的時間，斷掉那段只給一個點（pytest 先紅）。教學頁的圖跟著重畫，數字不變。
+4. 零偏 Jacobian 對重新積分的測試其實沒檢查 Tangent 的 θ 那一塊 → 補上（用 Log(ΔR)，|θ| < π）。
+5. Tangent 的 θ 不會繞回，|θ| 接近 2π 時 Jr(θ)⁻¹ 奇異 → |θ| 要超過 π 時丟例外、狀態不變（GoogleTest 先紅，`08`）。
+6. 測試用了 C++20 的具名初始化 → 改回 C++17 的寫法。
+7. 時間戳的第一欄只讀到第一個非數字字元，`1.4036e18` 會被讀成 1 → 整欄都要是整數，否則失敗；補 `<cctype>`（GoogleTest 先紅，`08`）。
+8. CLAUDE.md 和本段 §1 把「`imu/` 編進 `lie/` 的程式」寫反 → 改正。
+9. 「IMU 樣本在起點之後沒有了」時錯誤訊息寫成「之前」 → 分成兩條訊息。
+
+修完後重跑兩個工具：`preint_run` 的輸出一個位元都沒變；`imu_integrate_run` 各時間點的誤差一樣，只有曲線的時間改成量測自己的時間（例如 0.505 s 而不是 0.5 s）。
 
 ### 踩坑（原本以為 → 實際）
 
 - **GTSAM 的預積分只有一種** → `PreintegratedImuMeasurements` 依建置選項是 `TangentPreintegration` 或 `ManifoldPreintegration`，這個版本預設 Tangent（`config.h` 的 `GTSAM_TANGENT_PREINTEGRATION`）。Forster 論文的式子是 Manifold；拿論文的寫法對 `PreintegratedImuMeasurements` 比，1 秒就差 0.0014°，過不了 1e-6。兩種都編在 libgtsam 裡，所以兩種都寫、各自對它的那一個。
+- **Tangent 的 θ 可以一直累積** → θ 不繞回，Jr(θ)⁻¹ 在 2π 奇異；長視窗、轉得多時要換 Manifold 或切短。
 - **GTSAM 的 Tangent 狀態順序是 (θ, v, p)** → 是 (θ, p, v)：`preintegrated_H_biasOmega()` 的第 4～6 列是位置。
 - **時間戳讀成 double 就好** → EuRoC 的時間戳是 1970 年起的奈秒，double 只準到約 256 ns；讀檔時另外用整數讀第一欄。
 - **零偏只是小修正** → 不扣零偏 10 秒就差 124 m：陀螺零偏讓姿態歪、重力漏進水平，誤差跟 t³ 長。

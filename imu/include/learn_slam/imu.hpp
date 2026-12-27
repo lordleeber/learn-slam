@@ -66,7 +66,9 @@ const char* scheme_name(Scheme s);
 class Preintegration {
  public:
   Preintegration(Scheme s, const Bias& b) : scheme_(s), bias_(b) {}
-  void add(const Vec3& gyro, const Vec3& acc, double dt);  // one measurement
+  // one measurement; throws std::invalid_argument for dt <= 0 and, for the
+  // Tangent scheme, std::domain_error (state unchanged) once |theta| would pass pi
+  void add(const Vec3& gyro, const Vec3& acc, double dt);
   double dt() const { return dt_; }
   Mat3 dR() const;
   Vec3 dv() const { return dv_; }

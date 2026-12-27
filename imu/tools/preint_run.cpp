@@ -75,7 +75,10 @@ int main(int argc, char** argv) {
     if (i + 1 >= argc) usage("missing value for " + a);
     const std::string v = argv[++i];
     if (a == "--seq") seq = v;
-    else if (a == "--every") every = positive(v);
+    else if (a == "--every") {
+      every = positive(v);
+      if (std::llround(every * 1e9) < 1) usage("--every is below a nanosecond: " + v);
+    }
     else if (a == "--dbg") dbg = positive(v);
     else if (a == "--windows") {
       windows.clear();

@@ -9,7 +9,10 @@
 //     gt_start  the ground truth's bias at the start, held constant
 //     gt_track  the ground truth's bias at every sample (the best case)
 //     zero      no bias correction
-//   The first start also gets the error curve every 0.5 s (for the figure).
+//   The first start also gets the error curve (for the figure): the first
+//   sample at or after each 0.5 s mark, at that sample's own time, so an IMU
+//   gap gives one point for the marks inside it. The marks in
+//   position_error_m are likewise the first sample at or after the mark.
 #include <algorithm>
 #include <cstdlib>
 #include <iostream>
@@ -77,10 +80,17 @@ int main(int argc, char** argv) {
       if (t1 > gt.back().t) throw std::runtime_error("start " + num(starts[si]) + " s + duration passes the end of the ground truth");
       // the sample interval that holds t0
       const auto it = std::upper_bound(imu.begin(), imu.end(), t0, [](std::int64_t t, const Sample& s) { return t < s.t; });
-      if (it == imu.begin() || it == imu.end()) throw std::runtime_error("no IMU sample before the start");
+      if (it == imu.begin()) throw std::runtime_error("no IMU sample before the start");
+      if (it == imu.end()) throw std::runtime_error("no IMU sample after the start");
       const size_t k0 = static_cast<size_t>(it - imu.begin()) - 1;
+      // the first sample at or after t1, or the one before it where that one
+      // would pass the last ground-truth row
       size_t k1 = k0 + 1;
       while (k1 + 1 < imu.size() && imu[k1].t < t1) ++k1;
+      if (imu[k1].t > gt.back().t && k1 > k0 + 1) --k1;
+      if (imu[k1].t > gt.back().t || imu[k1].t + 50'000'000 < t1)  // or more than 50 ms short of the end
+        throw std::runtime_error("the IMU ends " + num((t1 - imu[k1].t) * 1e-9) + " s before start " + num(starts[si]) +
+                                 " s + duration");
       const State x0 = interpolate(gt, t0);
       out << (first_run ? "\n" : ",\n") << "  {\"start_s\": " << num(starts[si]) << ", \"start_bias_g\": [" << num(x0.bg.x()) << ", "
           << num(x0.bg.y()) << ", " << num(x0.bg.z()) << "], \"start_bias_a\": [" << num(x0.ba.x()) << ", " << num(x0.ba.y()) << ", "
@@ -114,9 +124,9 @@ int main(int argc, char** argv) {
             ++mi;
           }
           if (si == 0 && el >= next_curve - 1e-9) {
-            curve << (firstc ? "" : ", ") << "[" << num(next_curve) << ", " << num(e) << "]";
+            curve << (firstc ? "" : ", ") << "[" << num(el) << ", " << num(e) << "]";
             firstc = false;
-            next_curve += 0.5;
+            while (next_curve <= el + 1e-9) next_curve += 0.5;
           }
         }
         const State& xe = xs.back();

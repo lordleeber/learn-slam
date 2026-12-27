@@ -4,6 +4,7 @@
 
 #include <Eigen/Geometry>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <fstream>
 #include <sstream>
@@ -45,8 +46,20 @@ void each_row(const std::string& csv, size_t columns, F f) {
     if (v.size() != columns)
       throw std::runtime_error(csv + ":" + std::to_string(n) + ": " + std::to_string(v.size()) + " columns, expected " +
                                std::to_string(columns));
-    // the time stamp again as an integer: a double holds ns since 1970 only to ~256 ns
-    f(std::stoll(line.substr(0, line.find(','))), v, n);
+    // the time stamp again as an integer: a double holds ns since 1970 only to ~256 ns;
+    // the whole first field must be one (no "1.4e18", no ".0")
+    const std::string first = line.substr(0, line.find(','));
+    size_t used = 0;
+    std::int64_t t = 0;
+    try {
+      t = std::stoll(first, &used);
+    } catch (const std::exception&) {
+      used = 0;
+    }
+    while (used < first.size() && std::isspace(static_cast<unsigned char>(first[used]))) ++used;
+    if (used == 0 || used != first.size())
+      throw std::runtime_error(csv + ":" + std::to_string(n) + ": the time stamp is not a whole number of ns");
+    f(t, v, n);
   }
 }
 Mat3 skew(const Vec3& v) { return so3::hat(v); }
@@ -162,7 +175,12 @@ void Preintegration::add(const Vec3& gyro, const Vec3& acc, double dt) {
     dv_ += Ra * dt;
     dRm_ = dRm_ * E;
   } else {
-    // GTSAM's TangentPreintegration: the state (theta, p, v) moves in R^9
+    // GTSAM's TangentPreintegration: the state (theta, p, v) moves in R^9.
+    // theta is never wrapped and Jr(theta)^-1 is singular at |theta| = 2 pi:
+    // stop at pi (the Manifold scheme has no such limit)
+    const Vec3 theta_next = theta_ + so3::JrInv(theta_) * w * dt;
+    if (!(theta_next.norm() <= M_PI))
+      throw std::domain_error("Preintegration (tangent): |theta| would pass pi; use a shorter window or the manifold scheme");
     const Mat3 a_H_theta = -Ra_x * so3::Jr(theta_);
     const Mat3 A00 = Mat3::Identity() + jrinv_apply_jacobian(theta_, w) * dt;
     const Mat3 th_bg = dR_dbg_;
@@ -173,7 +191,7 @@ void Preintegration::add(const Vec3& gyro, const Vec3& acc, double dt) {
     dv_dbg_ += a_H_theta * dt * th_bg;
     dp_ += dv_ * dt + Ra * h;
     dv_ += Ra * dt;
-    theta_ += so3::JrInv(theta_) * w * dt;
+    theta_ = theta_next;
   }
   dt_ += dt;
 }

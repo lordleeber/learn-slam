@@ -47,7 +47,7 @@ def test_gtest_suite_passes(built, tmp_path):
     cases = list(ET.parse(xml).getroot().iter("testcase"))
     failed = [c.get("classname") + "." + c.get("name") for c in cases if c.find("failure") is not None]
     assert p.returncode == 0 and not failed, f"failed: {failed}\n{p.stdout[-3000:]}"
-    assert len(cases) == 14  # the exact count: a test that disappears is noticed
+    assert len(cases) == 15  # the exact count: a test that disappears is noticed
 
 
 @pytest.fixture(scope="module")
@@ -74,7 +74,8 @@ def test_acceptance_pure_integration_error_against_time(integration):
         assert x["zero"]["position_error_m"]["10"] > 10 * x["gt_start"]["position_error_m"]["10"]
     # the curve for the figure, every 0.5 s of the first run
     c = r["runs"][0]["gt_start"]["curve"]
-    assert len(c) == 120 and c[0][0] == 0.5 and c[-1][0] == 60
+    assert len(c) == 120 and abs(c[0][0] - 0.5) < 0.006 and abs(c[-1][0] - 60) < 0.006
+    assert all(b[0] - a[0] > 0.49 for a, b in zip(c, c[1:]))
 
 
 @pytest.fixture(scope="module")
@@ -144,3 +145,64 @@ def test_build_script_makes_its_own_build_directory(tmp_path):
 def test_build_script_usage():
     p = run(["bash", SCRIPTS / "build_imu.sh", "--what"])
     assert p.returncode == 2
+
+
+def fake_sequence(root, imu_end_s=10.5, gap=None, gt_start_s=0.0025, gt_end_s=9.0025, acc_z=9.81):
+    """A standing-still EuRoC-like sequence: IMU every 5 ms from 0 (minus a
+    gap (a, b) in seconds), ground truth every 5 ms on a grid offset by 2.5 ms."""
+    t0 = 1_403_636_579_758_555_392
+    imu = root / "mav0" / "imu0"
+    gt = root / "mav0" / "state_groundtruth_estimate0"
+    imu.mkdir(parents=True)
+    gt.mkdir(parents=True)
+    rows = ["#t,wx,wy,wz,ax,ay,az"]
+    for k in range(int(round(imu_end_s / 0.005)) + 1):
+        s = k * 0.005
+        if gap and gap[0] < s < gap[1]:
+            continue
+        rows.append(f"{t0 + k * 5_000_000},0,0,0,0,0,{acc_z}")
+    (imu / "data.csv").write_text("\n".join(rows) + "\n")
+    rows = ["#t,p,q,v,bw,ba"]
+    k = 0
+    while gt_start_s + k * 0.005 <= gt_end_s + 1e-9:
+        rows.append(f"{t0 + int(round((gt_start_s + k * 0.005) * 1e9))},0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0")
+        k += 1
+    (gt / "data.csv").write_text("\n".join(rows) + "\n")
+    return root
+
+
+def test_integrate_run_to_the_last_ground_truth_row(built, tmp_path):
+    # self-review: a window that ends on the last ground-truth row used to
+    # take one IMU sample past it and fail
+    seq = fake_sequence(tmp_path / "seq")
+    p = run([built / "imu_integrate_run", "--seq", seq, "--starts", "6", "--duration", "3"])
+    assert p.returncode == 0, p.stderr
+    r = json.loads(p.stdout)["runs"][0]["gt_start"]
+    assert r["end_position_error_m"] < 1e-9 and list(r["position_error_m"]) == ["0.5", "1", "2"]
+
+
+def test_integrate_run_fails_when_the_imu_ends_early(built, tmp_path):
+    seq = fake_sequence(tmp_path / "seq", imu_end_s=8.0)
+    p = run([built / "imu_integrate_run", "--seq", seq, "--starts", "6", "--duration", "3"])
+    assert p.returncode == 1 and "IMU" in p.stderr, (p.returncode, p.stderr)
+
+
+def test_integrate_run_curve_across_an_imu_gap(built, tmp_path):
+    # self-review: one curve point per sample used to shift the labels after a gap
+    # 0.1 m/s^2 of unmodelled acceleration: the error at time t is 0.05 t^2
+    # (the last sample is held across the gap). A point is the first sample at
+    # or after each 0.5 s mark, at that sample's own time: one point for the
+    # marks that fall in the gap
+    seq = fake_sequence(tmp_path / "seq", gap=(0.9, 2.1), acc_z=9.91)
+    p = run([built / "imu_integrate_run", "--seq", seq, "--starts", "0", "--duration", "3"])
+    assert p.returncode == 0, p.stderr
+    c = json.loads(p.stdout)["runs"][0]["gt_start"]["curve"]
+    assert [round(x[0], 2) for x in c] == [0.5, 2.1, 2.5, 3.0], c
+    for t, e in c:
+        assert abs(e - 0.05 * t * t) < 1e-6, (t, e)
+
+
+def test_preint_run_refuses_a_step_below_a_nanosecond(built):
+    # self-review: --every 1e-10 rounded to a 0 ns step and never ended
+    p = run([built / "preint_run", "--seq", "x", "--every", "1e-10"], timeout=20)
+    assert p.returncode == 2, (p.stdout, p.stderr)

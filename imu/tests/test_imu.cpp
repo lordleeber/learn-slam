@@ -71,6 +71,10 @@ TEST(Io, ReadImuRejectsBadInput) {
   EXPECT_THROW(read_imu(write("bad1.csv", "1,2,3\n")), std::runtime_error);
   EXPECT_THROW(read_imu(write("bad2.csv", "2,0,0,0,0,0,0\n1,0,0,0,0,0,0\n")), std::runtime_error);
   EXPECT_THROW(read_imu(::testing::TempDir() + "no_such.csv"), std::runtime_error);
+  // self-review: a stamp that is not a whole number of ns is refused, not
+  // truncated to its integer prefix
+  EXPECT_THROW(read_imu(write("bad3.csv", "1.4036e18,0,0,0,0,0,0\n")), std::runtime_error);
+  EXPECT_THROW(read_imu(write("bad4.csv", "1403636579758555392.0,0,0,0,0,0,0\n")), std::runtime_error);
 }
 
 TEST(Io, ReadGroundTruth) {
@@ -138,7 +142,9 @@ TEST(Strapdown, FirstIntervalStartsAtTheGivenTime) {
   // 15 ms at 1 m/s^2 along x
   EXPECT_NEAR(xs.back().v.x(), 0.015, 1e-12);
   EXPECT_NEAR(xs.back().p.x(), 0.5 * 0.015 * 0.015, 1e-12);
-  EXPECT_THROW(integrate(State{.t = 20'000'000}, s, 0, 2, Bias{}), std::invalid_argument);
+  State late;
+  late.t = 20'000'000;
+  EXPECT_THROW(integrate(late, s, 0, 2, Bias{}), std::invalid_argument);
 }
 
 TEST(Preint, ManifoldMatchesGtsam) {
@@ -212,10 +218,13 @@ TEST(Preint, BiasJacobiansMatchReintegration) {
       Bias bg = kBias, ba = kBias;
       bg.g(k) += h, ba.a(k) += h;
       const Preintegration pg = run(sc, bg), pa = run(sc, ba);
-      // rotation: right perturbation for Manifold, theta for Tangent
+      // rotation: right perturbation for Manifold, theta for Tangent (theta =
+      // Log(dR) while |theta| < pi, which holds for this 1 s signal)
       const Eigen::AngleAxisd rd(p0.dR().transpose() * pg.dR());
-      const Vec3 dr = sc == Scheme::Manifold ? Vec3(rd.angle() * rd.axis() / h) : Vec3::Zero();
-      if (sc == Scheme::Manifold) EXPECT_LT((dr - p0.dR_dbg().col(k)).norm(), 1e-5) << k;
+      const Eigen::AngleAxisd a0(p0.dR()), ag(pg.dR());
+      const Vec3 dr = sc == Scheme::Manifold ? Vec3(rd.angle() * rd.axis() / h)
+                                             : Vec3((ag.angle() * ag.axis() - a0.angle() * a0.axis()) / h);
+      EXPECT_LT((dr - p0.dR_dbg().col(k)).norm(), 1e-5) << scheme_name(sc) << k;
       EXPECT_LT(((pg.dv() - p0.dv()) / h - p0.dv_dbg().col(k)).norm(), 1e-5) << scheme_name(sc) << k;
       EXPECT_LT(((pg.dp() - p0.dp()) / h - p0.dp_dbg().col(k)).norm(), 1e-5) << scheme_name(sc) << k;
       EXPECT_LT(((pa.dv() - p0.dv()) / h - p0.dv_dba().col(k)).norm(), 1e-6) << scheme_name(sc) << k;
@@ -257,6 +266,25 @@ TEST(Preint, SchemesAgreeForAFixedAxis) {
   EXPECT_GE(rotation_error_deg(m.dR(), Mat3::Identity()), 0.0);
   EXPECT_LT(rotation_error_deg(t.dR(), m.dR()), 1e-9);
   EXPECT_LT((t.dp() - m.dp()).norm(), 1e-12);
+}
+
+TEST(Preint, TangentRefusesAnAngleBeyondPi) {
+  // self-review: Jr(theta)^-1 is singular at |theta| = 2 pi and theta is
+  // never wrapped; past pi the Tangent scheme stops rather than drift into it
+  Preintegration t(Scheme::Tangent, Bias{}), m(Scheme::Manifold, Bias{});
+  bool threw = false;
+  for (int i = 0; i < 800 && !threw; ++i) {  // 4 s at 1 rad/s
+    m.add(Vec3(0, 0, 1), Vec3(0, 0, 9.81), 0.005);
+    try {
+      t.add(Vec3(0, 0, 1), Vec3(0, 0, 9.81), 0.005);
+    } catch (const std::domain_error&) {
+      threw = true;
+      EXPECT_GT(m.dt(), M_PI - 0.01);
+      EXPECT_LT(m.dt(), M_PI + 0.01);
+    }
+  }
+  EXPECT_TRUE(threw);
+  EXPECT_TRUE(m.dR().allFinite());
 }
 
 TEST(Preint, NamesAndErrors) {
