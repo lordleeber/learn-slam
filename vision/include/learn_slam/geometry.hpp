@@ -26,4 +26,14 @@ struct EightPoint {
 // Normalized 8-point (Hartley): needs >= 8 correspondences, throws std::invalid_argument otherwise.
 EightPoint eight_point(const std::vector<Vec2>& x1, const std::vector<Vec2>& x2);
 
+// Sampson error of the correspondence x1 <-> x2 (normalized coordinates) under
+// E = [t]x R: the first-order distance to the nearest pair that satisfies
+// x2^T E x1 = 0 (Hartley & Zisserman 11.4.3), signed.
+double sampson_error(const Mat3& R, const Vec3& t, const Vec2& x1, const Vec2& x2);
+// Gauss-Newton on the 5 degrees of freedom of (R, t/|t|) minimizing the sum of
+// squared Sampson errors over the given correspondences (the inliers). t comes
+// back with |t| = 1. Returns the final sum of squares.
+double refine_relative_pose(Mat3* R, Vec3* t, const std::vector<Vec2>& x1, const std::vector<Vec2>& x2,
+                            int max_iterations = 30);
+
 }  // namespace learn_slam::vision

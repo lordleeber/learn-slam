@@ -19,8 +19,10 @@ namespace learn_slam::vision {
 
 struct TwoView {
   int keypoints1 = 0, keypoints2 = 0, matches = 0, inliers = 0;
-  Mat3 R = Mat3::Identity();
+  Mat3 R = Mat3::Identity();   // after refine_relative_pose on the inliers
   Vec3 t = Vec3::Zero();
+  Mat3 R_ransac = Mat3::Identity();  // straight from the essential matrix (MAGSAC) + recoverPose
+  Vec3 t_ransac = Vec3::Zero();
   std::vector<Vec3> points;     // triangulated, camera-1 frame, units of |t|
   double dlt_vs_opencv = 0;     // max |DLT - cv::triangulatePoints| over the points (relative to depth)
   bool pnp_ok = false;

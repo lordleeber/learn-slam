@@ -67,12 +67,21 @@ TwoView two_view(const cv::Mat& g1, const cv::Mat& g2, const cv::Mat& g3, const 
   // RANSAC threshold 1 px, in normalized units
   const double thr = 1.0 / std::max(cam.fx, cam.fy);
   cv::Mat mask;
-  const cv::Mat E = cv::findEssentialMat(a, b, 1.0, cv::Point2d(0, 0), cv::RANSAC, 0.999, thr, mask);
+  // MAGSAC++ (OpenCV's USAC): on MH_01 it halves plain RANSAC's direction
+  // error (docs/baseline.md step-9)
+  const cv::Mat E = cv::findEssentialMat(a, b, 1.0, cv::Point2d(0, 0), cv::USAC_MAGSAC, 0.999, thr, mask);
   if (E.rows != 3) throw std::runtime_error("two_view: no essential matrix");
   cv::Mat R, t;
-  cv::recoverPose(E, a, b, R, t, 1.0, cv::Point2d(0, 0), mask);  // mask: inliers in front of both cameras
-  r.R = to_eigen(R), r.t = to_eigen3(t).normalized();
+  cv::recoverPose(E.rowRange(0, 3), a, b, R, t, 1.0, cv::Point2d(0, 0), mask);  // mask: inliers in front of both
+  r.R_ransac = to_eigen(R), r.t_ransac = to_eigen3(t).normalized();
   r.inliers = cv::countNonZero(mask);
+  {  // the minimal-sample model, polished on all its inliers
+    std::vector<Vec2> ia, ib;
+    for (int k = 0; k < mask.rows; ++k)
+      if (mask.at<uchar>(k)) ia.emplace_back(a[k].x, a[k].y), ib.emplace_back(b[k].x, b[k].y);
+    r.R = r.R_ransac, r.t = r.t_ransac;
+    refine_relative_pose(&r.R, &r.t, ia, ib);
+  }
 
   // triangulate the inliers by hand, check against OpenCV, keep points in front of both
   Mat34 P1 = Mat34::Zero(), P2;

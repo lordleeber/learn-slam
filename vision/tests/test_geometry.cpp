@@ -1,6 +1,8 @@
 // Spec for geometry (step-9): error measures, DLT triangulation against
 // cv::triangulatePoints, the normalized 8-point algorithm against the
-// epipolar constraint and cv::findFundamentalMat. Written first.
+// epipolar constraint and cv::findFundamentalMat, the Sampson error and the
+// relative-pose refinement. Written first (the last two after the first
+// EuRoC run, before their implementation).
 #include <gtest/gtest.h>
 
 #include <Eigen/Geometry>
@@ -113,4 +115,57 @@ TEST(Geometry, EightPointNeedsEightPoints) {
   std::vector<Vec2> shorter(p.x2.begin(), p.x2.end() - 1);
   const Pair q = scene(9, false, 5);
   EXPECT_THROW(eight_point(q.x1, std::vector<Vec2>(q.x2.begin(), q.x2.end() - 1)), std::invalid_argument);
+}
+
+TEST(Geometry, SampsonErrorIsTheFirstOrderDistance) {
+  const Pair p = scene(20, false, 7);
+  for (size_t i = 0; i < p.x1.size(); ++i) EXPECT_NEAR(sampson_error(p.R, p.t, p.x1[i], p.x2[i]), 0.0, 1e-12);
+  // move x2 by d along the normal of its epipolar line: the error is |d|
+  // (exactly, to first order in d, since x1 sits on its own epipolar line)
+  const Mat3 E = (Mat3() << 0, -p.t.z(), p.t.y(), p.t.z(), 0, -p.t.x(), -p.t.y(), p.t.x(), 0).finished() * p.R;
+  const Vec3 l = E * p.x1[0].homogeneous();
+  const Vec2 n = l.head<2>().normalized();
+  for (double d : {1e-4, -1e-4, 1e-3}) {
+    const double e = sampson_error(p.R, p.t, p.x1[0], p.x2[0] + d * n);
+    const Vec3 l1 = E.transpose() * (p.x2[0] + d * n).homogeneous();
+    // Sampson divides by the norm over both images' gradients
+    const double expect = d * l.head<2>().norm() / std::sqrt(l.head<2>().squaredNorm() + l1.head<2>().squaredNorm());
+    EXPECT_NEAR(std::abs(e), std::abs(expect), 1e-3 * std::abs(d));
+  }
+  // invariant to the scale of t
+  EXPECT_NEAR(sampson_error(p.R, 3 * p.t, p.x1[0], p.x2[0] + 1e-3 * n), sampson_error(p.R, p.t, p.x1[0], p.x2[0] + 1e-3 * n),
+              1e-12);
+}
+
+TEST(Geometry, RefineRelativePoseRecoversTheMotion) {
+  const Pair p = scene(100, false, 8);
+  // start 2 degrees and 10 degrees off
+  Mat3 R = Eigen::AngleAxisd(2 * M_PI / 180, Vec3(1, 2, 3).normalized()).toRotationMatrix() * p.R;
+  Vec3 t = (p.t.normalized() + 0.18 * p.t.normalized().unitOrthogonal()).normalized();
+  const double ss = refine_relative_pose(&R, &t, p.x1, p.x2);
+  EXPECT_LT(ss, 1e-20);
+  EXPECT_LT(rotation_error_deg(R, p.R), 1e-6);
+  EXPECT_LT(direction_error_deg(t, p.t), 1e-6);
+  EXPECT_NEAR(t.norm(), 1.0, 1e-12);
+}
+
+TEST(Geometry, RefineRelativePoseLowersTheSampsonCost) {
+  // 1 px of noise at f = 458: the refined cost is no higher than the true pose's
+  Pair p = scene(200, false, 9);
+  std::mt19937 rng(9);
+  std::normal_distribution<double> noise(0, 1.0 / 458);
+  for (auto& x : p.x2) x += Vec2(noise(rng), noise(rng));
+  auto cost = [&](const Mat3& R, const Vec3& t) {
+    double s = 0;
+    for (size_t i = 0; i < p.x1.size(); ++i) s += std::pow(sampson_error(R, t, p.x1[i], p.x2[i]), 2);
+    return s;
+  };
+  Mat3 R = p.R;
+  Vec3 t = p.t.normalized();
+  const double ss = refine_relative_pose(&R, &t, p.x1, p.x2);
+  EXPECT_GT(cost(p.R, p.t), 0.0);
+  EXPECT_LE(ss, cost(p.R, p.t));
+  EXPECT_NEAR(ss, cost(R, t), 1e-15);
+  EXPECT_LT(rotation_error_deg(R, p.R), 0.5);
+  EXPECT_LT(direction_error_deg(t, p.t), 5.0);
 }
