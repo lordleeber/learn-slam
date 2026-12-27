@@ -1,5 +1,9 @@
-# SHA-256 of the EuRoC room archives as downloaded by scripts/fetch_euroc.sh.
-# Format: <sha256>  <room>.zip   (the ETH Research Collection publishes none,
-# so the first download on a trusted network is the reference; see the script).
+# SHA-256 of the EuRoC archives as downloaded by scripts/fetch_euroc.sh (rooms)
+# and scripts/fetch_euroc_calib.sh (calibration_datasets.zip).
+# Format: <sha256>  <file>.zip   (the ETH Research Collection publishes no
+# SHA-256, so the first download on a trusted network is the reference; see
+# the scripts. Its DSpace API does list an MD5 per file: calibration_datasets.zip
+# matched it, be0b53d38df53cfab699a795f31dbc7b, checked 2026-12-27.)
 5ed7d07903f8d19b6c8808e2ae8a0872b281f6e34ef5497023b8ac58c3de0f6f  machine_hall.zip
 fe73c27be6dc8ac00493b78b750d36b144daf49eea7fdf3163e934527c1b5297  vicon_room1.zip
+5bdd90f012b9f12fb58fbe3959bc7d7c7bac6a6a0d796515b7a184b8eb01a74c  calibration_datasets.zip
