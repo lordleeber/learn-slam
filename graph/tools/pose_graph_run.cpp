@@ -55,7 +55,7 @@ std::string solution(const Solution& s) {
          ", \"end_heading_error_deg\": " + num(s.end_heading_error * 180 / M_PI) +
          ", \"end_sigma\": [" + num(sd[0]) + ", " + num(sd[1]) + ", " + num(sd[2] * 180 / M_PI) + "]" +
          ", \"mid_sigma\": [" + num(md[0]) + ", " + num(md[1]) + ", " + num(md[2] * 180 / M_PI) + "]" +
-         ", \"end_sigma_units\": \"m, m, deg\", \"end_cov\": " + mat(s.end_cov) +
+         ", \"end_sigma_units\": \"m, m, deg\", \"end_cov\": " + mat(s.end_cov) + ", \"mid_cov\": " + mat(s.mid_cov) +
          ", \"end_cov_det\": " + num(s.end_cov.determinant()) + ", \"end_nees\": " + num(s.end_nees) +
          ", \"iterations\": " + std::to_string(s.iterations) + ", \"initial_error\": " + num(s.initial_error) +
          ", \"final_error\": " + num(s.final_error) + ", \"isam2_vs_batch\": " + num(s.isam2_vs_batch) +

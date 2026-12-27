@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step 8：GTSAM 位姿圖與邊緣化</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* learn-slam book — shared styles (every chapter inlines this same file).
+   Dark only, desktop, 1080px. Palette after a metro map: each line colour is
+   one kind of actor, fixed for the whole book (see the legend on index.html). */
+:root{
+  color-scheme:dark;
+  --bg:#0e1116; --panel:#161b23; --panel2:#1c2330; --rule:#2a3342;
+  --ink:#e8ecf2; --muted:#9aa6b8; --dim:#6b778a;
+  --ours:#4d8dff;     /* our scripts and tools (blue line)          */
+  --third:#ffb400;    /* third-party programs: evo, CMake, git, curl */
+  --sys:#19c27a;      /* the machine: OS, apt packages, GPU driver   */
+  --ext:#ff5147;      /* outside sources: GitHub, ETH, PyPI          */
+  --ok:#19c27a; --bad:#ff5147; --key:#ffcf5c;
+  --mono:"JetBrains Mono","Noto Sans Mono",ui-monospace,monospace;
+  --sans:"Figtree","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.7 var(--sans);overflow-x:clip}
+.wrap{max-width:67.5rem;margin:0 auto;padding:0 1.25rem}
+a{color:#8fb6ff;text-underline-offset:3px}
+h1,h2,h3,h4{line-height:1.2;margin:2.2em 0 .6em}
+h1{font-size:46px;font-weight:800;line-height:1.05;margin:.3em 0 .4em}
+h2{font-size:30px;font-weight:800;padding-top:.6em;border-top:1px solid var(--rule)}
+h3{font-size:21px;font-weight:700}
+h4{font-size:17px;font-weight:700;color:var(--muted);margin-top:1.6em}
+p,li{margin:.5em 0}
+code{font-family:var(--mono);font-size:.88em;background:var(--panel2);padding:.08em .35em;border-radius:4px;overflow-wrap:anywhere}
+strong.ok{color:var(--ok)} strong.bad{color:var(--bad)} strong.key{color:var(--key)}
+
+/* top and bottom navigation */
+nav.book{display:flex;justify-content:space-between;gap:1rem;padding:14px 0;font-size:15px;border-bottom:1px solid var(--rule)}
+nav.book.bottom{border-bottom:0;border-top:1px solid var(--rule);margin-top:3rem}
+nav.book .off{color:var(--dim)}
+
+/* chapter head */
+.badge{display:inline-block;background:var(--ours);color:#fff;font-weight:800;font-size:14px;padding:3px 12px;border-radius:999px;margin-top:2.2rem}
+.lede{font-size:19px;color:#cfd6e2}
+.guide{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:1.4rem 0}
+.guide div{background:var(--panel);border-radius:10px;padding:14px 16px}
+.guide b{display:block;color:var(--muted);font-size:14px;font-weight:600;margin-bottom:4px}
+
+/* tables */
+.tw{overflow-x:auto;margin:1rem 0}
+table{border-collapse:collapse;width:100%;font-size:15.5px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--rule)}
+th{color:var(--muted);font-weight:600;font-size:14px}
+td.new{color:var(--ours);font-weight:700}
+
+/* boxes */
+.box{background:var(--panel);border-left:4px solid var(--ours);border-radius:0 10px 10px 0;padding:12px 18px;margin:1.2rem 0}
+.box.warn{border-left-color:var(--third)}
+.box.sim{border-left-color:var(--ext)}
+.box > b:first-child{display:block;margin-bottom:2px}
+
+/* command blocks vs output blocks: two different looks, one marker each */
+.cmd,.out{margin:1rem 0;border-radius:10px;overflow:hidden}
+.cmd .lab,.out .lab{font-size:13px;padding:5px 14px;color:var(--muted)}
+.cmd{background:#101a2c;border-left:4px solid var(--ours)}
+.cmd .lab::before{content:"貼上執行 · "; color:var(--ours);font-weight:700}
+.out{background:#0b0d11;border:1px solid var(--rule)}
+.out .lab::before{content:"輸出 · ";color:var(--third);font-weight:700}
+pre{margin:0;padding:12px 16px;overflow-x:auto;font:14px/1.55 var(--mono);color:#dfe5ee}
+.out pre{color:#c9d1dc}
+.n{display:inline-block;min-width:1.45em;height:1.45em;line-height:1.45em;text-align:center;border-radius:50%;background:var(--third);color:#111;font:700 12px var(--sans);margin-left:.4em}
+
+/* source excerpts */
+figure.code{margin:1.2rem 0;background:#0b0d11;border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+figure.code figcaption{font-size:13.5px;color:var(--muted);padding:6px 14px;border-bottom:1px solid var(--rule)}
+figure.code pre{padding:10px 0}
+figure.code .l{display:block;padding:0 16px 0 0}
+figure.code .l::before{content:attr(data-n);display:inline-block;width:3.4em;padding-right:1em;text-align:right;color:var(--dim);user-select:none}
+figure.code .l.hl{background:#1f2a3d;box-shadow:inset 3px 0 0 var(--ours)}
+figure.code .c{color:#7d8aa0}
+
+/* figures */
+figure.fig{margin:1.6rem 0;background:var(--panel);border-radius:12px;padding:14px;overflow-x:auto}
+figure.fig svg{width:100%;height:auto;display:block}
+figure.fig figcaption{font-size:14.5px;color:var(--muted);margin-top:8px}
+.s-box{fill:var(--panel2);stroke:var(--rule);stroke-width:1.5}
+.s-lbl{fill:var(--ink);font:13px var(--sans)}
+.s-sm{fill:var(--muted);font:11.5px var(--sans)}
+.s-mono{fill:var(--muted);font:11.5px var(--mono);font-variant-ligatures:none}
+.s-key{fill:var(--key);font:12.5px var(--mono);font-variant-ligatures:none}
+.s-ours{stroke:var(--ours)} .s-third{stroke:var(--third)} .s-sys{stroke:var(--sys)} .s-ext{stroke:var(--ext)}
+svg a{cursor:pointer} svg a:hover .s-box{stroke:var(--ink)}
+
+/* legend */
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14.5px;margin:.8rem 0}
+.legend span::before{content:"";display:inline-block;width:22px;height:5px;border-radius:3px;margin-right:7px;vertical-align:middle;background:var(--c)}
+
+/* common-mistakes grid */
+.mistakes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:1.2rem 0}
+.mistakes div{background:var(--panel);border-radius:10px;padding:14px 16px;font-size:15.5px}
+.mistakes h4{margin:0 0 6px;color:var(--ink);font-size:16px}
+.mistakes p{margin:.3em 0}
+.mistakes p b{color:var(--muted);font-weight:600}
+
+details{background:var(--panel);border-radius:10px;padding:10px 16px;margin:.6rem 0}
+summary{cursor:pointer;font-weight:600}
+
+/* index page */
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.card{display:block;background:var(--panel);border-radius:12px;padding:16px 18px;text-decoration:none;color:var(--ink);border-left:5px solid var(--ours)}
+.card.off{border-left-color:var(--rule);color:var(--dim)}
+.card b{display:block;font-size:18px;margin-bottom:4px}
+
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step07.html">← Step 7</a><span class="off">Step 9（還沒寫）→</span></nav>
+
+<span class="badge">Step 8</span>
+<h1>GTSAM 位姿圖：一條迴環邊改變了什麼，邊緣協方差從哪裡來</h1>
+<p class="lede">上一章的最小平方，在 SLAM 裡通常寫成<strong class="key">因子圖</strong>：變數是位姿，因子是量測（里程計、迴環）。這一章用 GTSAM 建一個最簡單的 2D 位姿圖：繞一圈的里程計，再加一條<strong class="key">迴環邊</strong>，看終點的誤差和 <strong class="key">邊緣協方差</strong>怎麼變；再手算一個 3 變數的 <strong class="key">Schur 補</strong>，看「邊緣化」到底在算什麼。</p>
+
+<h3>這一章動到的檔案</h3>
+<div class="tw"><table>
+<tr><th>小節</th><th>檔案</th><th>做什麼</th></tr>
+<tr><td><a href="#s2">§2</a>～<a href="#s3">§3</a></td><td class="new">graph/include/learn_slam/pose_graph.hpp、graph/src/pose_graph.cpp</td><td>真值、量測、建圖、LM、Marginals、iSAM2</td></tr>
+<tr><td><a href="#s5">§5</a></td><td class="new">graph/include/learn_slam/schur.hpp、graph/src/schur.cpp</td><td>用 Schur 補算邊緣資訊</td></tr>
+<tr><td><a href="#s4">§4</a>、<a href="#s5">§5</a></td><td class="new">graph/tools/pose_graph_run.cpp、graph/tools/schur_check.cpp</td><td>驗收數字（JSON）</td></tr>
+<tr><td><a href="#s6">§6</a></td><td class="new">graph/tests/test_pose_graph.cpp、graph/tests/test_schur.cpp、tests/test_graph.py</td><td>GoogleTest 14 個；pytest 跑驗收</td></tr>
+<tr><td>—</td><td class="new">graph/CMakeLists.txt、scripts/build_graph.sh</td><td>建置</td></tr>
+<tr><td>—</td><td>scripts/third_party.lock</td><td>GTSAM 加 <code>CMAKE_INSTALL_RPATH=$ORIGIN</code> 重建</td></tr>
+<tr><td>—</td><td>ROADMAP.md、docs/baseline.md、README.md、CLAUDE.md</td><td>打勾、基線與踩坑、進度、慣例</td></tr>
+</table></div>
+
+<div class="guide">
+<div><b>一句話</b>一圈 36 步的里程計，終點誤差 0.558 m、σ 0.44 m；加一條迴環邊後誤差 0.035 m、σ 0.02 m。手算的 3 變數 Schur 補（x3 的邊緣資訊 9/11）和程式差 1.7e-15。</div>
+<div><b>這一章的互動雙方</b>自己寫的 <code>pose_graph.cpp</code>、<code>schur.cpp</code> ⇄ GTSAM 4.3.0（對方規格：<code>Marginals</code>、iSAM2）⇄ 一階傳播、反 Hessian、Monte Carlo（第三方參考）。</div>
+<div><b>這一步不做</b>不處理錯誤的迴環（沒有 robust kernel）；不用公開的位姿圖資料集；不量 iSAM2 的速度。</div>
+</div>
+
+<div class="box"><b>先認識幾個名詞</b>
+<div class="tw"><table>
+<tr><th>名詞</th><th>是什麼</th><th>這一章為什麼碰到它</th></tr>
+<tr><td>因子圖</td><td>變數（位姿）和因子（量測）組成的二分圖；最佳化就是讓所有因子的誤差平方和最小</td><td>GTSAM 的基本語言</td></tr>
+<tr><td>位姿圖</td><td>只有位姿變數、因子都是兩個位姿之間的相對量測</td><td>§2</td></tr>
+<tr><td>迴環邊</td><td>「我回到了曾經到過的地方」的量測，連接時間上相隔很遠的兩個位姿</td><td>§3、§4</td></tr>
+<tr><td>邊緣協方差</td><td>只看一個變數時的不確定性：聯合協方差（資訊矩陣的反矩陣）中它那一塊</td><td>§3、§4</td></tr>
+<tr><td>Schur 補、邊緣化</td><td>把不要的變數從資訊矩陣中消去，留下的就是剩下變數的邊緣資訊</td><td>§5；step-7 的 BA 也用同一招消去點</td></tr>
+</table></div></div>
+
+<div class="box"><b>這一章停在哪個版本</b>還沒合併：章裡的節錄取自 <code>step-8</code> 分支。合併後會改成釘在合併 commit。</div>
+
+<div class="box warn"><b>這一章的數字是在哪台機器量的</b>和前幾章同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、沒有 GPU），g++ 13.3.0、Eigen 3.4.0、GoogleTest 1.14.0、GTSAM 4.3.0。沒有裝新東西；GTSAM 換了一個安裝選項重建（§1）。</div>
+
+<h2 id="s1">1. 開工前的小坑：GTSAM 找不到自己的函式庫</h2>
+<p>step-1 就照鎖定檔建好了 GTSAM，但一直沒有程式真的連結它。第一個連結它的測試程式一執行就失敗：<code>libmetis-gtsam.so: cannot open shared object file</code>。原因是裝好的 <code>libgtsam.so</code> 沒有 RUNPATH：執行檔自己的 RUNPATH 只管它直接用到的函式庫，不會套到 libgtsam 再去找的 metis。修法和 step-2 的 Pangolin 一樣，在 <code>scripts/third_party.lock</code> 的 gtsam 加 <code>-DCMAKE_INSTALL_RPATH=$ORIGIN</code>；<code>setup_third_party.sh</code> 看到建置參數變了，自己重建。</p>
+
+<h2 id="s2">2. 問題：一圈里程計</h2>
+<p>真值是半徑 5 m 的圓上 37 個位姿，每步前進一段弦、轉 10°，第 36 個回到起點。里程計量相鄰兩個位姿的相對運動，雜訊加在切空間：σ = (0.05 m, 0.05 m, 0.5°)。迴環邊量「x₃₆ 相對於 x₀」，真值是單位變換，雜訊 σ = (0.02 m, 0.02 m, 0.2°)。x₀ 加一個很緊的先驗，把整張圖釘住（不然整張圖可以任意平移旋轉）。</p>
+<figure class="code" data-src="graph/src/pose_graph.cpp" data-rev="WORKTREE"><figcaption><code>graph/src/pose_graph.cpp:68–79</code>（工作目錄）— 建圖：先驗、36 條里程計邊、可選的一條迴環邊；初值是推算航跡</figcaption><pre data-start="68" data-hl="71,75,76,79"><code>  gtsam::NonlinearFactorGraph g;
+  gtsam::Values init;
+  Solution s;
+  g.addPrior&lt;Pose2&gt;(0, t[0], prior);
+  init.insert(0, t[0]);
+  s.initial.push_back(t[0]);
+  for (int k = 0; k &lt; c.steps; ++k) {
+    g.emplace_shared&lt;gtsam::BetweenFactor&lt;Pose2&gt;&gt;(k, k + 1, z.odometry[k], odom);
+    s.initial.push_back(s.initial.back() * z.odometry[k]);  // dead reckoning
+    init.insert(k + 1, s.initial.back());
+  }
+  if (with_loop) g.emplace_shared&lt;gtsam::BetweenFactor&lt;Pose2&gt;&gt;(c.steps, 0, z.loop, loop);
+</code></pre></figure>
+<p>初值用推算航跡（dead reckoning）：從 x₀ 開始把里程計一路乘上去。沒有迴環時，這張圖是一條鏈，每一條邊都能被完全滿足，所以<b>推算航跡就是最佳解</b>：LM 跑 1 次，誤差 1e-26。里程計的誤差全部累積在終點，但沒有任何量測能「看見」它。</p>
+
+<h2 id="s3">3. 邊緣協方差</h2>
+<p>最佳化之後，GTSAM 的 <code>Marginals</code> 在最佳解處把整張圖線性化，得到資訊矩陣 H = JᵀΣ⁻¹J；某個位姿的邊緣協方差就是 H⁻¹ 裡它那個 3×3 的區塊。慣例：在估計值的切空間、右乘擾動 x = est·Exp(δ)，順序 (x, y, θ)。</p>
+<figure class="code" data-src="graph/src/pose_graph.cpp" data-rev="WORKTREE"><figcaption><code>graph/src/pose_graph.cpp:92–95</code>（工作目錄）— 協方差一定要在最佳解 est 處線性化</figcaption><pre data-start="92" data-hl="93,94,95"><code>  const gtsam::Marginals m(g, est);
+  s.end_cov = m.marginalCovariance(c.steps);
+  s.start_cov = m.marginalCovariance(0);
+  s.mid_cov = m.marginalCovariance(c.steps / 2);
+</code></pre></figure>
+<p>沒有迴環時，終點的協方差也可以不靠 GTSAM 算：沿著鏈一階傳播，Σ_{k+1} = Ad(u⁻¹)·Σ_k·Ad(u⁻¹)ᵀ + Q，u 是這一步的相對運動。測試拿這個和 <code>Marginals</code> 比，一致到 1e-9。終點的 σ_θ = 0.5°·√36 = 3.0°：不確定性隨步數的平方根長。</p>
+<figure class="code" data-src="graph/tests/test_pose_graph.cpp" data-rev="WORKTREE"><figcaption><code>graph/tests/test_pose_graph.cpp:71–87</code>（工作目錄）— 第三方參考：沿鏈傳播協方差</figcaption><pre data-start="71" data-hl="83,84"><code>TEST(PoseGraph, WithoutLoopTheCovarianceIsTheChainPropagation) {
+  // independent of GTSAM's Marginals: right-perturbation propagation along
+  // the chain, Sigma_{k+1} = Ad(u^-1) Sigma_k Ad(u^-1)^T + Q, u = x_k^-1 x_{k+1}
+  Config c;
+  const Solution s = solve(c, false);
+  ASSERT_EQ(s.estimate.size(), size_t(c.steps + 1));
+  Eigen::Matrix3d S = Eigen::Vector3d(c.prior_sigma_xy, c.prior_sigma_xy, c.prior_sigma_theta).array().square()
+                          .matrix().asDiagonal();
+  const Eigen::Matrix3d Q =
+      Eigen::Vector3d(c.odom_sigma_xy, c.odom_sigma_xy, c.odom_sigma_theta).array().square().matrix().asDiagonal();
+  EXPECT_LT((s.start_cov - S).norm(), 1e-9 * S.norm());
+  for (int k = 0; k &lt; c.steps; ++k) {
+    const Eigen::Matrix3d A = s.estimate[k].between(s.estimate[k + 1]).inverse().AdjointMap();
+    S = A * S * A.transpose() + Q;
+  }
+  EXPECT_LT((s.end_cov - S).norm(), 1e-9 * S.norm()) &lt;&lt; "\n" &lt;&lt; s.end_cov &lt;&lt; "\n\n" &lt;&lt; S;
+}
+</code></pre></figure>
+
+<h2 id="s4">4. 加一條迴環邊</h2>
+<figure>
+<svg viewBox="0 0 1000 520" width="100%" role="img" aria-label="一圈 36 步的位姿圖：推算航跡（沒有迴環）偏離真值的圓，終點差 0.56 m；加一條迴環邊後估計貼回圓上，終點與半圈處的 2σ 橢圓都變小">
+<polyline points="300.0,470.0 331.3,467.3 361.6,459.1 390.0,445.9 415.7,427.9 437.9,405.7 455.9,380.0 469.1,351.6 477.3,321.3 480.0,290.0 477.3,258.7 469.1,228.4 455.9,200.0 437.9,174.3 415.7,152.1 390.0,134.1 361.6,120.9 331.3,112.7 300.0,110.0 268.7,112.7 238.4,120.9 210.0,134.1 184.3,152.1 162.1,174.3 144.1,200.0 130.9,228.4 122.7,258.7 120.0,290.0 122.7,321.3 130.9,351.6 144.1,380.0 162.1,405.7 184.3,427.9 210.0,445.9 238.4,459.1 268.7,467.3 300.0,470.0" fill="none" stroke="var(--muted)" stroke-width="2" stroke-dasharray="5 5"/>
+<polyline points="300.0,470.0 336.2,465.0 363.4,457.4 394.1,443.3 419.0,426.7 437.7,407.7 456.7,384.6 469.1,356.1 473.9,326.7 475.3,293.5 468.6,263.4 460.9,233.4 446.8,203.4 425.8,173.6 403.7,151.9 374.7,132.7 343.9,119.2 310.1,106.4 279.7,106.2 249.2,104.9 218.6,112.8 192.8,127.6 165.8,147.0 143.2,169.6 125.9,191.7 112.5,217.6 104.6,245.5 102.8,276.5 104.5,308.1 112.9,340.1 124.9,371.0 142.0,395.6 162.9,419.6 188.9,438.6 218.4,455.0 248.3,465.6 279.9,469.0" fill="none" stroke="var(--third)" stroke-width="3"/>
+<polyline points="300.0,470.0 336.6,465.0 364.2,457.5 395.3,443.5 420.6,427.0 439.8,408.1 459.3,385.1 472.2,356.7 477.6,327.4 479.5,294.2 473.4,264.1 466.2,234.0 452.5,204.1 432.1,174.2 410.3,152.6 381.7,133.4 351.2,120.0 317.7,107.4 287.7,107.5 257.6,106.4 227.5,114.7 202.3,129.8 175.9,149.6 154.1,172.6 137.5,195.0 125.0,221.1 117.9,249.3 117.1,280.2 119.9,311.9 129.3,343.7 142.2,374.4 160.2,398.7 181.9,422.3 208.7,441.0 238.8,456.9 269.3,467.1 301.3,470.0" fill="none" stroke="var(--ours)" stroke-width="2"/>
+<ellipse cx="279.9" cy="469.0" rx="31.8" ry="25.7" transform="rotate(0.4 279.9 469.0)" fill="none" stroke="var(--third)" stroke-width="2"/>
+<ellipse cx="301.3" cy="470.0" rx="1.4" ry="1.4" transform="rotate(-53.2 301.3 470.0)" fill="none" stroke="var(--ours)" stroke-width="2"/>
+<ellipse cx="279.7" cy="106.2" rx="23.9" ry="16.2" transform="rotate(-30.8 279.7 106.2)" fill="none" stroke="var(--third)" stroke-width="2" stroke-dasharray="4 4"/>
+<ellipse cx="287.7" cy="107.5" rx="15.3" ry="11.2" transform="rotate(-4.9 287.7 107.5)" fill="none" stroke="var(--ours)" stroke-width="2" stroke-dasharray="4 4"/>
+<circle cx="300.0" cy="470.0" r="5" fill="var(--text)"/>
+<text class="s-sm" x="310.0" y="488.0">x₀ 與 x₃₆（起點＝終點）</text>
+<text class="s-sm" x="293.7" y="76.2">x₁₈（半圈處）</text>
+<line x1="600" y1="60" x2="640" y2="60" stroke="var(--muted)" stroke-width="3" stroke-dasharray="5 5"/>
+<text class="s-sm" x="650" y="65">真值（半徑 5 m 的圓）</text>
+<line x1="600" y1="88" x2="640" y2="88" stroke="var(--third)" stroke-width="3"/>
+<text class="s-sm" x="650" y="93">推算航跡＝沒有迴環的最佳解</text>
+<line x1="600" y1="116" x2="640" y2="116" stroke="var(--ours)" stroke-width="3"/>
+<text class="s-sm" x="650" y="121">加一條迴環邊的最佳解</text>
+<line x1="600" y1="144" x2="640" y2="144" stroke="var(--text)" stroke-width="3" stroke-dasharray="1 0"/>
+<text class="s-sm" x="650" y="149">2σ 位置橢圓：實線終點、虛線半圈處</text>
+<text class="s-sm" x="600" y="210">終點誤差：0.558 m → 0.035 m</text>
+<text class="s-sm" x="600" y="238">終點 σ_x：0.442 m → 0.020 m</text>
+<text class="s-sm" x="600" y="266">半圈處 σ_x：0.308 m → 0.212 m</text>
+</svg>
+<figcaption>圖 8.1 — 種子 1 的一圈。橘線是推算航跡（也就是沒有迴環的最佳解），終點離起點 0.56 m；藍線是加了迴環邊的最佳解，貼回圓上。橢圓是 2σ 的位置不確定性（從位姿自己的座標轉到世界座標）：實線是終點、虛線是半圈處的 x₁₈。加迴環後終點的橢圓只剩 0.04 m 寬，在這個比例下看不到。產生方式：<code>fig_step08.py</code>（放在教學頁的產生器旁，不在 repo 裡），資料是 <code>pose_graph_run</code> 的 JSON。</figcaption>
+</figure>
+<div class="out"><div class="lab">雲端容器上實跑：build/graph/pose_graph_run 的 JSON，用 step08_table.py 排成幾行（產生器旁的小程式，只排版不改數字）</div><pre>steps 36, radius 5 m, odometry sigma 0.05 m / 0.5 deg, loop sigma 0.02 m / 0.2 deg, seed 1
+without_loop
+  end error  0.5580 m, 0.5267 deg
+  end sigma  0.4417 m, 0.3575 m, 3.0000 deg   det 4.36e-05
+  mid sigma  0.3076 m, 0.2566 m, 2.1213 deg   (x_18)
+  LM 1 iterations, graph error 1.34e-26 -&gt; 9.86e-27; iSAM2 vs batch 9.3e-15
+with_loop
+  end error  0.0353 m, 0.1751 deg
+  end sigma  0.0200 m, 0.0200 m, 0.1993 deg   det 1.93e-12
+  mid sigma  0.2117 m, 0.1561 m, 1.3237 deg   (x_18)
+  LM 4 iterations, graph error 448 -&gt; 1.17; iSAM2 vs batch 8.8e-08</pre></div>
+<p>三件事：</p>
+<ul>
+<li><b>終點誤差</b>從 0.558 m 降到 0.035 m。LM 這次有東西要修：圖的誤差從 448 降到 1.17，4 次迭代。</li>
+<li><b>終點的協方差</b>縮到幾乎就是迴環邊自己的 σ（0.02 m、0.2°），因為迴環邊直接把它綁在被先驗釘住的 x₀ 上。det 從 4.4e-5 降到 1.9e-12。</li>
+<li><b>最不確定的地方換了</b>：現在是離迴環最遠的半圈處 x₁₈，σ 從 0.31 m 降到 0.21 m，σ_θ 從 2.12° 降到 1.32°，相當於從兩邊各 18 步的鏈「並聯」過來。</li>
+</ul>
+<p>協方差對不對，可以拿實際誤差來檢查：NEES = δᵀΣ⁻¹δ（δ 是估計值到真值的切向量）在協方差正確時是自由度 3 的卡方分布，平均 3。換 500 個種子重跑，沒有迴環時平均 2.93、有迴環時 2.94。有迴環時另外在測試裡從量測重建同一張圖、把 111×111 的 Hessian 直接求逆，終點和半圈處的區塊都和 <code>Marginals</code> 一致到 1e-9；同一張圖用 iSAM2 一次加一個位姿，結果和批次 LM 差 8.8e-8。</p>
+
+<h2 id="s5">5. 手算一個 3 變數的 Schur 補</h2>
+<p>「邊緣化」聽起來抽象，其實就是高斯消去。拿三個一維變數 x1、x2、x3：x1 有先驗（σ = 1）、x1→x2 與 x2→x3 的里程計（σ = 1）、x1→x3 的迴環（σ = 0.5）。每個因子對資訊矩陣的貢獻是 JᵀJ/σ²：</p>
+<div class="out"><div class="lab">手算（也寫在 docs/baseline.md step-8 §3）</div><pre>先驗 x1          [1 0 0; 0 0 0; 0 0 0]
+x1→x2（σ = 1）   [1 -1 0; -1 1 0; 0 0 0]
+x2→x3（σ = 1）   [0 0 0; 0 1 -1; 0 -1 1]
+x1→x3（σ = 0.5） [4 0 -4; 0 0 0; -4 0 4]
+Λ = [6 -1 -4; -1 2 -1; -4 -1 5]
+
+保留 x3，先消去 x2（Λ₂₂ = 2）：
+[6 -4; -4 5] − [-1; -1]·(1/2)·[-1 -1] = [5.5 -4.5; -4.5 4.5]   （x1, x3）
+再消去 x1：4.5 − 4.5²/5.5 = 9/11
+所以 x3 的邊緣資訊 9/11，邊緣變異數 11/9。
+驗算：Λ⁻¹ = (1/9)·[9 9 9; 9 14 10; 9 10 11]</pre></div>
+<p>程式就是把同一件事寫成矩陣：保留的變數 k、消去的變數 e，Λ_kk − Λ_ke·Λ_ee⁻¹·Λ_ek。Λ_ee⁻¹ 不真的算出來，用 Cholesky 解：</p>
+<figure class="code" data-src="graph/src/schur.cpp" data-rev="WORKTREE"><figcaption><code>graph/src/schur.cpp:31–34</code>（工作目錄）— 邊緣資訊 = Λ_kk − Λ_ke Λ_ee⁻¹ Λ_ek</figcaption><pre data-start="31" data-hl="32,34"><code>  // L_ee^-1 L_ek through a Cholesky factorisation: never an explicit inverse
+  const Eigen::LLT&lt;Eigen::MatrixXd&gt; llt(Lee);
+  if (llt.info() != Eigen::Success) throw std::runtime_error("L_ee is not positive definite");
+  return Lkk - Lke * llt.solve(Lke.transpose());
+</code></pre></figure>
+<div class="out"><div class="lab">雲端容器上實跑：build/graph/schur_check，原樣貼上</div><pre>{"information_matrix": [[6, -1, -4], [-1, 2, -1], [-4, -1, 5]],
+ "single": [{"keep": "x1", "by_hand": 1, "schur": 0.99999999999999911, "gtsam": 0.99999999999999822}, {"keep": "x2", "by_hand": 0.6428571428571429, "schur": 0.64285714285714235, "gtsam": 0.64285714285714224}, {"keep": "x3", "by_hand": 0.81818181818181823, "schur": 0.81818181818181657, "gtsam": 0.81818181818181657}],
+ "joint_x1_x3": {"by_hand": [[5.5, -4.5], [-4.5, 4.5]], "schur": [[5.5, -4.5], [-4.5, 4.5]], "gtsam": [[5.4999999999999982, -4.5], [-4.5, 4.5]]},
+ "max_abs_schur_minus_hand": 1.6653345369377348e-15, "max_abs_schur_minus_gtsam": 1.7763568394002505e-15}</pre></div>
+<p>程式對手算最大差 1.7e-15，對 GTSAM 的 <code>Marginals</code> 1.8e-15；GTSAM 從這張圖建出來的資訊矩陣，和手寫的 Λ 逐位相同。step-7 的 BA 用的 Schur 補是同一個公式：在那裡被消去的是 3D 點，留下相機。</p>
+
+<h2 id="s6">6. 測試與驗收</h2>
+<p>實作前先放 stub：13 個測試裡 12 個紅（沒紅的那個只檢查 GTSAM 建出的資訊矩陣等於手寫的 Λ，不經過我們的程式）。之後加的「有迴環時協方差等於反 Hessian 的區塊」，是因為一個變異沒被抓到：把 <code>Marginals</code> 改成在推算航跡處線性化，原本 8 個位姿圖測試全過。加了這個測試之後它會紅。Schur 補拿掉減掉的那一項，3 個 Schur 測試紅。</p>
+<div class="out"><div class="lab">雲端容器上實跑：build/graph/graph_tests，節錄每個測試的結果行</div><pre>[       OK ] PoseGraph.TruthIsOneClosedLap (0 ms)
+[       OK ] PoseGraph.MeasurementsAreReproducibleAndNoisy (0 ms)
+[       OK ] PoseGraph.NoiseFreeGraphRecoversTheTruth (8 ms)
+[       OK ] PoseGraph.WithoutLoopTheOptimumIsDeadReckoning (3 ms)
+[       OK ] PoseGraph.WithoutLoopTheCovarianceIsTheChainPropagation (3 ms)
+[       OK ] PoseGraph.WithLoopTheCovarianceIsTheInverseHessianAtTheEstimate (7 ms)
+[       OK ] PoseGraph.TheLoopEdgeShrinksErrorAndCovariance (9 ms)
+[       OK ] PoseGraph.Isam2MatchesBatch (9 ms)
+[       OK ] PoseGraph.CovarianceIsConsistentWithMonteCarlo (2564 ms)
+[       OK ] Schur.TheGraphHasTheHandWrittenInformationMatrix (0 ms)
+[       OK ] Schur.MatchesTheHandCalculation (0 ms)
+[       OK ] Schur.MatchesGtsamMarginals (0 ms)
+[       OK ] Schur.EqualsTheInverseOfTheCovarianceBlock (0 ms)
+[       OK ] Schur.RejectsBadInput (0 ms)
+[==========] 14 tests from 2 test suites ran. (2609 ms total)
+[  PASSED  ] 14 tests.</pre></div>
+<div class="box"><b>對照 ROADMAP 的驗收標準</b>① 加迴環前後終點誤差與 <code>Marginals</code> 協方差的變化記入基線：終點誤差 0.558 → 0.035 m；終點 σ 0.442/0.358 m、3.00° → 0.020/0.020 m、0.199°；半圈處與 500 次 Monte Carlo 也記了，過。② 手算一個 3 變數的 Schur 補，與程式結果一致到 1e-9：差 1.7e-15，過。</div>
+
+<h2 id="s7">7. 常見錯誤</h2>
+<div class="mistakes">
+<div><h4>在初值處算協方差</h4><p><b>症狀：</b>協方差和 Monte Carlo 的誤差對不上，或差一點點。</p><p><b>後果：</b>下游（例如 VIO 的閘門、迴環的檢查）用錯的不確定性。</p><p><b>正解：</b><code>Marginals</code> 用最佳解線性化（§3、§6）。</p></div>
+<div><h4>以為加了迴環終點就最準</h4><p><b>症狀：</b>只看終點的 σ，覺得整張圖都很好。</p><p><b>後果：</b>漏看離迴環最遠的位姿，那裡才是最不確定的。</p><p><b>正解：</b>看所有位姿，或至少看「最遠」的那一個（§4 的 x₁₈）。</p></div>
+<div><h4>忘了先驗</h4><p><b>症狀：</b>LM 不收斂或 <code>Marginals</code> 報 indeterminant system。</p><p><b>後果：</b>整張圖可以任意平移旋轉，資訊矩陣是奇異的。</p><p><b>正解：</b>在某一個位姿加先驗（或把它固定）（§2）。</p></div>
+<div><h4>協方差的座標系搞混</h4><p><b>症狀：</b>畫出來的橢圓方向不對。</p><p><b>後果：</b>誤判哪個方向不確定。</p><p><b>正解：</b>GTSAM 的 Pose2 協方差在位姿自己的座標裡，畫圖前要轉到世界座標（圖 8.1）。</p></div>
+<div><h4>函式庫裝好了就能用</h4><p><b>症狀：</b>程式一跑就找不到某個 .so。</p><p><b>後果：</b>只能靠 LD_LIBRARY_PATH 繞過，換台機器又壞。</p><p><b>正解：</b>安裝時設 RUNPATH（<code>CMAKE_INSTALL_RPATH=$ORIGIN</code>）（§1）。</p></div>
+</div>
+
+<h2 id="s8">8. 小結與下一步</h2>
+<ul>
+<li>位姿圖就是因子圖：位姿是變數、里程計和迴環是因子。沒有迴環時，最佳解就是推算航跡。</li>
+<li>一條迴環邊讓終點誤差從 0.558 m 降到 0.035 m，終點 σ 從 0.44 m 降到 0.02 m；最不確定的變成半圈處。</li>
+<li>邊緣協方差是 H⁻¹ 的區塊，要在最佳解處算；它和一階傳播、反 Hessian、Monte Carlo（NEES 平均 2.93～2.94）都一致。</li>
+<li>邊緣化就是 Schur 補：手算 x3 的邊緣資訊 9/11，程式差 1.7e-15。</li>
+</ul>
+<p><b>下一步（step-9）</b>：相機模型、標定與兩視圖幾何，開始讓量測來自影像。</p>
+
+<h3>自我測驗</h3>
+<details><summary>1. 為什麼沒有迴環時，LM 一次迭代就結束，誤差是 0？</summary><p>鏈狀的圖是樹：每條邊連一個新變數，所以每條邊都能被完全滿足。推算航跡已經滿足了所有量測，沒有東西可修。</p></details>
+<details><summary>2. 加了迴環，終點的 σ 為什麼約等於迴環邊的 σ？</summary><p>迴環邊直接連到 x₀，而 x₀ 被很緊的先驗釘住；從 x₀ 走一條迴環邊到 x₃₆，只累積迴環邊的雜訊。從另一個方向（36 條里程計）過來的資訊不確定得多，貢獻很小。</p></details>
+<details><summary>3. NEES 平均 3 說明了什麼？</summary><p>如果協方差是對的，δᵀΣ⁻¹δ 是自由度 3 的卡方分布，平均 3。偏大表示協方差太樂觀，偏小表示太保守。這裡兩種情況都約 2.93。</p></details>
+<details><summary>4. 消去的順序（先消 x1 還是先消 x2）會影響 x3 的邊緣資訊嗎？</summary><p>不會：結果都是 (Λ⁻¹)₃₃ 的倒數。順序只影響中間矩陣有多稠密（fill-in），在大圖上就是速度的差別。</p></details>
+<details><summary>5. step-7 的 BA 和這一章的 Schur 補有什麼關係？</summary><p>是同一個公式。BA 把 3D 點消去、只解相機；這裡把不關心的位姿消去、只看關心的那一個。</p></details>
+
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step07.html">← Step 7</a><span class="off">Step 9（還沒寫）→</span></nav>
+</div>
+<script>
+// Line numbers for source excerpts: line i of an excerpt shows (data-start + i),
+// i.e. the line number in the original file. Drawn with ::before, so copying
+// the code does not copy the numbers. Whole-line comments are dimmed.
+document.addEventListener("DOMContentLoaded", () => {
+  for (const pre of document.querySelectorAll("figure.code pre[data-start]")) {
+    const start = +pre.dataset.start;
+    const hl = new Set((pre.dataset.hl || "").split(",").filter(Boolean).map(Number));
+    const code = pre.querySelector("code");
+    const lines = code.innerHTML.split("\n");
+    if (lines.at(-1) === "") lines.pop();
+    code.innerHTML = lines.map((html, i) => {
+      const n = start + i;
+      const cls = "l" + (hl.has(n) ? " hl" : "");
+      const body = /^\s*#/.test(html) ? `<span class="c">${html}</span>` : html;
+      return `<span class="${cls}" data-n="${n}">${body || " "}</span>`;
+    }).join("");
+  }
+});
+
+</script>
+</body>
+</html>

@@ -59,6 +59,7 @@ def test_acceptance_loop_edge_changes_recorded(pose_graph):
         for k in ("end_position_error_m", "end_heading_error_deg", "end_cov_det", "end_nees"):
             assert math.isfinite(s[k]), k
         assert len(s["end_sigma"]) == 3 and all(v > 0 for v in s["end_sigma"])
+        assert len(s["mid_cov"]) == 3 and len(s["mid_sigma"]) == 3
         cov = s["end_cov"]
         assert all(abs(cov[i][j] - cov[j][i]) <= 1e-12 * abs(cov[i][i]) for i in range(3) for j in range(3))
         assert s["isam2_vs_batch"] < 1e-6
