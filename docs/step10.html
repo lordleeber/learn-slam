@@ -150,7 +150,7 @@ summary{cursor:pointer;font-weight:600}
 <tr><td>右 Jacobian Jr</td><td>Exp(φ + δ) ≈ Exp(φ)·Exp(Jr(φ)δ)；step-6 寫過</td><td>§3 的 Tangent 寫法、零偏 Jacobian</td></tr>
 </table></div></div>
 
-<div class="box"><b>這一章停在哪個版本</b>還在 PR 上，節錄取自工作目錄；合併後會釘到合併 commit。</div>
+<div class="box"><b>這一章停在哪個版本</b>step-10 的合併 commit <code>49feeb6</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout 49feeb6</code>。</div>
 
 <div class="box warn"><b>這一章的數字是在哪台機器量的</b>和前幾章同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、沒有 GPU），g++ 13.3.0、Eigen 3.4.0、GoogleTest 1.14.0、GTSAM 4.3.0。沒有裝新東西。</div>
 
@@ -159,7 +159,7 @@ summary{cursor:pointer;font-weight:600}
 
 <h2 id="s2">2. 純積分：只靠 IMU 會飄多遠</h2>
 <p>每一筆量測保持到下一筆，扣掉零偏，更新姿態、速度、位置。加速度計量的是比力，所以要用 R ã + g 才是世界座標的加速度：</p>
-<figure class="code" data-src="imu/src/imu.cpp" data-rev="WORKTREE"><figcaption><code>imu/src/imu.cpp:117–126</code>（工作目錄）— 純積分：扣零偏 → 位置 → 速度 → 姿態</figcaption><pre data-start="117" data-hl="119,122,123"><code>  for (size_t k = first; k &lt; last; ++k) {
+<figure class="code" data-src="imu/src/imu.cpp" data-rev="49feeb6c5d1369571900cc1af176b88d98733045"><figcaption><code>imu/src/imu.cpp:117–126</code>（49feeb6）— 純積分：扣零偏 → 位置 → 速度 → 姿態</figcaption><pre data-start="117" data-hl="119,122,123"><code>  for (size_t k = first; k &lt; last; ++k) {
     const double dt = (s[k + 1].t - t) * 1e-9;
     const Vec3 w = s[k].gyro - b.g, a = s[k].acc - b.a;
     const Vec3 Ra = x.R * a;
@@ -311,7 +311,7 @@ summary{cursor:pointer;font-weight:600}
 終點：R_j = R_i ΔR，v_j = v_i + g Δt + R_i Δv，p_j = p_i + v_i Δt + ½ g Δt² + R_i Δp</pre></div>
 <p>ΔR、Δv、Δp 只跟量測和零偏有關，和起點的狀態無關；把它們套在起點上，得到的終點和純積分一模一樣（測試 <code>PredictEqualsStrapdown</code>，差 1e-10）。</p>
 <p>一個意外：拿論文的寫法去對 GTSAM 的 <code>PreintegratedImuMeasurements</code>，1 秒就差 0.0014°，過不了 1e-6。原因是這個 GTSAM 用 <code>GTSAM_TANGENT_PREINTEGRATION</code> 建，<code>PreintegratedImuMeasurements</code> 其實是 <code>TangentPreintegration</code>：它不在旋轉群上乘 Exp，而是把旋轉存成一個向量 θ，在切空間裡用歐拉法走：θ⁺ = θ + Jr(θ)⁻¹ ω̃ dt，ΔR = Exp(θ)。論文的寫法在 GTSAM 裡是 <code>ManifoldPreintegration</code>。兩個都編在 libgtsam 裡，所以兩種都寫，各自對它的那一個：</p>
-<figure class="code" data-src="imu/src/imu.cpp" data-rev="WORKTREE"><figcaption><code>imu/src/imu.cpp:166–196</code>（工作目錄）— 兩種寫法：Manifold 在群上乘 Exp，Tangent 在切空間加 Jr(θ)⁻¹ω̃ dt</figcaption><pre data-start="166" data-hl="176"><code>  if (scheme_ == Scheme::Manifold) {
+<figure class="code" data-src="imu/src/imu.cpp" data-rev="49feeb6c5d1369571900cc1af176b88d98733045"><figcaption><code>imu/src/imu.cpp:166–196</code>（49feeb6）— 兩種寫法：Manifold 在群上乘 Exp，Tangent 在切空間加 Jr(θ)⁻¹ω̃ dt</figcaption><pre data-start="166" data-hl="176"><code>  if (scheme_ == Scheme::Manifold) {
     const Mat3 a_H_bg = -Ra_x * dR_dbg_;
     dp_dba_ += dv_dba_ * dt - h * R;
     dp_dbg_ += dv_dbg_ * dt + h * a_H_bg;
@@ -363,7 +363,7 @@ b_g 改 0.01 rad/s（沿 (1,1,1)/√3）：一階修正對重新積分，所有�
 
 <h2 id="s4">4. 零偏改了：一階修正</h2>
 <p>最佳化在調整的不只是位姿，還有零偏。零偏一改，ΔR、Δv、Δp 照理要重新積分。預積分在積分的同時，順便把 ΔR、Δv、Δp 對零偏的 Jacobian 也累積起來，零偏改 δb 時就用一階修正：Manifold 是 ΔR·Exp(J_R δb_g)，Tangent 是 Exp(θ + J_θ δb_g)，Δv、Δp 都是加上 J δb。Tangent 的 J_θ 要用到 d(Jr(θ)⁻¹ω)/dθ，小角度時直接算會相消，所以用級數。</p>
-<figure class="code" data-src="imu/src/imu.cpp" data-rev="WORKTREE"><figcaption><code>imu/src/imu.cpp:201–208</code>（工作目錄）— 一階修正：不用重新積分</figcaption><pre data-start="201" data-hl="204"><code>Preintegration::Delta Preintegration::corrected(const Bias&amp; b) const {
+<figure class="code" data-src="imu/src/imu.cpp" data-rev="49feeb6c5d1369571900cc1af176b88d98733045"><figcaption><code>imu/src/imu.cpp:201–208</code>（49feeb6）— 一階修正：不用重新積分</figcaption><pre data-start="201" data-hl="204"><code>Preintegration::Delta Preintegration::corrected(const Bias&amp; b) const {
   const Vec3 dg = b.g - bias_.g, da = b.a - bias_.a;
   Delta d;
   d.R = scheme_ == Scheme::Manifold ? Mat3(dRm_ * so3::Exp(dR_dbg_ * dg)) : so3::Exp(theta_ + dR_dbg_ * dg);
@@ -376,7 +376,7 @@ b_g 改 0.01 rad/s（沿 (1,1,1)/√3）：一階修正對重新積分，所有�
 
 <h2 id="s5">5. 測試與驗收</h2>
 <p>實作前先放 stub：13 個測試全紅（有兩個原本會因為全部是 0 而碰巧通過，加了「不是 0」的檢查才紅）；真值內插是後加的，也先紅。對照的對象：兩種寫法的 ΔR、Δv、Δp 與 5 個零偏 Jacobian 對 GTSAM（1e-12）；一階修正對 GTSAM 的 <code>biasCorrectedDelta</code>；零偏 Jacobian 對有限差分的重新積分（第三方參考，不經過 GTSAM）。變異：把 Manifold 的 ∂Δp/∂b_g 拿掉旋轉那一項，或 Tangent 不乘 Jr(θ)⁻¹，各有 3 個測試紅。開 PR 後自審找到 9 條，都修了，其中 6 條先寫了會紅的測試：例如 Tangent 的 θ 不會繞回，|θ| 接近 2π 時 Jr(θ)⁻¹ 奇異，現在超過 π 就丟例外；時間戳 <code>1.4036e18</code> 會被讀成 1，現在整欄都要是整數。</p>
-<figure class="code" data-src="imu/tests/test_imu.cpp" data-rev="WORKTREE"><figcaption><code>imu/tests/test_imu.cpp:166–183</code>（工作目錄）— 對方規格：GTSAM 的 PreintegratedImuMeasurements（這個版本是 Tangent）</figcaption><pre data-start="166" data-hl="169,174"><code>TEST(Preint, TangentMatchesGtsamPreintegratedImuMeasurements) {
+<figure class="code" data-src="imu/tests/test_imu.cpp" data-rev="49feeb6c5d1369571900cc1af176b88d98733045"><figcaption><code>imu/tests/test_imu.cpp:166–183</code>（49feeb6）— 對方規格：GTSAM 的 PreintegratedImuMeasurements（這個版本是 Tangent）</figcaption><pre data-start="166" data-hl="169,174"><code>TEST(Preint, TangentMatchesGtsamPreintegratedImuMeasurements) {
   const Signal s = signal(200, 2);
   Preintegration mine(Scheme::Tangent, kBias);
   gtsam::PreintegratedImuMeasurements ref(params(), gb(kBias));  // TangentPreintegration in this build
