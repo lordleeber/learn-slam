@@ -925,3 +925,97 @@ SE(3) Exp 和 Sophus 最大差 8.1e-8（接近 0 那組：|φ| = 9.9e-9、|t| = 
 - 沒有和 GTSAM 或 manif 對照；Sophus 以外只有冪級數這一個參考（而且只對 SE(3) Exp）。
 - 效能沒量。
 - `docs/step06.html` 的渲染沒有人眼看過（只過了 `scripts/check_book.py`）。
+
+## step-7：高斯牛頓／LM 手刻，Ceres 解 BAL（2026-12-27）
+
+**機器**：和 step-6 同一個雲端 Ubuntu 24.04 容器（4 個邏輯核心、15.7 GiB RAM、沒有 GPU）；只用 CPU。
+本段數字都在 `step-7` 分支上量。工具鏈：g++ 13.3.0、Eigen 3.4.0（apt）、GoogleTest 1.14.0（apt）、Ceres 2.2.0（`setup_third_party.sh ceres`，step-1 起就在；SuiteSparse 7.6.1 與 Eigen sparse 都開著，CUDA 關）。這一步沒有裝新東西。
+
+### 1. 做了什麼
+
+`optim/`：
+- `curve_fit`：手刻 Gauss-Newton 與 Levenberg-Marquardt，擬合 y = exp(ax² + bx + c)。殘差 r = (f − y)/σ、cost = ½Σr²，和 Ceres 同一套慣例，才能逐位比。GN 解 JᵀJ·Δp = −Jᵀr；LM 解 (JᵀJ + μI)·Δp = −Jᵀr，μ 的起點與更新照 Madsen、Nielsen、Tingleff（2004）演算法 3.16：μ₀ = 10⁻³·max diag(JᵀJ)；增益比 ρ > 0 才接受，接受後 μ 乘 max(1/3, 1 − (2ρ − 1)³)，拒絕則乘 ν、ν 加倍。Eigen 只用來解 3×3 的線性方程。資料用 `std::mt19937` 加自己寫的 Box-Muller（`std::normal_distribution` 在不同標準函式庫產生的數字不同）。
+- `bal`：讀 BAL 檔（格式錯誤會報出檔名與哪一行）、Bundler 相機模型的投影（模板，給 Ceres 自動微分用）、平均重投影誤差，以及用 Ceres 解（`AutoDiffCostFunction`，沒有 robust loss，其餘用 Ceres 預設：LM 信賴域、最多 100 次）。
+- 工具：`curve_fit_run`（GN、LM、Ceres 三個解、cost 曲線、雜訊造成的標準差、可選 Monte Carlo）、`bal_solve`（每個線性解法各跑 R 次，每次都從檔案重來），都印 JSON；`scripts/run_bal.sh` 先核對 SHA-256 再跑，結果存 `out/bal/<時間>/result.json`。
+
+**BAL 資料**：BAL 官網（grail.cs.washington.edu）從這台機器連不到（代理回 403）。Ceres 原始碼的 `data/problem-16-22106-pre.txt` 就是 BAL 最小的 Dubrovnik 問題（16 台相機、22,106 點、83,718 個觀測），`third_party.lock` 釘的 Ceres commit 裡就有，所以直接用它，SHA-256 記在 `scripts/bal.sha256`。沒能和官網的原檔比對。
+
+### 2. 曲線擬合（`curve_fit_run`，slambook 第 6 講的設定）
+
+資料：x_i = i/100（i = 0…99）、真值 (a, b, c) = (1, 2, 1)、雜訊 σ = 1、種子 1；起點 (2, −1, 5)。
+
+| | a | b | c | 迭代 | cost |
+|---|---|---|---|---|---|
+| 手刻 GN | 1.14449 | 1.80228 | 1.05938 | 11 | 60.2582266225 |
+| 手刻 LM | 1.14449 | 1.80228 | 1.05938 | 16（其中 2 次拒絕） | 60.2582266225 |
+| Ceres（DENSE_QR，容差 1e-16） | 1.14449 | 1.80228 | 1.05938 | 20 | 60.2582266225 |
+| 對真值的差 | 0.144 | 0.198 | 0.059 | | |
+| 雜訊造成的標準差 √diag((JᵀJ)⁻¹) | 0.127 | 0.180 | 0.063 | | |
+
+GN 和 Ceres 的解最大差 2.6e-11。GN 的 cost 曲線：1.6e6 → 1.9e5 → 1.8e4 → 1.1e3 → 93.8 → 60.59 → 60.258 → …（11 次，每次都下降，最後幾次在捨入層級）。
+
+**對真值的差是雜訊決定的，不是 GN**：同樣設定換 1,000 組種子，GN 全部收斂，三個參數同時在 0.05 內的只有 188 組；平均差 0.103、0.148、0.051，最大 0.41、0.59、0.20（`step7-evidence/03`）。σ 改成 0.1 時是 993/1000（最大 0.039、0.057、0.020），σ = 0.05 時 1000/1000（最大 0.020、0.028、0.010）。σ = 0（沒有雜訊）時 GN 9 次收斂到真值，差 < 1e-15。
+
+**GN 和 LM 的差別**：從 (2, −1, 5) 兩個都收斂，GN 還比較快（11 次對 16 次）。從 (−5, 0, 0)，GN 的第一步長度 252，exp() 直接溢位，停在起點（`nonfinite`）；LM 拒絕了會讓 cost 變高的步（一共 7 次），把 μ 調大到步長變短，21 次收斂到同一個解（`step7-evidence/09`）。
+
+### 3. BAL（`scripts/run_bal.sh`，problem-16-22106，每種解法 5 次）
+
+最佳化前後（每種解法、每次都一樣）：
+
+| | 平均 | 中位數 | RMS | 最大 | cost（½Σ‖r‖²） |
+|---|---|---|---|---|---|
+| 最佳化前（px） | 6.717 | 4.422 | 10.000 | 75.5 | 4.186e6 |
+| 最佳化後（px） | 0.423 | 0.312 | 0.656 | 20.0 | 1.803e4 |
+
+平均重投影誤差降為 1/15.9。cost 和 Ceres 文件裡這個檔案的範例輸出一致（4.18e6 → 1.80e4）。
+
+耗時（Ceres 的 `total_time_in_seconds`，5 次的中位數；括號是其中線性解法的時間）：
+
+| 線性解法 | 1 執行緒 | 4 執行緒 | 迭代 |
+|---|---|---|---|
+| DENSE_SCHUR | 0.883 s（0.190） | 0.569 s（0.270） | 7 |
+| SPARSE_SCHUR | 0.948 s（0.238） | 0.603 s（0.291） | 7 |
+| ITERATIVE_SCHUR | 1.228 s（0.426） | 0.559 s（0.241） | 8 |
+| SPARSE_NORMAL_CHOLESKY（不做 Schur） | 1.525 s（0.904） | 1.105 s（0.864） | 7 |
+
+只有 16 台相機，Schur 補之後的相機系統只有 144×144，稠密分解最快；稀疏版多了符號分析和排序的成本。不做 Schur、直接分解 66,462 個變數的正規方程（SPARSE_NORMAL_CHOLESKY），線性解法時間是 DENSE_SCHUR 的 4.8 倍。多數時間花在算殘差和 Jacobian，4 執行緒主要加快這部分；DENSE_SCHUR 的線性解法反而從 0.19 s 變 0.27 s（多執行緒的額外成本大於 144×144 的計算量）。
+
+### 4. Ceres 的角軸旋轉在角度極小時導數不準
+
+`bal` 的投影最初照 Ceres 的寫法：|w|² 小於機器 epsilon 時用一階近似 R ≈ I + hat(w)。測試拿 Ceres 自己附的 BAL 殘差（`examples/snavely_reprojection_error.h`）比自動微分的 Jacobian，|w| = 1e-10 時差了約 2e-9。再拿 step-6 的 `lie`（已對 Sophus 驗過）當第三方，用 d(R·X)/dw = −R·hat(X)·Jr(w) 比：
+- 一階近似少了 O(|w|) 那一項：|w| = 1e-10 時導數差 1.5e-10·|X|。
+- Ceres 2.2 的 `AngleAxisRotatePoint` 只要 θ ≠ 0 就用閉式公式、除以 θ：θ < 1.5e-8 時導數差約 1.2·θ·|X|，剛超過 1.5e-8 時約 3e-9·|X|。
+
+所以 `bal::rotate` 改成和 step-6 一樣的作法：R·X = X + A·(w×X) + B·w×(w×X)，A = sin θ/θ、B = (1 − cos θ)/θ²，θ < 0.25 時兩個係數用 θ² 的 Taylor 級數（8 項），以上才用閉式。對 −R·hat(X)·Jr(w) 的差在 13 個角度（0 到 3）都 < 1e-13·(1 + |X|)。實際的 BAL 相機角度都不小，這個差別對 §3 的數字沒有影響；它影響的是相機剛好幾乎沒轉的情況。
+
+### 5. 測試
+
+GoogleTest（`build/optim/optim_tests`）：21 個測試全過（曲線擬合 12、BAL 9）。先紅：stub 時 19 個全部失敗（`step7-evidence/01`；第 20、21 個是之後量到現象才加的，用變異驗過會紅）。變異：
+- `rotate` 一律用閉式公式：4 個 BAL 測試失敗（`02`）。
+- `run_bal.sh` 拿掉 SHA-256 比對：`test_run_bal_checks_the_sha256` 失敗（`04`）。
+- Ceres 只跑 1 次迭代：BAL 驗收測試失敗（`05`）。
+- LM 不拒絕任何一步：2 個 LM 測試失敗（`08`）。
+
+pytest `tests/test_optim.py`：14 個；`test_acceptance_gn_parameter_error`（對真值 < 0.05）照字面在 slambook 的資料上失敗，見下面驗收。
+
+### 踩坑（原本以為 → 實際）
+
+- **和 Ceres 的解差 1e-8 以內才算一致** → 在最小值附近 cost 平到 double 分不出差別：Ceres 在 |Δcost|/cost = 0 時停下，梯度還有 1e-6，參數和我們差 2.9e-8（σ = 1、種子 3）。測試改比 1e-6，並另外檢查我們的 cost 不高於 Ceres。
+- **GN 的 cost 每步都降** → 在這個問題上是，但最後幾步會在捨入層級上下跳（60.258226622476826 → …86）；測試留 1e-12 的相對容差。
+- **一階的小角度近似夠用** → 值夠用，導數不夠；而 Ceres 自己的旋轉在這一段也不準（§4）。
+- **驗收的 0.05 量的是 GN** → 對真值的差主要來自雜訊；slambook 的設定下標準差就有 0.13～0.18（§2）。
+
+### 驗收（ROADMAP step-7）
+
+| 標準 | 結果 |
+|---|---|
+| 手刻 GN 每個參數收斂誤差 < 0.05，並輸出 cost 曲線 | 照字面（對真值）沒過：0.144、0.198、0.059（§2，雜訊造成的標準差 0.127、0.180、0.063）。GN 對最小平方解（Ceres）的差 2.6e-11。cost 曲線有輸出。條文怎麼讀待定 |
+| BAL 最佳化後平均重投影誤差下降一個數量級以上；`DENSE_SCHUR` 與 `SPARSE_SCHUR` 耗時對照記入基線 | 通過：6.717 → 0.423 px（1/15.9）；耗時見 §3 |
+
+### 沒驗到的
+
+- BAL 官網的原檔：連不到，只用了 Ceres 原始碼附的那一份，沒能比對是否相同。
+- 更大的 BAL 問題（相機多時 SPARSE_SCHUR 才會贏 DENSE_SCHUR）：同樣因為官網連不到。
+- 耗時只在這台 4 核容器量過；沒有工作站的數字。
+- LM 只寫了單位矩陣的阻尼（Nielsen）；沒有比 Marquardt 的對角縮放或 Ceres 的 dogleg。
+- `docs/step07.html` 的渲染沒有人眼看過（只過了 `scripts/check_book.py`）。

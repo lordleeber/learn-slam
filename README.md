@@ -15,7 +15,8 @@
 | 4 | PX4 v1.17.0 SITL ＋ Gazebo Harmonic，自建雙目＋IMU 機體，GPS 飛行基線 | 完成。同一台雲端容器（沒有 GPU，軟體算圖）連飛 3 次；GPS 水平誤差中位數 0.61～0.65 m、最大 1.36 m |
 | 5 | 完美視覺：Gazebo 真值走 EKF2 外部視覺，關 GPS 定點 | 完成。定點 60 秒連續 5 次，機體漂移中位數 1.8～2.0 mm、最大 4.5 mm（SLAM 版本的上限）；step-4 的 0.12 s 是 `EKF2_GPS_DELAY` 預設 110 ms |
 | 6 | SO(3)/SE(3) 手刻與測試 | 完成。10,000 組旋轉向量 `log(exp(φ))` 最大誤差 1.5e-15、和 Sophus 一致；右 Jacobian 對數值微分相對誤差最大 3.7e-11 |
-| 7–20 | 見 ROADMAP §6 | 未開始 |
+| 7 | 高斯牛頓／LM 手刻，Ceres 解 BAL | 進行中。GN 和 Ceres 的解差 2.6e-11；BAL 平均重投影誤差 6.72 → 0.42 px。第一條驗收（對真值 < 0.05）在 slambook 的資料上受雜訊限制沒過，條文待定 |
+| 8–20 | 見 ROADMAP §6 | 未開始 |
 
 step-1 已驗證與未驗證的部分：
 
@@ -74,6 +75,15 @@ step-6 已驗證與未驗證的部分：
 | Sophus 的 SE(3) Exp 接近 0 時差到 8e-8 | 量到了、找到原因（`docs/baseline.md` step-6 §4） |
 | float、自動微分、效能 | 還沒做 |
 
+step-7 已驗證與未驗證的部分：
+
+| 項目 | 狀態 |
+|---|---|
+| `optim/` 手刻 GN、LM（y = exp(ax² + bx + c)） | GoogleTest 全過；和 Ceres 解同一組殘差差 2.6e-11；cost 曲線由 `curve_fit_run` 輸出 |
+| BAL problem-16-22106（Ceres 原始碼附的檔案）用 Ceres 解 | 平均重投影誤差 6.717 → 0.423 px；DENSE_SCHUR、SPARSE_SCHUR、ITERATIVE_SCHUR、SPARSE_NORMAL_CHOLESKY 的耗時記在 `docs/baseline.md` |
+| BAL 官網的原檔、更大的 BAL 問題 | 沒驗：官網從雲端容器連不到 |
+| Ceres 角軸旋轉在 θ ≈ 1e-10～1e-8 的導數不準 | 量到了（`docs/baseline.md` step-7 §4）；`bal::rotate` 改用級數 |
+
 ## 快速開始
 
 在 repo 根目錄：
@@ -101,6 +111,7 @@ scripts/run_sitl_gps_square.sh            # GPS 飛行基線：Gazebo 連跑 3 �
 scripts/run_sitl_perfect_ev_hold.sh       # step-5：真值當外部視覺、關 GPS，定點 60 秒 × 5
 .venv/bin/python tools/sitl_ev_report.py out/sitl_ev_hold        # 融合旗標、漂移、估計誤差（PX4 的 ULog）
 scripts/build_lie.sh && build/lie/lie_tests && build/lie/lie_check   # step-6：SO(3)/SE(3) 手刻、對 Sophus 的測試、驗收數字
+scripts/build_optim.sh && build/optim/optim_tests && build/optim/curve_fit_run && scripts/run_bal.sh   # step-7：GN／LM 手刻、Ceres 解 BAL
 ```
 
 評估一條軌跡（對齊方式一定要指定：`none`、`se3`、`sim3`）：
@@ -122,6 +133,7 @@ scripts/build_lie.sh && build/lie/lie_tests && build/lie/lie_check   # step-6：
 | `tests/` | pytest |
 | `patches/` | 對第三方原始碼的本地修改：`orbslam3/0001～0005`（GPLv3）、`px4/0001`（airframe 4090，BSD-3） |
 | `lie/` | step-6 的 SO(3)/SE(3) 手刻（C++17）：`include/learn_slam/lie.hpp`、`src/lie.cpp`、GoogleTest 測試、`lie_check`、`lie_naive` |
+| `optim/` | step-7：手刻 GN／LM（`curve_fit`）與 Ceres 解 BAL（`bal`），C++17；GoogleTest 測試、`curve_fit_run`、`bal_solve` |
 | `sim/` | Gazebo 模型：`models/x500_stereo`（x500＋雙目＋自己的 IMU） |
 | `ros2/` | ROS 2 package：`learn_slam_orbslam3`（ORB-SLAM3 薄 wrapper，影像＋IMU 進、odometry 出） |
 | `docs/` | `baseline.md`（append-only 基線紀錄）、教學頁 `index.html`、`stepNN.html` |
