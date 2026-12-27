@@ -152,7 +152,7 @@ summary{cursor:pointer;font-weight:600}
 <tr><td>Schur 補</td><td>先把點消掉，只解相機的小系統，再把點回代</td><td>§7</td></tr>
 </table></div></div>
 
-<div class="box"><b>這一章停在哪個版本</b>還沒合併：章裡的節錄取自 <code>step-7</code> 分支。合併後會改成釘在合併 commit。</div>
+<div class="box"><b>這一章停在哪個版本</b>step-7 的合併 commit <code>606b60f</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout 606b60f</code>。</div>
 
 <div class="box warn"><b>這一章的數字是在哪台機器量的</b>和前幾章同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、沒有 GPU），g++ 13.3.0、Eigen 3.4.0、GoogleTest 1.14.0、Ceres 2.2.0（step-1 照鎖定檔建好，SuiteSparse 開著）。沒有裝新東西。BAL 官網從這台機器連不到，所以 BAL 檔用 Ceres 原始碼附的那一份（同一個問題，SHA-256 記在 <code>scripts/bal.sha256</code>，但沒能和官網原檔比對）。</div>
 
@@ -161,7 +161,7 @@ summary{cursor:pointer;font-weight:600}
 <p>它是<b>非線性</b>的：f 對參數是指數。沒有公式解，只能從一個起點開始，每次在目前的點把 f 線性化，解一個線性的最小平方，往前走一步。BA、位姿圖、VIO 都是同一個迴圈，只是參數多了幾萬個、Jacobian 是稀疏的。</p>
 
 <h2 id="s2">2. 介面與慣例</h2>
-<figure class="code" data-src="optim/include/learn_slam/curve_fit.hpp" data-rev="WORKTREE"><figcaption><code>optim/include/learn_slam/curve_fit.hpp:4–8</code>（工作目錄）— 慣例和 Ceres 一樣：cost 帶 ½，殘差是「預測 − 觀測」</figcaption><pre data-start="4" data-hl="5,6,7"><code>// Conventions (the same as Ceres, so the two can be compared number for number):
+<figure class="code" data-src="optim/include/learn_slam/curve_fit.hpp" data-rev="606b60f8079b6a10e830830e9588d878ad91df21"><figcaption><code>optim/include/learn_slam/curve_fit.hpp:4–8</code>（606b60f）— 慣例和 Ceres 一樣：cost 帶 ½，殘差是「預測 − 觀測」</figcaption><pre data-start="4" data-hl="5,6,7"><code>// Conventions (the same as Ceres, so the two can be compared number for number):
 //   residual  r_i(p) = (f(x_i; p) - y_i) / sigma,  f = exp(a x^2 + b x + c)
 //   cost      F(p)   = 0.5 * sum_i r_i^2
 //   Jacobian  J_ij   = d r_i / d p_j = f(x_i; p) * [x_i^2, x_i, 1]_j / sigma
@@ -171,7 +171,7 @@ summary{cursor:pointer;font-weight:600}
 
 <h2 id="s3">3. Gauss–Newton</h2>
 <p>在目前的 p 把殘差線性化：r(p + Δp) ≈ r + J·Δp。代進 ½‖r + JΔp‖²，對 Δp 取導數等於 0，得到<b>正規方程</b> JᵀJ·Δp = −Jᵀr。JᵀJ 是 Hessian 的近似（少了殘差乘二階導數那一項），Jᵀr 是梯度。</p>
-<figure class="code" data-src="optim/src/curve_fit.cpp" data-rev="WORKTREE"><figcaption><code>optim/src/curve_fit.cpp:68–91</code>（工作目錄）— GN 的一次迭代：解 3×3 的正規方程，走一整步</figcaption><pre data-start="68" data-hl="79,82,86"><code>    const Eigen::Matrix3d H = J.transpose() * J;  // Gauss-Newton Hessian
+<figure class="code" data-src="optim/src/curve_fit.cpp" data-rev="606b60f8079b6a10e830830e9588d878ad91df21"><figcaption><code>optim/src/curve_fit.cpp:68–91</code>（606b60f）— GN 的一次迭代：解 3×3 的正規方程，走一整步</figcaption><pre data-start="68" data-hl="79,82,86"><code>    const Eigen::Matrix3d H = J.transpose() * J;  // Gauss-Newton Hessian
     const Vec3 g = J.transpose() * r;             // gradient of F
     if (g.cwiseAbs().maxCoeff() &lt;= opt.gradient_tol) {
       res.converged = true;
@@ -200,7 +200,7 @@ summary{cursor:pointer;font-weight:600}
 
 <h2 id="s4">4. Levenberg–Marquardt</h2>
 <p>LM 在正規方程的對角加上 μ：μ → 0 時就是 GN，μ 很大時變成沿著負梯度走一小步（長度約 ‖g‖/μ）。每一步先算「線性模型預期 cost 會降多少」，再算實際降了多少，兩者的比值 ρ 決定接不接受這一步、μ 怎麼調：</p>
-<figure class="code" data-src="optim/src/curve_fit.cpp" data-rev="WORKTREE"><figcaption><code>optim/src/curve_fit.cpp:123–161</code>（工作目錄）— LM：增益比 ρ > 0 才接受；拒絕就加大 μ（Madsen、Nielsen、Tingleff 2004，演算法 3.16）</figcaption><pre data-start="123" data-hl="142,144,145,146,155,158"><code>    // damped normal equations (H + mu I) dp = -g: mu -&gt; 0 is Gauss-Newton,
+<figure class="code" data-src="optim/src/curve_fit.cpp" data-rev="606b60f8079b6a10e830830e9588d878ad91df21"><figcaption><code>optim/src/curve_fit.cpp:123–161</code>（606b60f）— LM：增益比 ρ > 0 才接受；拒絕就加大 μ（Madsen、Nielsen、Tingleff 2004，演算法 3.16）</figcaption><pre data-start="123" data-hl="142,144,145,146,155,158"><code>    // damped normal equations (H + mu I) dp = -g: mu -&gt; 0 is Gauss-Newton,
     // large mu is a short steepest-descent step of length |g| / mu
     const Eigen::Matrix3d A = H + mu * Eigen::Matrix3d::Identity();
     const Vec3 dp = A.ldlt().solve(-g);
@@ -370,7 +370,7 @@ std_error = [0.127, 0.18, 0.063]</pre></div>
 
 <h2 id="s6">6. BAL：相機模型與一個導數的坑</h2>
 <p>BAL 的相機是 Bundler（Noah Snavely）的模型：每台相機 9 個數（角軸旋轉 3、平移 3、焦距、兩個徑向畸變係數），相機看向 −z。投影寫成模板，同一份程式碼給 double 算值、給 Ceres 的 Jet 算自動微分：</p>
-<figure class="code" data-src="optim/include/learn_slam/bal.hpp" data-rev="WORKTREE"><figcaption><code>optim/include/learn_slam/bal.hpp:78–89</code>（工作目錄）— 投影：P = R·X + t，p = −P/P_z，再乘 f·(1 + k1·r² + k2·r⁴)</figcaption><pre data-start="78" data-hl="84,86"><code>void project(const T* camera, const T* point, T* uv) {
+<figure class="code" data-src="optim/include/learn_slam/bal.hpp" data-rev="606b60f8079b6a10e830830e9588d878ad91df21"><figcaption><code>optim/include/learn_slam/bal.hpp:78–89</code>（606b60f）— 投影：P = R·X + t，p = −P/P_z，再乘 f·(1 + k1·r² + k2·r⁴)</figcaption><pre data-start="78" data-hl="84,86"><code>void project(const T* camera, const T* point, T* uv) {
   T P[3];
   rotate(camera, point, P);
   P[0] += camera[3];
@@ -384,7 +384,7 @@ std_error = [0.127, 0.18, 0.063]</pre></div>
 }
 </code></pre></figure>
 <p>旋轉一開始照 Ceres 的寫法：|w|² 小於機器 epsilon 時用一階近似 R ≈ I + hat(w)。拿 Ceres 自己附的 BAL 殘差比自動微分的 Jacobian，|w| = 1e-10 時差了 2e-9，誰錯？再拿 step-6 的 <code>lie</code>（已經對 Sophus 驗過）當第三方：d(R·X)/dw = −R·hat(X)·Jr(w)。結果兩個都不準：一階近似少了 O(|w|) 那一項；Ceres 2.2 的 <code>AngleAxisRotatePoint</code> 在 θ ≠ 0 時用閉式公式、除以 θ，θ 在 1e-10 到 1e-8 之間導數差約 1.2·θ·|X|。修法和 step-6 一樣：係數 A = sin θ/θ、B = (1 − cos θ)/θ² 在 θ &lt; 0.25 時用 θ² 的 Taylor 級數。</p>
-<figure class="code" data-src="optim/include/learn_slam/bal.hpp" data-rev="WORKTREE"><figcaption><code>optim/include/learn_slam/bal.hpp:50–75</code>（工作目錄）— 旋轉：θ < 0.25 用級數，值和導數都準</figcaption><pre data-start="50" data-hl="56,69,74"><code>void rotate(const T* w, const T* X, T* out) {
+<figure class="code" data-src="optim/include/learn_slam/bal.hpp" data-rev="606b60f8079b6a10e830830e9588d878ad91df21"><figcaption><code>optim/include/learn_slam/bal.hpp:50–75</code>（606b60f）— 旋轉：θ < 0.25 用級數，值和導數都準</figcaption><pre data-start="50" data-hl="56,69,74"><code>void rotate(const T* w, const T* X, T* out) {
   using std::cos;
   using std::sin;
   using std::sqrt;
@@ -411,7 +411,7 @@ std_error = [0.127, 0.18, 0.063]</pre></div>
   for (int i = 0; i &lt; 3; ++i) out[i] = X[i] + A * wxX[i] + B * wxwxX[i];
 }
 </code></pre></figure>
-<figure class="code" data-src="optim/tests/test_bal.cpp" data-rev="WORKTREE"><figcaption><code>optim/tests/test_bal.cpp:115–135</code>（工作目錄）— 用 step-6 的 Jr 當第三方參考，13 個角度從 0 到 3</figcaption><pre data-start="115" data-hl="127,129"><code>// d(R(w) X)/dw = -R hat(X) Jr(w), with R and Jr from step-6's lie library.
+<figure class="code" data-src="optim/tests/test_bal.cpp" data-rev="606b60f8079b6a10e830830e9588d878ad91df21"><figcaption><code>optim/tests/test_bal.cpp:115–135</code>（606b60f）— 用 step-6 的 Jr 當第三方參考，13 個角度從 0 到 3</figcaption><pre data-start="115" data-hl="127,129"><code>// d(R(w) X)/dw = -R hat(X) Jr(w), with R and Jr from step-6's lie library.
 TEST(Bal, RotationJacobianMatchesTheLieGroupFormula) {
   ceres::AutoDiffCostFunction&lt;Rot, 3, 3, 3&gt; f(new Rot);
   for (double angle : {0.0, 1e-12, 1e-10, 1e-8, 2e-8, 1e-7, 1e-6, 1e-4, 0.1, 0.2499, 0.2501, 1.0, 3.0}) {
@@ -434,7 +434,7 @@ TEST(Bal, RotationJacobianMatchesTheLieGroupFormula) {
 TEST(Bal, AutomaticDerivativesMatchCeresResidual) {
 </code></pre></figure>
 <p>實際的 BAL 相機角度都不小，這個差別對下面的數字沒有影響；它影響的是相機剛好幾乎沒轉的情況，例如靜止時的 VIO。殘差交給 Ceres 的自動微分，每個觀測一個 2 維殘差、兩個參數區塊（相機 9 維、點 3 維）：</p>
-<figure class="code" data-src="optim/src/bal.cpp" data-rev="WORKTREE"><figcaption><code>optim/src/bal.cpp:131–134</code>（工作目錄）— 83,718 個殘差區塊，沒有 robust loss</figcaption><pre data-start="131" data-hl="133"><code>  ceres::Problem problem;
+<figure class="code" data-src="optim/src/bal.cpp" data-rev="606b60f8079b6a10e830830e9588d878ad91df21"><figcaption><code>optim/src/bal.cpp:131–134</code>（606b60f）— 83,718 個殘差區塊，沒有 robust loss</figcaption><pre data-start="131" data-hl="133"><code>  ceres::Problem problem;
   for (const Observation&amp; ob : p.observations)
     problem.AddResidualBlock(new ceres::AutoDiffCostFunction&lt;Residual, 2, 9, 3&gt;(new Residual(ob.x, ob.y)),
                              nullptr, p.camera(ob.camera), p.point(ob.point));
