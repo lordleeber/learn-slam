@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# build_vo.sh — build vo/ (step-11: stereo visual odometry front end) into
-# build/vo: the library, vo_tests (GoogleTest, rendered synthetic scenes)
-# and vo_run (one EuRoC sequence -> TUM trajectory and a JSON summary).
+# build_vo.sh — build vo/ (step-11 stereo VO, step-12 mono VO, step-13 local
+# BA) into build/vo: the library, vo_tests (GoogleTest, rendered synthetic
+# scenes), vo_run (stereo) and mono_run (one EuRoC sequence -> TUM
+# trajectory and a JSON summary).
 #
 # Needs: Eigen 3.4, GoogleTest and ninja from apt (libeigen3-dev,
-# libgtest-dev, ninja-build) and OpenCV 4 from apt (libopencv-dev, in
-# scripts/third_party.lock for ORB-SLAM3). Stops with the command to run when one is missing.
+# libgtest-dev, ninja-build), OpenCV 4 from apt (libopencv-dev, in
+# scripts/third_party.lock for ORB-SLAM3) and Ceres 2.2 in third_party/install
+# (scripts/setup_third_party.sh ceres, as for step-7). Stops with the command
+# to run when one is missing.
 # Usage: scripts/build_vo.sh [--clean]
 # Env: VO_BUILD (default build/vo) — where to build
 set -euo pipefail

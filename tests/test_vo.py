@@ -52,7 +52,7 @@ def test_gtest_suite_passes(built, tmp_path):
     cases = list(ET.parse(xml).getroot().iter("testcase"))
     failed = [c.get("classname") + "." + c.get("name") for c in cases if c.find("failure") is not None]
     assert p.returncode == 0 and not failed, f"failed: {failed}\n{p.stdout[-3000:]}"
-    assert len(cases) == 12  # the exact count: a test that disappears is noticed
+    assert len(cases) == 23  # the exact count: a test that disappears is noticed
 
 
 @need_build

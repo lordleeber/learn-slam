@@ -70,6 +70,7 @@ scripts/build_vision.sh              # step-9：vision/（相機模型、標定�
 - step-10 的 `imu/` 把 step-6 的 `lie/src/lie.cpp` 直接編進自己的函式庫（改 `lie/` 不用另外建）。這個 GTSAM 用 `GTSAM_TANGENT_PREINTEGRATION` 建：`PreintegratedImuMeasurements` 是 `TangentPreintegration`，狀態順序 (θ, p, v)；論文的 Manifold 寫法要對 `ManifoldPreintegration`。EuRoC 時間戳要用整數讀（double 只準到約 256 ns）。
 - step-11 的 `vo/` 把 step-9 的 `vision/src/camera.cpp`、`euroc.cpp` 直接編進自己的函式庫。軌跡存的是校正後的左相機（`cv::stereoRectify` 的 R1，和 ORB-SLAM3 雙目同一個座標），要比 `tools/euroc_cam_gt.py --rectify-with cam1` 的真值。OpenCV 的 RANSAC 亂數在一個程序裡是固定的，種子只打亂 PnP 對應點順序；同一個種子重跑結果一樣。`#include <opencv2/core/eigen.hpp>` 之前要先 include Eigen。
 - step-12 的單目 VO（`vo/src/mono.cpp`）尺度任意（第一批點的中位數深度 = 1），評估一定要 Sim(3)；丟失後重新初始化是新的一段，`mono_run` 只寫最長的一段。`mono_run` 的 JSON 沒有 `longest_lost_run`；改輸出欄位時，`tests/test_vo.py` 的假程式要跟著改，否則批次腳本的測試會綠、實跑卻漏欄位。
+- step-13 的局部 BA（`vo/src/ba.cpp`）連結 `third_party/install` 的 Ceres 2.2（`build_vo.sh` 設 `CMAKE_PREFIX_PATH`）。`ba_window` 預設 0，和 step-11 一模一樣；視窗用「最後 W 個關鍵幀段裡的每一幀」，懸停時關鍵幀稀疏，一次 BA 可能吃進 500 多幀、跑 20 s，要有上限就用 `--ba-max-frames`。地標每開一個關鍵幀就整批換新，只放關鍵幀的 BA 幾乎沒有約束。step-13 起 PnP 也從等速預測跑一次 LM（平面上的另一個解），所以 step-11 的 MH_01 數字已經不是現在的程式；比 BA 要用 `tools/compare_vo.py` 對同一份程式、同種子、BA 關的那一批。
 - `setup_third_party.sh` 缺系統套件時會停下並印出 `sudo apt-get install ...`，不會自己裝。
   目前需要：`python3-venv libeigen3-dev libgoogle-glog-dev libgflags-dev libsuitesparse-dev liblapack-dev libblas-dev`，
   Pangolin 與 ORB-SLAM3 另外要 `libgl1-mesa-dev libegl1-mesa-dev libwayland-dev libxkbcommon-dev wayland-protocols
