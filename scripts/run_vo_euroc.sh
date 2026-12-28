@@ -17,11 +17,13 @@
 #      (tools/euroc_cam_gt.py --rectify-with cam1, made afresh per batch),
 #      --align se3 for orb and klt, sim3 for mono (its scale is arbitrary);
 #      then tools/scale_drift.py with the same alignment (scale.json:
-#      estimated / true distance every 10 m);
+#      estimated / true distance every 10 m; when it fails, e.g. a path
+#      shorter than 10 m, run.json says scale_status "failed" and the ATE
+#      stands);
 #   4. run.json: status, exit code, wall time, lost frames, ATE / RPE,
 #      scale drift.
 #   status: ok | lost (finished, but some frame lost tracking) | crash |
-#   timeout | no_trajectory | eval_failed (eval_traj or scale_drift failed).
+#   timeout | no_trajectory | eval_failed.
 #   The seed only shuffles the PnP correspondences (OpenCV's RANSAC
 #   generator is fixed per process), so the runs differ through RANSAC alone.
 # Then tools/summarize_vo.py writes summary.json and summary.md.
@@ -146,12 +148,14 @@ run_one() {  # seq frontend i
         "$PY" "$REPO/tools/eval_traj.py" --est "$d/traj.tum" --est-format tum \
             --ref "$OUT/$seq/gt_cam0_rect.tum" --ref-format tum --align "$align" \
             --out-dir "$d" > "$d/eval.log" 2>&1 || eval_rc=$?
+        [[ $eval_rc -eq 0 ]] || status=eval_failed
         if [[ $eval_rc -eq 0 ]]; then
+            # its own status: a path shorter than one 10 m piece (a short mono
+            # segment, --max-frames) has no drift curve, but its ATE stands
             "$PY" "$REPO/tools/scale_drift.py" --est "$d/traj.tum" --est-format tum \
                 --ref "$OUT/$seq/gt_cam0_rect.tum" --ref-format tum --align "$align" \
-                > "$d/scale.json" 2> "$d/scale.log" || eval_rc=$?
+                > "$d/scale.json" 2> "$d/scale.log" || rm -f -- "$d/scale.json"
         fi
-        [[ $eval_rc -eq 0 ]] || status=eval_failed
     fi
     "$PY" - "$d" "$seq" "$fe" "$i" "$rc" "$status" "$wall" "$align" <<'PY'
 import json, sys
@@ -179,9 +183,13 @@ if status == "ok":
     met = json.loads(m.read_text())
     rec.update(ate_rmse_m=met["ate"]["rmse"], ate_median_m=met["ate"]["median"],
                rpe_rmse_m=met["rpe"]["rmse"], n_matched=met["n_matched"], align_scale=met["align_scale"])
-    sc = json.loads((d / "scale.json").read_text())
-    rec.update(scale_ratios=[s["ratio"] for s in sc["segments"]], scale_ratio_min=sc["ratio"]["min"],
-               scale_ratio_max=sc["ratio"]["max"], scale_last_over_first=sc["ratio"]["last_over_first"])
+    try:
+        sc = json.loads((d / "scale.json").read_text())
+        rec.update(scale_status="ok", scale_ratios=[s["ratio"] for s in sc["segments"]],
+                   scale_ratio_min=sc["ratio"]["min"], scale_ratio_max=sc["ratio"]["max"],
+                   scale_last_over_first=sc["ratio"]["last_over_first"])
+    except (OSError, ValueError, KeyError):
+        rec["scale_status"] = "failed"  # see scale.log
     if rec.get("lost"):
         rec["status"] = "lost"
 (d / "run.json").write_text(json.dumps(rec, indent=2) + "\n")

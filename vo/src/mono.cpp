@@ -56,6 +56,9 @@ double parallax_deg(const Vec3& Xw, const Vec3& c1, const Vec3& c2) {
 
 MonoTracker::MonoTracker(const StereoRig& rig, const MonoOptions& o) : rig_(rig), opt_(o) {
   if (!(rig.f > 0)) throw std::invalid_argument("MonoTracker: the rig has no focal length");
+  // the initialisation takes medians over min_init_tracks / 2 points; EPnP needs >= 6
+  if (o.min_init_tracks < 2) throw std::invalid_argument("MonoTracker: min_init_tracks must be >= 2");
+  if (o.min_inliers < 6) throw std::invalid_argument("MonoTracker: min_inliers must be >= 6");
   K_ = (cv::Mat_<double>(3, 3) << rig.f, 0, rig.cx, 0, rig.f, rig.cy, 0, 0, 1);
 }
 
@@ -152,7 +155,8 @@ bool MonoTracker::try_initialise(std::int64_t, const cv::Mat& left, MonoFrame* r
     good.push_back(static_cast<int>(i)), X.push_back(P);
     par.push_back(parallax_deg(P, Vec3::Zero(), T21.inverse().translation())), depth.push_back(P.z());
   }
-  if (static_cast<int>(good.size()) < opt_.min_init_tracks / 2 || median(par) < opt_.init_parallax_deg) return false;
+  if (good.empty() || static_cast<int>(good.size()) < opt_.min_init_tracks / 2 || median(par) < opt_.init_parallax_deg)
+    return false;
   // the scale: median depth of the first points = 1
   const double s = 1.0 / median(depth);
   Eigen::Isometry3d T_w_c = T21.inverse();
@@ -188,6 +192,8 @@ MonoFrame MonoTracker::process(std::int64_t t, const cv::Mat& left) {
     add_corners(left, Eigen::Isometry3d::Identity());
   };
   if (!tracking_) {
+    // after a loss, every frame until the next initialisation is lost too
+    r.lost = segment_ >= 0;
     if (tracks_.empty()) {
       new_reference();
       return r;
@@ -203,7 +209,7 @@ MonoFrame MonoTracker::process(std::int64_t t, const cv::Mat& left) {
       ++segment_;
       starts_.push_back(ref_t_);
       since_kf_ = 0;
-      prev_T_ = prev2_T_ = r.T_w_c;
+      r.lost = false;
       r.segment = segment_;
       r.landmarks = static_cast<int>(landmarks_.size());
     }
@@ -224,7 +230,7 @@ MonoFrame MonoTracker::process(std::int64_t t, const cv::Mat& left) {
   }
   r.tracked = static_cast<int>(idx.size());
   std::vector<int> inl;
-  Eigen::Isometry3d T = prev_T_;
+  Eigen::Isometry3d T = Eigen::Isometry3d::Identity();
   if (obj.size() >= 6) {
     cv::Mat rvec, tvec;
     if (cv::solvePnPRansac(obj, img, K_, cv::noArray(), rvec, tvec, false, 200, static_cast<float>(opt_.ransac_px), 0.999,
@@ -267,7 +273,6 @@ MonoFrame MonoTracker::process(std::int64_t t, const cv::Mat& left) {
     r.keyframe = true;
   }
   r.landmarks = static_cast<int>(landmarks_.size());
-  prev2_T_ = prev_T_, prev_T_ = T;
   return r;
 }
 

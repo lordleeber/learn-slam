@@ -49,11 +49,14 @@ struct MonoFrame {
   int segment = -1;           // which initialisation this pose belongs to (0, 1, ...)
   Eigen::Isometry3d T_w_c = Eigen::Isometry3d::Identity();  // in that segment's world and scale
   int tracked = 0, inliers = 0, landmarks = 0;
+  // lost: PnP failed on this frame, or a re-initialisation after a loss is
+  // still under way (frames before the very first initialisation are not lost)
   bool initialised_here = false, keyframe = false, lost = false;
 };
 
 class MonoTracker {
  public:
+  // throws std::invalid_argument for min_init_tracks < 2 or min_inliers < 6
   MonoTracker(const StereoRig& rig, const MonoOptions& o = MonoOptions());
   // the rectified LEFT image (8-bit grey)
   MonoFrame process(std::int64_t t, const cv::Mat& left);
@@ -84,7 +87,6 @@ class MonoTracker {
   std::vector<Vec3> landmarks_;
   cv::Mat prev_;
   std::int64_t ref_t_ = 0;
-  Eigen::Isometry3d prev_T_ = Eigen::Isometry3d::Identity(), prev2_T_ = Eigen::Isometry3d::Identity();
   std::vector<std::int64_t> starts_;
 };
 

@@ -11,6 +11,7 @@ The data tests need datasets/euroc/MH_01_easy (scripts/fetch_euroc.sh).
 import json
 import math
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -51,7 +52,7 @@ def test_gtest_suite_passes(built, tmp_path):
     cases = list(ET.parse(xml).getroot().iter("testcase"))
     failed = [c.get("classname") + "." + c.get("name") for c in cases if c.find("failure") is not None]
     assert p.returncode == 0 and not failed, f"failed: {failed}\n{p.stdout[-3000:]}"
-    assert len(cases) == 11  # the exact count: a test that disappears is noticed
+    assert len(cases) == 12  # the exact count: a test that disappears is noticed
 
 
 @need_build
@@ -288,8 +289,8 @@ def test_summarize_without_runs_exits_3(tmp_path):
 
 
 def test_script_is_strict():
-    head = SCRIPT.read_text().splitlines()[:40]
-    assert "set -euo pipefail" in head
+    code = [l for l in SCRIPT.read_text().splitlines()[1:] if l.strip() and not l.startswith("#")]
+    assert code[0] == "set -euo pipefail"  # the first line that is not a comment
 
 
 # ---- acceptance on EuRoC MH_01 ----------------------------------------------
@@ -458,14 +459,46 @@ def test_missing_mono_run_points_to_the_build_script(bench):
     assert p.returncode == 1 and "mono_run" in p.stderr and "build_vo.sh" in p.stderr
 
 
-def test_scale_drift_failure_is_eval_failed(bench, tmp_path):
+def test_scale_drift_failure_keeps_the_ate(bench, tmp_path):
+    # a path shorter than one 10 m piece makes scale_drift exit 3: the ATE still stands
     py = tmp_path / "py"
     py.write_text(f"#!/usr/bin/env bash\n[[ $1 == */scale_drift.py ]] && exit 3\nexec {sys.executable} \"$@\"\n")
     py.chmod(0o755)
     env = dict(bench["env"], LEARN_SLAM_EVAL_PYTHON=str(py))
-    p = run(["bash", SCRIPT, "--out", bench["out"], "--runs", "1", "--frontends", "mono"], env=env)
+    p = run(["bash", SCRIPT, "--out", bench["out"], "--runs", "1", "--frontends", "mono klt"], env=env)
     assert p.returncode == 0, p.stdout + p.stderr
-    assert row(summary(bench), "mono")["statuses"] == {"eval_failed": 1}
+    for fe in ("mono", "klt"):
+        c = row(summary(bench), fe)
+        assert c["statuses"] == {"ok": 1} and c["ate_rmse_m"] is not None and c["scale_ratio_min"] is None
+        r = json.loads((bench["out"] / "MH_01_easy" / fe / "run1" / "run.json").read_text())
+        assert r["scale_status"] == "failed" and "scale_ratios" not in r
+
+
+def test_summarize_reads_a_step11_batch_without_the_new_fields(tmp_path):
+    d = tmp_path / "MH_01_easy" / "klt" / "run1"
+    d.mkdir(parents=True)
+    (d / "run.json").write_text(json.dumps({"seq": "MH_01_easy", "frontend": "klt", "run": 1, "status": "ok",
+                                            "frames": 10, "lost": 0, "wall_s": 1.0, "reference": "cam0_rect",
+                                            "align": "se3", "ate_rmse_m": 0.1}))
+    p = run([sys.executable, TOOLS / "summarize_vo.py", "--out-dir", tmp_path])
+    assert p.returncode == 0, p.stderr
+    c = json.loads((tmp_path / "summary.json").read_text())["combos"][0]
+    assert c["coverage"]["median"] == 1.0 and c["scale_ratio_min"] is None
+
+
+@need_build
+def test_mono_run_refuses_cameras_of_different_size(built, tmp_path):
+    for c, size in (("cam0", (752, 480)), ("cam1", (640, 480))):
+        d = tmp_path / "mav0" / c
+        d.mkdir(parents=True)
+        y = (MH01 / "mav0" / c / "sensor.yaml").read_text() if (MH01 / "mav0" / c / "sensor.yaml").exists() else None
+        if y is None:
+            pytest.skip("needs MH_01_easy for the camera files")
+        y = re.sub(r"resolution: \[.*?\]", f"resolution: [{size[0]}, {size[1]}]", y)
+        (d / "sensor.yaml").write_text(y)
+        (d / "data.csv").write_text("#timestamp [ns],filename\n1,a.png\n2,b.png\n")
+    p = run([built / "mono_run", "--seq", tmp_path, "--out", tmp_path / "t.tum"])
+    assert p.returncode == 1 and "differ in size" in p.stderr, p.stderr
 
 
 @need_build

@@ -91,7 +91,8 @@ def main(argv=None):
            "segment_m": a.segment_m, "step_s": a.step_s, "n_matched": int(est_m.num_poses),
            "path_m": float(cum[-1]), "partial_m": float(cum[-1] - cum[start]), "n_segments": len(segments),
            "ratio": {"median": statistics.median(ratios), "min": min(ratios), "max": max(ratios),
-                     "last_over_first": ratios[-1] / ratios[0]},
+                     # null when the estimate did not move in the first piece
+                     "last_over_first": ratios[-1] / ratios[0] if ratios[0] > 0 else None},
            "segments": segments}
     print(json.dumps(out, indent=2))
     return 0

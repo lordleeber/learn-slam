@@ -140,12 +140,19 @@ TEST(Mono, ABlankFrameIsLostAndAnotherSegmentStarts) {
   EXPECT_TRUE(x.lost);
   EXPECT_FALSE(x.has_pose);
   ++k;
-  // tracking again needs a new initialisation, in a new segment
-  int seg = -1;
+  // tracking again needs a new initialisation, in a new segment; every frame
+  // until then has no pose and counts as lost too
+  int seg = -1, waited = 0;
   for (int j = 0; j < 40 && seg < 0; ++j, ++k) {
     const MonoFrame f = tr.process(k, s.render(motion(k)));
-    if (f.has_pose) seg = f.segment;
+    if (f.has_pose) {
+      seg = f.segment;
+    } else {
+      EXPECT_TRUE(f.lost) << j;
+      ++waited;
+    }
   }
+  EXPECT_GT(waited, 0);
   EXPECT_EQ(seg, 1);
   EXPECT_EQ(tr.segments(), 2);
   EXPECT_GE(tr.segment_start(1), 0);
@@ -163,4 +170,13 @@ TEST(Mono, PureRotationNeverInitialises) {
     const MonoFrame f = tr.process(k, s.render(T));
     EXPECT_FALSE(f.has_pose) << k;
   }
+}
+
+TEST(Mono, OptionsThatCannotWorkAreRefused) {
+  MonoOptions o;
+  o.min_init_tracks = 1;  // the initialisation takes medians of at least min_init_tracks / 2 points
+  EXPECT_THROW(MonoTracker(rig(), o), std::invalid_argument);
+  o = MonoOptions();
+  o.min_inliers = 3;  // EPnP needs more
+  EXPECT_THROW(MonoTracker(rig(), o), std::invalid_argument);
 }

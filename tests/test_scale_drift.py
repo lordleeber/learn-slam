@@ -99,3 +99,11 @@ def test_path_shorter_than_one_piece_exits_3(tmp_path):
     ref = write_tum(tmp_path / "ref.tum", stamps, xyz, quat)
     p = tool("--est", ref, "--est-format", "tum", "--ref", ref, "--ref-format", "tum", "--align", "se3")
     assert p.returncode == 3 and "shorter than one" in p.stderr
+
+
+def test_an_estimate_that_does_not_move_at_first_has_no_last_over_first(tmp_path):
+    stamps, xyz, quat = long_helix()
+    est = xyz.copy()
+    est[:3000] = est[0]  # frozen for the first 15 s (~14 m of true path)
+    r, _, _ = go(tmp_path, est, "se3")
+    assert r["segments"][0]["ratio"] == 0 and r["ratio"]["last_over_first"] is None

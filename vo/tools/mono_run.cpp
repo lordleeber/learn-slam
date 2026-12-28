@@ -18,6 +18,7 @@
 #include <iostream>
 #include <map>
 #include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
 
 #include "common.hpp"
 #include "learn_slam/euroc.hpp"
@@ -58,6 +59,7 @@ int main(int argc, char** argv) {
   try {
     const std::string c0 = seq + "/mav0/cam0", c1 = seq + "/mav0/cam1";
     const Sensor s0 = read_camera_yaml(c0 + "/sensor.yaml"), s1 = read_camera_yaml(c1 + "/sensor.yaml");
+    if (s0.width != s1.width || s0.height != s1.height) throw std::runtime_error("cam0 and cam1 differ in size");
     auto l0 = read_image_list(c0 + "/data.csv");
     if (l0.size() < 2) throw std::runtime_error("fewer than 2 images in cam0");
     if (max_frames > 0 && l0.size() > static_cast<size_t>(max_frames)) l0.resize(max_frames);
@@ -76,17 +78,19 @@ int main(int argc, char** argv) {
       const cv::Mat a = cv::imread(c0 + "/data/" + im.file, cv::IMREAD_GRAYSCALE);
       if (a.empty()) throw std::runtime_error("cannot read the image at t = " + std::to_string(im.t));
       const auto t0 = std::chrono::steady_clock::now();
-      cv::Mat ar, unused;
-      vo::rectify(rig, a, a, &ar, &unused);  // the right map on the left image: discarded
+      cv::Mat ar;
+      cv::remap(a, ar, rig.map0x, rig.map0y, cv::INTER_LINEAR);  // the left camera only
       const vo::MonoFrame r = tr.process(im.t, ar);
       ms.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
-      lost += r.lost, kf += r.keyframe;
+      lost += r.lost, kf += r.keyframe;  // lost FRAMES, as vo_run counts them
+      if (r.has_pose || r.lost) {
+        if (!r.initialised_here) inl.push_back(r.inliers);  // lost frames too: the fewest is then < 20
+      }
       if (r.has_pose) {
         ++posed;
         if (first_pose_frame < 0) first_pose_frame = static_cast<long>(frame);
         if (r.initialised_here) seg[r.segment].push_back({tr.segment_start(r.segment), Eigen::Isometry3d::Identity()});
         seg[r.segment].push_back({r.t, r.T_w_c});
-        if (!r.initialised_here) inl.push_back(r.inliers);
       }
       ++frame;
     }

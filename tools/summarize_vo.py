@@ -60,7 +60,7 @@ def main(argv=None):
         combos.append({
             "seq": seq, "frontend": fe, "reference": rs[0]["reference"], "align": rs[0]["align"],
             "align_scale": stat([r.get("align_scale") for r in good]),
-            "coverage": stat([r["written_poses"] / r["frames"] for r in good if r.get("frames")]),
+            "coverage": stat([r.get("written_poses", r["frames"]) / r["frames"] for r in good if r.get("frames")]),
             "segments": stat([r.get("segments") for r in good]),
             "first_pose_frame": stat([r.get("first_pose_frame") for r in good]),
             "scale_ratio_min": min([r["scale_ratio_min"] for r in good if "scale_ratio_min" in r], default=None),
