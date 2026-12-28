@@ -51,7 +51,7 @@ def test_gtest_suite_passes(built, tmp_path):
     cases = list(ET.parse(xml).getroot().iter("testcase"))
     failed = [c.get("classname") + "." + c.get("name") for c in cases if c.find("failure") is not None]
     assert p.returncode == 0 and not failed, f"failed: {failed}\n{p.stdout[-3000:]}"
-    assert len(cases) == 7  # the exact count: a test that disappears is noticed
+    assert len(cases) == 11  # the exact count: a test that disappears is noticed
 
 
 @need_build
@@ -100,15 +100,22 @@ def test_vo_run_first_frames_of_mh01(built, tmp_path, frontend):
 
 # ---- the harness, with a fake vo_run ----------------------------------------
 FAKE = r"""#!/usr/bin/env bash
-# fake vo_run: checks its arguments like the real one, then behaves as
-# FAKE_VO_MODE says for its seed ("1:crash 2:lost"; default ok)
+# fake vo_run / mono_run (the same script under both names): checks its
+# arguments like the real one, then behaves as FAKE_VO_MODE says for its
+# seed ("1:crash 2:lost"; default ok). mono_run takes no --frontend and
+# writes the ground truth at half scale (its scale is arbitrary).
 set -u
 args=("$@")
 seq= fe= seed= out=
+me=$(basename "$0")
 while (($#)); do
   case $1 in --seq) seq=$2;; --frontend) fe=$2;; --seed) seed=$2;; --out) out=$2;; *) echo "fake: $1" >&2; exit 64;; esac
   shift 2
 done
+if [[ $me == mono_run ]]; then
+  [[ -z $fe ]] || { echo "fake: mono_run takes no --frontend" >&2; exit 64; }
+  fe=mono
+fi
 [[ -d $seq/mav0 && -n $fe && -n $seed && -n $out ]] || { echo "fake: bad args ${args[*]}" >&2; exit 64; }
 mode=ok
 for kv in ${FAKE_VO_MODE:-}; do [[ ${kv%%:*} == "$seed" ]] && mode=${kv#*:}; done
@@ -118,9 +125,16 @@ case $mode in
   hang) (exec -a "$FAKE_MARKER" sleep 300) & sleep 300 ;;
   orphan) (exec -a "$FAKE_MARKER" sleep 300) & ;;
 esac
-awk 'NR % 10 == 1' "$gt" > "$out"
+if [[ $me == mono_run ]]; then
+  awk 'NR % 10 == 1 { $2 *= 0.5; $3 *= 0.5; $4 *= 0.5; print }' "$gt" > "$out"
+else
+  awk 'NR % 10 == 1' "$gt" > "$out"
+fi
 lost=0; [[ $mode == lost ]] && lost=4
-echo "{\"frames\": $(grep -c . "$out"), \"lost\": $lost, \"longest_lost_run\": $lost, \"keyframes\": 7, \"inliers\": {\"median\": 150}, \"inliers_min\": 42, \"ms_per_frame\": {\"median\": 5.5}}"
+n=$(grep -c . "$out")
+extra=
+[[ $me == mono_run ]] && extra=", \"segments\": [{\"segment\": 0}, {\"segment\": 1}], \"written_poses\": $((n - 6)), \"first_pose_frame\": 3"
+echo "{\"frames\": $n, \"lost\": $lost, \"longest_lost_run\": $lost, \"keyframes\": 7, \"inliers\": {\"median\": 150}, \"inliers_min\": 42, \"ms_per_frame\": {\"median\": 5.5}$extra}"
 """
 
 
@@ -138,8 +152,9 @@ def bench(tmp_path):
         (mav0 / c / "data.csv").write_text("#timestamp [ns],filename\n" + "".join(f"{int(t)},{int(t)}.png\n" for t in stamps))
     build = tmp_path / "build"
     build.mkdir()
-    (build / "vo_run").write_text(FAKE)
-    (build / "vo_run").chmod(0o755)
+    for exe in ("vo_run", "mono_run"):
+        (build / exe).write_text(FAKE)
+        (build / exe).chmod(0o755)
     marker = f"learn-slam-fake-vo-{os.getpid()}-{tmp_path.name}"
     env = {"VO_BUILD": str(build), "EUROC_DIR": str(tmp_path / "euroc"), "LEARN_SLAM_EVAL_PYTHON": sys.executable,
            "FAKE_MARKER": marker}
@@ -177,12 +192,15 @@ def test_harness_runs_each_front_end_n_times_against_the_rectified_ground_truth(
         assert c["reference"] == "cam0_rect" and c["align"] == "se3"
         # the fake replays the ground truth: SE(3) alignment leaves ~0
         assert c["ate_rmse_m"]["max"] < 1e-6 and c["inliers_min"]["min"] == 42
+        # the fake replays the truth: no scale drift, metric scale
+        assert abs(c["scale_ratio_min"] - 1) < 1e-6 and abs(c["scale_ratio_max"] - 1) < 1e-6
+        assert c["align_scale"]["median"] == 1.0 and c["coverage"]["median"] == 1.0 and c["segments"] is None
         for i in (1, 2):
             r = json.loads((bench["out"] / "MH_01_easy" / fe / f"run{i}" / "run.json").read_text())
             assert r["seed"] == i and r["status"] == "ok" and r["keyframes"] == 7 and r["ms_per_frame_median"] == 5.5
             assert r["inliers_min"] == 42
     md = (bench["out"] / "summary.md").read_text()
-    assert md.count("| MH_01_easy |") == 2
+    assert md.count("| MH_01_easy |") == 4  # two tables, two front ends
     assert "pgrep: no process left behind" in p.stdout
 
 
@@ -408,3 +426,80 @@ def test_leftover_check_treats_the_build_path_as_text_not_a_pattern(bench, tmp_p
     finally:
         d.kill()
         d.wait()
+
+
+# ---- step-12: the monocular front end ----------------------------------------
+def test_harness_mono_is_aligned_with_sim3_and_its_scale_drift_recorded(bench):
+    p = go(bench, "--runs", "2", "--frontends", "mono klt")
+    assert p.returncode == 0, p.stdout + p.stderr
+    s = summary(bench)
+    assert [c["frontend"] for c in s["combos"]] == ["klt", "mono"]
+    m, k = row(s, "mono"), row(s, "klt")
+    assert m["align"] == "sim3" and k["align"] == "se3"
+    # the fake mono writes the truth at half scale: Sim(3) finds 2 and leaves no error
+    assert abs(m["align_scale"]["median"] - 2) < 1e-5 and m["ate_rmse_m"]["max"] < 1e-4  # 9 decimals in the files
+    assert abs(m["scale_ratio_min"] - 1) < 1e-5 and m["segments"]["median"] == 2 and m["coverage"]["median"] < 1
+    r = json.loads((bench["out"] / "MH_01_easy" / "mono" / "run1" / "run.json").read_text())
+    assert r["align"] == "sim3" and r["segments"] == 2 and r["first_pose_frame"] == 3 and len(r["scale_ratios"]) >= 2
+    sc = json.loads((bench["out"] / "MH_01_easy" / "mono" / "run1" / "scale.json").read_text())
+    assert sc["align"] == "sim3" and sc["segment_m"] == 10
+    md = (bench["out"] / "summary.md").read_text()
+    assert "Scale drift" in md and "| MH_01_easy | mono | sim3 |" in md
+
+
+def test_missing_mono_run_points_to_the_build_script(bench):
+    (Path(bench["env"]["VO_BUILD"]) / "mono_run").unlink()
+    assert go(bench, "--frontends", "klt", "--runs", "1").returncode == 0  # not needed: fine
+    p = run(["bash", SCRIPT, "--out", bench["root"] / "out2", "--frontends", "mono"], env=bench["env"])
+    assert p.returncode == 1 and "mono_run" in p.stderr and "build_vo.sh" in p.stderr
+
+
+def test_scale_drift_failure_is_eval_failed(bench, tmp_path):
+    py = tmp_path / "py"
+    py.write_text(f"#!/usr/bin/env bash\n[[ $1 == */scale_drift.py ]] && exit 3\nexec {sys.executable} \"$@\"\n")
+    py.chmod(0o755)
+    env = dict(bench["env"], LEARN_SLAM_EVAL_PYTHON=str(py))
+    p = run(["bash", SCRIPT, "--out", bench["out"], "--runs", "1", "--frontends", "mono"], env=env)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert row(summary(bench), "mono")["statuses"] == {"eval_failed": 1}
+
+
+@need_build
+@pytest.mark.parametrize("args", [[], ["--out", "y"], ["--seq", "x"], ["--seq", "x", "--out", "y", "--frontend", "klt"],
+                                  ["--seq", "x", "--out", "y", "--seed", "-1"],
+                                  ["--seq", "x", "--out", "y", "--max-frames", "0"], ["--seq"]])
+def test_mono_run_usage_errors_exit_2(built, args):
+    p = run([built / "mono_run", *args])
+    assert p.returncode == 2 and "usage:" in p.stderr, p.stderr
+
+
+@need_build
+@need_mh01
+def test_mono_run_first_frames_of_mh01(built, tmp_path):
+    out = tmp_path / "traj.tum"
+    p = run([built / "mono_run", "--seq", MH01, "--out", out, "--max-frames", "300", "--seed", "2"], timeout=600)
+    assert p.returncode == 0, p.stderr
+    r = json.loads(p.stdout)
+    assert r["frontend"] == "mono" and r["seed"] == 2 and r["frames"] == 300
+    assert 0 < r["first_pose_frame"] < 100 and r["lost"] == 0 and len(r["segments"]) == 1
+    seg = r["segments"][0]
+    stamps, poses = read_tum(out)
+    assert len(stamps) == r["written_poses"] == seg["poses"] == r["posed_frames"] + 1  # + the reference frame
+    want = [l.split(",")[0] for l in (MH01 / "mav0" / "cam0" / "data.csv").read_text().splitlines()[1:301]]
+    got = [x.replace(".", "") for x in stamps]
+    assert got[0] == str(seg["reference_t"]) and got == sorted(got) and set(got) <= set(want)
+    assert np.allclose(poses[0], [0, 0, 0, 0, 0, 0, 1])  # the reference frame is the world
+    assert np.all(np.isfinite(poses)) and r["inliers_min"] >= 20
+
+
+@need_build
+@need_mh01
+def test_acceptance_mh01_mono_sim3_ate_and_scale_drift(built, tmp_path):
+    out = tmp_path / "out"
+    p = run(["bash", SCRIPT, "--out", out, "--runs", "1", "--frontends", "mono"], timeout=1800)
+    assert p.returncode == 0, p.stdout[-3000:] + p.stderr[-3000:]
+    c = row(json.loads((out / "summary.json").read_text()), "mono")
+    assert c["failed"] == 0 and c["align"] == "sim3", c
+    assert math.isfinite(c["ate_rmse_m"]["median"])
+    ratios = c["scale_ratios_all"][0]
+    assert len(ratios) >= 7 and all(math.isfinite(x) and x > 0 for x in ratios)  # ~78 m of path

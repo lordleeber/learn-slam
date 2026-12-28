@@ -1,25 +1,33 @@
 #!/usr/bin/env bash
-# run_vo_euroc.sh — step-11: run our stereo VO (vo/, build/vo/vo_run) N times
-# per (sequence, front end), evaluate every run against the ground truth,
-# summarise. The harness that step-13 (local BA) re-runs as its comparison.
+# run_vo_euroc.sh — step-11/12: run our VO (vo/: build/vo/vo_run for the
+# stereo front ends orb and klt, build/vo/mono_run for the monocular one,
+# mono) N times per (sequence, front end), evaluate every run against the
+# ground truth, summarise. The harness that step-13 (local BA) re-runs as
+# its comparison.
 #
 # Per run (out/<seq>/<frontend>/run<i>/):
-#   1. build/vo/vo_run --seed i, in its own process group (setsid), under
-#      `timeout` (TERM, then KILL 10 s later); it writes traj.tum (the
-#      RECTIFIED left camera, the frame ORB-SLAM3 stereo saves) and its JSON
-#      summary (vo.json: frames, lost frames, keyframes, inliers, ms/frame);
+#   1. build/vo/vo_run (orb, klt) or build/vo/mono_run (mono) --seed i, in
+#      its own process group (setsid), under `timeout` (TERM, then KILL 10 s
+#      later); it writes traj.tum (the RECTIFIED left camera, the frame
+#      ORB-SLAM3 stereo saves; mono: its longest segment) and its JSON
+#      summary (vo.json: frames, lost frames, keyframes, inliers, ms/frame;
+#      mono also its segments);
 #   2. after it exits, kill whatever is left in its process group;
-#   3. tools/eval_traj.py --align se3 against the rectified cam0 ground truth
-#      (tools/euroc_cam_gt.py --rectify-with cam1, made afresh per batch);
-#   4. run.json: status, exit code, wall time, lost frames, ATE / RPE.
+#   3. tools/eval_traj.py against the rectified cam0 ground truth
+#      (tools/euroc_cam_gt.py --rectify-with cam1, made afresh per batch),
+#      --align se3 for orb and klt, sim3 for mono (its scale is arbitrary);
+#      then tools/scale_drift.py with the same alignment (scale.json:
+#      estimated / true distance every 10 m);
+#   4. run.json: status, exit code, wall time, lost frames, ATE / RPE,
+#      scale drift.
 #   status: ok | lost (finished, but some frame lost tracking) | crash |
-#   timeout | no_trajectory | eval_failed.
+#   timeout | no_trajectory | eval_failed (eval_traj or scale_drift failed).
 #   The seed only shuffles the PnP correspondences (OpenCV's RANSAC
 #   generator is fixed per process), so the runs differ through RANSAC alone.
 # Then tools/summarize_vo.py writes summary.json and summary.md.
 #
 # Usage: scripts/run_vo_euroc.sh [--runs N] [--seqs "SEQ ..."]
-#            [--frontends "orb klt"] [--timeout SECONDS] [--out DIR]
+#            [--frontends "orb klt mono"] [--timeout SECONDS] [--out DIR]
 #   --out must not hold an earlier batch: use a new one.
 #   defaults: --runs 5 --seqs MH_01_easy --frontends "orb klt"
 #             --timeout 900 --out out/vo_euroc
@@ -58,10 +66,12 @@ done
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || usage "--timeout must be a positive integer, got '$TIMEOUT'"
 [[ -n ${SEQS// /} ]] || usage "--seqs is empty"
 [[ -n ${FRONTENDS// /} ]] || usage "--frontends is empty"
-for f in $FRONTENDS; do [[ $f == orb || $f == klt ]] || usage "unknown front end '$f' (known: orb klt)"; done
+for f in $FRONTENDS; do [[ $f == orb || $f == klt || $f == mono ]] || usage "unknown front end '$f' (known: orb klt mono)"; done
+exe_of() { if [[ $1 == mono ]]; then echo "$BUILD/mono_run"; else echo "$BUILD/vo_run"; fi; }
+align_of() { if [[ $1 == mono ]]; then echo sim3; else echo se3; fi; }
 
 # ---- inputs -----------------------------------------------------------------
-[[ -x $BUILD/vo_run ]] || die "missing $BUILD/vo_run; run scripts/build_vo.sh"
+for f in $FRONTENDS; do [[ -x $(exe_of "$f") ]] || die "missing $(exe_of "$f"); run scripts/build_vo.sh"; done
 for s in $SEQS; do
     for f in state_groundtruth_estimate0/data.csv cam0/data.csv cam0/sensor.yaml cam1/data.csv cam1/sensor.yaml; do
         [[ -s $EUROC/$s/mav0/$f ]] || die "EuRoC $s: $f not found under $EUROC; run scripts/fetch_euroc.sh $s"
@@ -118,36 +128,46 @@ run_one() {  # seq frontend i
     echo "[run] $seq $fe $i/$RUNS"
     local t0 t1 rc=0
     t0=$(date +%s.%N)
-    ( exec setsid timeout -k 10 "$TIMEOUT" "$BUILD/vo_run" --seq "$EUROC/$seq" --frontend "$fe" \
-        --seed "$i" --out "$d/traj.tum" > "$d/vo.json" 2> "$d/vo.log" ) &
+    local args=(--seq "$EUROC/$seq" --seed "$i" --out "$d/traj.tum")
+    [[ $fe == mono ]] || args+=(--frontend "$fe")
+    ( exec setsid timeout -k 10 "$TIMEOUT" "$(exe_of "$fe")" "${args[@]}" > "$d/vo.json" 2> "$d/vo.log" ) &
     PGID=$!
     wait "$PGID" || rc=$?
     t1=$(date +%s.%N)
     kill_group "$PGID" || LEFT+=("$PGID")
     PGID=
-    local wall status=ok eval_rc=0
+    local wall status=ok eval_rc=0 align
+    align=$(align_of "$fe")
     wall=$(awk -v a="$t0" -v b="$t1" 'BEGIN { printf "%.2f", b - a }')
     if [[ $rc -eq 124 ]] || [[ $rc -eq 137 && ${wall%.*} -ge $TIMEOUT ]]; then status=timeout
     elif [[ $rc -ne 0 ]]; then status=crash
     elif [[ ! -s $d/traj.tum ]]; then status=no_trajectory
     else
         "$PY" "$REPO/tools/eval_traj.py" --est "$d/traj.tum" --est-format tum \
-            --ref "$OUT/$seq/gt_cam0_rect.tum" --ref-format tum --align se3 \
+            --ref "$OUT/$seq/gt_cam0_rect.tum" --ref-format tum --align "$align" \
             --out-dir "$d" > "$d/eval.log" 2>&1 || eval_rc=$?
+        if [[ $eval_rc -eq 0 ]]; then
+            "$PY" "$REPO/tools/scale_drift.py" --est "$d/traj.tum" --est-format tum \
+                --ref "$OUT/$seq/gt_cam0_rect.tum" --ref-format tum --align "$align" \
+                > "$d/scale.json" 2> "$d/scale.log" || eval_rc=$?
+        fi
         [[ $eval_rc -eq 0 ]] || status=eval_failed
     fi
-    "$PY" - "$d" "$seq" "$fe" "$i" "$rc" "$status" "$wall" <<'PY'
+    "$PY" - "$d" "$seq" "$fe" "$i" "$rc" "$status" "$wall" "$align" <<'PY'
 import json, sys
 from pathlib import Path
-d, seq, fe, i, rc, status, wall = sys.argv[1:]
+d, seq, fe, i, rc, status, wall, align = sys.argv[1:]
 d = Path(d)
 rec = {"seq": seq, "frontend": fe, "run": int(i), "seed": int(i), "exit_code": int(rc),
-       "status": status, "wall_s": float(wall), "reference": "cam0_rect", "align": "se3"}
+       "status": status, "wall_s": float(wall), "reference": "cam0_rect", "align": align}
 try:
     vo = json.loads((d / "vo.json").read_text())
     rec.update(frames=vo["frames"], lost=vo["lost"], longest_lost_run=vo["longest_lost_run"],
                keyframes=vo["keyframes"], inliers_median=vo["inliers"]["median"],
                inliers_min=vo.get("inliers_min"),
+               written_poses=vo.get("written_poses", vo["frames"]),
+               segments=len(vo["segments"]) if "segments" in vo else None,
+               first_pose_frame=vo.get("first_pose_frame", 0),
                ms_per_frame_median=vo["ms_per_frame"]["median"])
 except (OSError, ValueError, KeyError):
     pass  # a crash leaves no summary: status says so
@@ -157,7 +177,10 @@ if status == "ok" and not m.exists():
 if status == "ok":
     met = json.loads(m.read_text())
     rec.update(ate_rmse_m=met["ate"]["rmse"], ate_median_m=met["ate"]["median"],
-               rpe_rmse_m=met["rpe"]["rmse"], n_matched=met["n_matched"])
+               rpe_rmse_m=met["rpe"]["rmse"], n_matched=met["n_matched"], align_scale=met["align_scale"])
+    sc = json.loads((d / "scale.json").read_text())
+    rec.update(scale_ratios=[s["ratio"] for s in sc["segments"]], scale_ratio_min=sc["ratio"]["min"],
+               scale_ratio_max=sc["ratio"]["max"], scale_last_over_first=sc["ratio"]["last_over_first"])
     if rec.get("lost"):
         rec["status"] = "lost"
 (d / "run.json").write_text(json.dumps(rec, indent=2) + "\n")
@@ -182,10 +205,12 @@ done
 left=${LEFT[*]:-}
 # a command line that STARTS with our vo_run (how run_one starts it), compared
 # as text: the build path may hold regex characters
-if pgrep -af -- vo_run 2>/dev/null \
-    | awk -v p="$BUILD/vo_run " '{ c = substr($0, index($0, " ") + 1) } index(c, p) == 1 { f = 1 } END { exit !f }'; then
-    left+=" (vo_run still running)"
-fi
+for exe in vo_run mono_run; do
+    if pgrep -af -- "$exe" 2>/dev/null \
+        | awk -v p="$BUILD/$exe " '{ c = substr($0, index($0, " ") + 1) } index(c, p) == 1 { f = 1 } END { exit !f }'; then
+        left+=" ($exe still running)"
+    fi
+done
 [[ -z $left ]] || die "processes left behind in process group(s):$left"
 echo "pgrep: no process left behind"
 echo "done: $OUT/summary.md"
