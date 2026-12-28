@@ -121,10 +121,6 @@ TEST(Mono, WaitsForParallaxThenFollowsTheMotionUpToScale) {
   }
   const double scale = num / den;
   ASSERT_GT(scale, 0);
-  if (std::getenv("MONO_DEBUG"))
-    for (size_t i = 0; i < est.size(); ++i)
-      std::printf("%zu rot %.3f pos %.4f\n", i, rotation_error_deg((E0 * est[i]).rotation(), (G0 * truth[i]).rotation()),
-                  (scale * e[i] - g[i]).norm());
   double worst = 0;
   for (size_t i = 0; i < e.size(); ++i) worst = std::max(worst, (scale * e[i] - g[i]).norm());
   const double path = (g.back() - g.front()).norm();

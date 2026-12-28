@@ -20,7 +20,8 @@
 | 9 | 相機模型、標定、兩視圖幾何 | 完成。標定留出影像平均重投影誤差 0.18 px；MH_01 兩影格 26 組 R 全部 < 1°、t 方向中位數 2.1°（92% < 5°）；t 方向那條驗收依實測改寫過（見 ROADMAP step-9）；純旋轉、共平面時哪個模型失敗已記錄 |
 | 10 | IMU 積分與預積分 | 完成。MH_01 純積分用真值零偏時 10 秒差 1～2.3 m、60 秒 69～330 m；手寫預積分兩種寫法對 GTSAM 差 ≤ 1e-12；陀螺零偏改 0.01 rad/s，1 秒視窗一階修正對重新積分 Δp 差 4e-5 m |
 | 11 | 雙目 VO | 完成。MH_01 全程 3682 幀，ORB、KLT 兩種前端各 5 次都沒有丟追蹤；ATE（SE(3)）中位數 ORB 0.140 m、KLT 0.118 m（ORB-SLAM3 雙目 0.030 m），是 step-13 的對照組 |
-| 12–20 | 見 ROADMAP §6 | 未開始 |
+| 12 | 單目 VO 與尺度漂移特性化 | 完成。MH_01 單目 5 次全程追到，Sim(3) ATE 中位數 0.70 m（雙目 0.12 m）；每 10 m 的估測／真值距離比 0.88～1.11，有一次中途掉到 1/7（0.64～5.10）；雙目 KLT 不調尺度也在 0.978～0.998。特徵法與直接法的取捨寫在基線 |
+| 13–20 | 見 ROADMAP §6 | 未開始 |
 
 step-1 已驗證與未驗證的部分：
 
@@ -123,6 +124,15 @@ step-11 已驗證與未驗證的部分：
 | step-9 的兩組大誤差（第 1000、1800 幀） | 雙目 VO 的平移方向誤差 0.6°～4.0°（兩影格是 9.9°、6.4°） |
 | 其他 EuRoC 序列、BA、迴環、和 ORB-SLAM3 前端逐項比較 | 還沒做（BA 是 step-13） |
 
+step-12 已驗證與未驗證的部分：
+
+| 項目 | 狀態 |
+|---|---|
+| `vo/` 單目 VO（初始化、三角化、PnP、重新初始化） | GoogleTest 全過：算圖的合成場景，已知運動；靜止、純旋轉不初始化 |
+| MH_01 單目 5 次（`scripts/run_vo_euroc.sh --frontends mono`） | Sim(3) ATE、每 10 m 距離比記在 `docs/baseline.md` step-12 段 |
+| 特徵法與直接法的取捨 | 寫了；依據是 DSO 論文頁摘要，沒實作直接法 |
+| 停著時尺度掉到 1/7、雙目距離系統性短約 1% 的原因 | 還沒查 |
+
 ## 快速開始
 
 在 repo 根目錄：
@@ -160,6 +170,7 @@ scripts/build_imu.sh && build/imu/imu_tests   # step-10：IMU 純積分與預積
 build/imu/imu_integrate_run --seq datasets/euroc/MH_01_easy && build/imu/preint_run --seq datasets/euroc/MH_01_easy
 scripts/build_vo.sh && build/vo/vo_tests   # step-11：雙目 VO
 scripts/run_vo_euroc.sh                    # step-11：MH_01 上 ORB、KLT 各 5 次，約 10 分鐘
+scripts/run_vo_euroc.sh --frontends "klt mono" --out out/vo_mono   # step-12：加上單目（Sim(3)、每 10 m 尺度比），約 8 分鐘
 ```
 
 評估一條軌跡（對齊方式一定要指定：`none`、`se3`、`sim3`）：
@@ -177,7 +188,7 @@ scripts/run_vo_euroc.sh                    # step-11：MH_01 上 ORB、KLT 各 5
 | `ROADMAP.md` | 規劃：目標、選型、工作流程規則、20 個 step |
 | `CLAUDE.md` | build／測試指令、PR 流程、repo 慣例 |
 | `scripts/` | 環境盤點、第三方重建、資料下載、基線編排（含 `run_orbslam3_euroc.sh`） |
-| `tools/` | `eval_traj.py`（evo 包裝）、`perturb_traj.py`、`euroc_cam_gt.py`（cam0 真值）、`summarize_orbslam3.py`、`inspect_euroc_bag.py`、`odom_recorder.py`、`odom_stats.py`、`summarize_ros2_euroc.py`、`px4_square_mission.py`／`px4_square_flight.py`（自動飛方形）、`gps_truth_error.py`、`sitl_gps_report.py`、`time_lag.py`、`px4_hold_mission.py`／`px4_hold_flight.py`（Position 模式定點）、`sitl_ev_report.py`、`summarize_vo.py`、`relative_motion.py`（指定幀對的相對運動對真值） |
+| `tools/` | `eval_traj.py`（evo 包裝）、`perturb_traj.py`、`euroc_cam_gt.py`（cam0 真值）、`summarize_orbslam3.py`、`inspect_euroc_bag.py`、`odom_recorder.py`、`odom_stats.py`、`summarize_ros2_euroc.py`、`px4_square_mission.py`／`px4_square_flight.py`（自動飛方形）、`gps_truth_error.py`、`sitl_gps_report.py`、`time_lag.py`、`px4_hold_mission.py`／`px4_hold_flight.py`（Position 模式定點）、`sitl_ev_report.py`、`summarize_vo.py`、`relative_motion.py`（指定幀對的相對運動對真值）、`scale_drift.py`（每 10 m 估測／真值距離） |
 | `tests/` | pytest |
 | `patches/` | 對第三方原始碼的本地修改：`orbslam3/0001～0005`（GPLv3）、`px4/0001`（airframe 4090，BSD-3） |
 | `lie/` | step-6 的 SO(3)/SE(3) 手刻（C++17）：`include/learn_slam/lie.hpp`、`src/lie.cpp`、GoogleTest 測試、`lie_check`、`lie_naive` |
@@ -185,7 +196,7 @@ scripts/run_vo_euroc.sh                    # step-11：MH_01 上 ORB、KLT 各 5
 | `graph/` | step-8：GTSAM 2D 位姿圖（`pose_graph`）與手刻 Schur 補（`schur`），C++17；GoogleTest 測試、`pose_graph_run`、`schur_check` |
 | `vision/` | step-9：相機模型（`camera`）、EuRoC 讀檔（`euroc`）、三角化與 8 點法與 Sampson 精修（`geometry`）、標定（`calib`）、兩影格與退化場景（`two_view`），C++17；GoogleTest 測試、`calib_run`、`two_view_run`、`degeneracy_run` |
 | `imu/` | step-10：EuRoC IMU 與真值讀檔、純積分、預積分（Manifold、Tangent 兩種寫法）與零偏一階修正，C++17；GoogleTest 測試、`imu_integrate_run`、`preint_run` |
-| `vo/` | step-11：雙目 VO（校正、ORB 或 KLT 雙目配對與追蹤、PnP、關鍵幀），C++17；GoogleTest 測試、`vo_run` |
+| `vo/` | step-11：雙目 VO（校正、ORB 或 KLT 雙目配對與追蹤、PnP、關鍵幀）；step-12：單目 VO（本質矩陣初始化、三角化、PnP），C++17；GoogleTest 測試、`vo_run`、`mono_run` |
 | `sim/` | Gazebo 模型：`models/x500_stereo`（x500＋雙目＋自己的 IMU） |
 | `ros2/` | ROS 2 package：`learn_slam_orbslam3`（ORB-SLAM3 薄 wrapper，影像＋IMU 進、odometry 出） |
 | `docs/` | `baseline.md`（append-only 基線紀錄）、教學頁 `index.html`、`stepNN.html` |
