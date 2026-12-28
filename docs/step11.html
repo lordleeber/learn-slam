@@ -118,7 +118,7 @@ summary{cursor:pointer;font-weight:600}
 </head>
 <body>
 <div class="wrap">
-<nav class="book"><a href="index.html">↑ 目錄</a><a href="step10.html">← Step 10</a><span class="off">Step 12（還沒寫）→</span></nav>
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step10.html">← Step 10</a><a href="step12.html">Step 12 →</a></nav>
 
 <span class="badge">Step 11</span>
 <h1>雙目 VO：第一個走完 EuRoC 的前端</h1>
@@ -441,7 +441,7 @@ step-9 的 26 組（真值基線 ≥ 0.1 m）每一次的平移方向誤差中�
 <details><summary>4. ORB 的 5 次 ATE 差 5.2 倍，問題出在哪？</summary><p>沒有 BA：每一個關鍵幀的位姿誤差都直接傳給後面，誰也不修正。RANSAC 抽到的點不同，某一次的關鍵幀歪一點，整條軌跡就歪。</p></details>
 <details><summary>5. step-9 兩影格的平移方向為什麼不準，雙目 VO 為什麼準？</summary><p>兩影格的平移方向只能從兩張影像之間的視差推，轉得快、場景遠時那點視差大部分被旋轉吃掉；雙目每一幀都有深度，PnP 直接對 3D 點解，平移有尺度、方向也穩。</p></details>
 
-<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step10.html">← Step 10</a><span class="off">Step 12（還沒寫）→</span></nav>
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step10.html">← Step 10</a><a href="step12.html">Step 12 →</a></nav>
 </div>
 <script>
 // Line numbers for source excerpts: line i of an excerpt shows (data-start + i),

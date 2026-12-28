@@ -17,13 +17,16 @@ find_package(OpenCV 4 REQUIRED COMPONENTS core imgproc imgcodecs features2d cali
 find_package(GTest REQUIRED)
 
 set(VISION ${CMAKE_CURRENT_SOURCE_DIR}/../vision)
-add_library(learn_slam_vo src/vo.cpp ${VISION}/src/camera.cpp ${VISION}/src/euroc.cpp)
+add_library(learn_slam_vo src/vo.cpp src/mono.cpp ${VISION}/src/camera.cpp ${VISION}/src/euroc.cpp)
 target_include_directories(learn_slam_vo PUBLIC include ${VISION}/include ${OpenCV_INCLUDE_DIRS})
 target_link_libraries(learn_slam_vo PUBLIC Eigen3::Eigen ${OpenCV_LIBS})
 target_compile_options(learn_slam_vo PRIVATE -Wall -Wextra -Werror)
 
-add_executable(vo_tests tests/test_vo.cpp)
+add_executable(vo_tests tests/test_vo.cpp tests/test_mono.cpp)
 target_link_libraries(vo_tests PRIVATE learn_slam_vo GTest::gtest_main)
 
 add_executable(vo_run tools/vo_run.cpp)
 target_link_libraries(vo_run PRIVATE learn_slam_vo)
+
+add_executable(mono_run tools/mono_run.cpp)  # step-12
+target_link_libraries(mono_run PRIVATE learn_slam_vo)
