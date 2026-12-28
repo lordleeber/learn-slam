@@ -228,7 +228,7 @@ cd learn-slam</pre></div>
 <a class="card" href="step08.html"><b>Step 8　GTSAM 位姿圖與邊緣化</b>一圈 2D 里程計加一條迴環邊，看終點誤差和邊緣協方差怎麼變；再手算一個 3 變數的 Schur 補，看邊緣化其實就是高斯消去。</a>
 <a class="card" href="step09.html"><b>Step 9　相機模型、標定、兩視圖幾何</b>寫相機模型、用 EuRoC 棋盤格標定；拿 MH_01 的兩張照片算本質矩陣、三角化、PnP，和真值比；再看純旋轉與共平面時哪個模型會壞。</a>
 <a class="card" href="step10.html"><b>Step 10　IMU 積分與預積分</b>只靠 IMU 在 EuRoC 上會飄多遠（不扣零偏 10 秒就 124 m）；自己寫預積分，兩種旋轉寫法各自對上 GTSAM 到 1e-12，再看零偏小改時一階修正和重新積分差多少。</a>
-<a class="card" href="step11.html"><b>Step 11　雙目 VO</b>第一個走完 EuRoC 的前端：校正、雙目配對、PnP、關鍵幀，ORB 和 KLT 各跑 5 次都沒有丟追蹤；沒有 BA 時 ATE 0.12～0.19 m，而且每次差很多，這是 step-13 的對照組。</a>
+<a class="card" href="step11.html"><b>Step 11　雙目 VO</b>第一個走完 EuRoC 的前端：校正、雙目配對、PnP、關鍵幀，ORB 和 KLT 各跑 5 次都沒有丟追蹤；沒有 BA 時 ATE 0.12～0.14 m，而且每次差很多，這是 step-13 的對照組。</a>
 <div class="card off"><b>Step 12　單目 VO 與尺度漂移</b>還沒寫</div>
 </div>
 
