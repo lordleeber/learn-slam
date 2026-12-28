@@ -1,0 +1,182 @@
+#!/usr/bin/env bash
+# run_vo_euroc.sh — step-11: run our stereo VO (vo/, build/vo/vo_run) N times
+# per (sequence, front end), evaluate every run against the ground truth,
+# summarise. The harness that step-13 (local BA) re-runs as its comparison.
+#
+# Per run (out/<seq>/<frontend>/run<i>/):
+#   1. build/vo/vo_run --seed i, in its own process group (setsid), under
+#      `timeout` (TERM, then KILL 10 s later); it writes traj.tum (the
+#      RECTIFIED left camera, the frame ORB-SLAM3 stereo saves) and its JSON
+#      summary (vo.json: frames, lost frames, keyframes, inliers, ms/frame);
+#   2. after it exits, kill whatever is left in its process group;
+#   3. tools/eval_traj.py --align se3 against the rectified cam0 ground truth
+#      (tools/euroc_cam_gt.py --rectify-with cam1, made afresh per batch);
+#   4. run.json: status, exit code, wall time, lost frames, ATE / RPE.
+#   status: ok | lost (finished, but some frame lost tracking) | crash |
+#   timeout | no_trajectory | eval_failed.
+#   The seed only shuffles the PnP correspondences (OpenCV's RANSAC
+#   generator is fixed per process), so the runs differ through RANSAC alone.
+# Then tools/summarize_vo.py writes summary.json and summary.md.
+#
+# Usage: scripts/run_vo_euroc.sh [--runs N] [--seqs "SEQ ..."]
+#            [--frontends "orb klt"] [--timeout SECONDS] [--out DIR]
+#   --out must not hold an earlier batch: use a new one.
+#   defaults: --runs 5 --seqs MH_01_easy --frontends "orb klt"
+#             --timeout 900 --out out/vo_euroc
+# Env: VO_BUILD (default build/vo), EUROC_DIR (default datasets/euroc),
+#      LEARN_SLAM_EVAL_PYTHON (default .venv/bin/python)
+# Exit: 0 batch finished (lost or failed runs are data, see summary), 1
+#       missing input or a process left behind, 2 usage error. On
+#       SIGINT/SIGTERM it kills the running vo_run's process group and exits 130/143.
+set -euo pipefail
+
+REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+BUILD=${VO_BUILD:-$REPO/build/vo}
+EUROC=${EUROC_DIR:-$REPO/datasets/euroc}
+PY=${LEARN_SLAM_EVAL_PYTHON:-$REPO/.venv/bin/python}
+
+RUNS=5
+SEQS="MH_01_easy"
+FRONTENDS="orb klt"
+TIMEOUT=900
+OUT=$REPO/out/vo_euroc
+
+usage() { sed -n '/^# Usage:/,/^# Exit:/p' "$0" >&2; echo "error: $*" >&2; exit 2; }
+die() { echo "ERROR: $*" >&2; exit 1; }
+
+while (($#)); do
+    case $1 in
+        --runs)      [[ $# -ge 2 ]] || usage "$1 needs a value"; RUNS=$2; shift 2 ;;
+        --seqs)      [[ $# -ge 2 ]] || usage "$1 needs a value"; SEQS=$2; shift 2 ;;
+        --frontends) [[ $# -ge 2 ]] || usage "$1 needs a value"; FRONTENDS=$2; shift 2 ;;
+        --timeout)   [[ $# -ge 2 ]] || usage "$1 needs a value"; TIMEOUT=$2; shift 2 ;;
+        --out)       [[ $# -ge 2 ]] || usage "$1 needs a value"; OUT=$2; shift 2 ;;
+        *) usage "unknown argument '$1'" ;;
+    esac
+done
+[[ $RUNS =~ ^[1-9][0-9]*$ ]] || usage "--runs must be a positive integer, got '$RUNS'"
+[[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || usage "--timeout must be a positive integer, got '$TIMEOUT'"
+[[ -n ${SEQS// /} ]] || usage "--seqs is empty"
+[[ -n ${FRONTENDS// /} ]] || usage "--frontends is empty"
+for f in $FRONTENDS; do [[ $f == orb || $f == klt ]] || usage "unknown front end '$f' (known: orb klt)"; done
+
+# ---- inputs -----------------------------------------------------------------
+[[ -x $BUILD/vo_run ]] || die "missing $BUILD/vo_run; run scripts/build_vo.sh"
+for s in $SEQS; do
+    for f in state_groundtruth_estimate0/data.csv cam0/data.csv cam1/data.csv cam1/sensor.yaml; do
+        [[ -s $EUROC/$s/mav0/$f ]] || die "EuRoC $s: $f not found under $EUROC; run scripts/fetch_euroc.sh $s"
+    done
+done
+[[ -x $PY ]] || die "no Python for the evaluation at $PY; run scripts/setup_third_party.sh evo"
+
+# ---- process-group bookkeeping (rule 8, as run_orbslam3_euroc.sh) ---------
+PGID=
+LEFT=()
+gone() { ! kill -0 -- "-$1" 2>/dev/null; }
+kill_group() {
+    local g=$1 i
+    gone "$g" && return 0
+    kill -TERM -- "-$g" 2>/dev/null || return 0
+    for i in 1 2 3 4 5 6 7 8 9 10; do gone "$g" && return 0; sleep 0.2; done
+    kill -KILL -- "-$g" 2>/dev/null || return 0
+    for i in 1 2 3 4 5 6 7 8 9 10; do gone "$g" && return 0; sleep 0.2; done
+    return 1
+}
+on_signal() {
+    local code=$1
+    trap - INT TERM
+    if [[ -n $PGID ]]; then kill_group "$PGID"; fi
+    echo "interrupted: killed the running vo_run (process group ${PGID:-none})" >&2
+    exit "$code"
+}
+trap 'on_signal 130' INT
+trap 'on_signal 143' TERM
+trap 'if [[ -n $PGID ]]; then kill_group "$PGID"; fi' EXIT
+
+if [[ -d $OUT ]] && [[ -n $(find "$OUT" -mindepth 4 -maxdepth 4 -name run.json -print -quit) ]]; then
+    die "$OUT already holds an earlier batch; give a new --out"
+fi
+mkdir -p "$OUT"
+OUT=$(cd "$OUT" && pwd)
+{
+    echo "{"
+    echo "  \"date_utc\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\","
+    echo "  \"repo_commit\": \"$(git -C "$REPO" rev-parse HEAD 2>/dev/null || printf unknown)\","
+    echo "  \"repo_dirty\": $(if git -C "$REPO" diff --quiet HEAD -- vo 2>/dev/null; then printf false; else printf true; fi),"
+    echo "  \"nproc\": $(nproc),"
+    echo "  \"runs\": $RUNS, \"timeout_s\": $TIMEOUT,"
+    echo "  \"seqs\": \"$SEQS\", \"frontends\": \"$FRONTENDS\""
+    echo "}"
+} > "$OUT/meta.json"
+
+run_one() {  # seq frontend i
+    local seq=$1 fe=$2 i=$3
+    local d=$OUT/$seq/$fe/run$i
+    rm -rf -- "${d:?}"
+    mkdir -p "$d"
+    echo "[run] $seq $fe $i/$RUNS"
+    local t0 t1 rc=0
+    t0=$(date +%s.%N)
+    ( exec setsid timeout -k 10 "$TIMEOUT" "$BUILD/vo_run" --seq "$EUROC/$seq" --frontend "$fe" \
+        --seed "$i" --out "$d/traj.tum" > "$d/vo.json" 2> "$d/vo.log" ) &
+    PGID=$!
+    wait "$PGID" || rc=$?
+    t1=$(date +%s.%N)
+    kill_group "$PGID" || LEFT+=("$PGID")
+    PGID=
+    local wall status=ok eval_rc=0
+    wall=$(awk -v a="$t0" -v b="$t1" 'BEGIN { printf "%.2f", b - a }')
+    if [[ $rc -eq 124 ]] || [[ $rc -eq 137 && ${wall%.*} -ge $TIMEOUT ]]; then status=timeout
+    elif [[ $rc -ne 0 ]]; then status=crash
+    elif [[ ! -s $d/traj.tum ]]; then status=no_trajectory
+    else
+        "$PY" "$REPO/tools/eval_traj.py" --est "$d/traj.tum" --est-format tum \
+            --ref "$OUT/$seq/gt_cam0_rect.tum" --ref-format tum --align se3 \
+            --out-dir "$d" > "$d/eval.log" 2>&1 || eval_rc=$?
+        [[ $eval_rc -eq 0 ]] || status=eval_failed
+    fi
+    "$PY" - "$d" "$seq" "$fe" "$i" "$rc" "$status" "$wall" <<'PY'
+import json, sys
+from pathlib import Path
+d, seq, fe, i, rc, status, wall = sys.argv[1:]
+d = Path(d)
+rec = {"seq": seq, "frontend": fe, "run": int(i), "seed": int(i), "exit_code": int(rc),
+       "status": status, "wall_s": float(wall), "reference": "cam0_rect", "align": "se3"}
+try:
+    vo = json.loads((d / "vo.json").read_text())
+    rec.update(frames=vo["frames"], lost=vo["lost"], longest_lost_run=vo["longest_lost_run"],
+               keyframes=vo["keyframes"], inliers_median=vo["inliers"]["median"],
+               ms_per_frame_median=vo["ms_per_frame"]["median"])
+except (OSError, ValueError, KeyError):
+    pass  # a crash leaves no summary: status says so
+m = d / "metrics.json"
+if status == "ok" and m.exists():
+    met = json.loads(m.read_text())
+    rec.update(ate_rmse_m=met["ate"]["rmse"], ate_median_m=met["ate"]["median"],
+               rpe_rmse_m=met["rpe"]["rmse"], n_matched=met["n_matched"])
+    if rec.get("lost"):
+        rec["status"] = "lost"
+(d / "run.json").write_text(json.dumps(rec, indent=2) + "\n")
+print(f"  -> {rec['status']}, exit {rc}, {rec['wall_s']} s, lost {rec.get('lost', '?')}"
+      + (f", ATE {rec['ate_rmse_m']:.4f} m" if "ate_rmse_m" in rec else ""))
+PY
+}
+
+for s in $SEQS; do
+    mkdir -p "$OUT/$s"
+    "$PY" "$REPO/tools/euroc_cam_gt.py" --mav0 "$EUROC/$s/mav0" --rectify-with cam1 \
+        --out "$OUT/$s/gt_cam0_rect.tum"
+done
+for s in $SEQS; do
+    for f in $FRONTENDS; do
+        for ((i = 1; i <= RUNS; i++)); do run_one "$s" "$f" "$i"; done
+    done
+done
+
+"$PY" "$REPO/tools/summarize_vo.py" --out-dir "$OUT"
+
+left=${LEFT[*]:-}
+if pgrep -f "^$BUILD/vo_run " >/dev/null 2>&1; then left+=" (vo_run still running)"; fi
+[[ -z $left ]] || die "processes left behind in process group(s):$left"
+echo "pgrep: no process left behind"
+echo "done: $OUT/summary.md"
