@@ -162,7 +162,8 @@ rec = {"seq": seq, "frontend": fe, "run": int(i), "seed": int(i), "exit_code": i
        "status": status, "wall_s": float(wall), "reference": "cam0_rect", "align": align}
 try:
     vo = json.loads((d / "vo.json").read_text())
-    rec.update(frames=vo["frames"], lost=vo["lost"], longest_lost_run=vo["longest_lost_run"],
+    # mono_run has no longest_lost_run: a lost frame starts a new segment
+    rec.update(frames=vo["frames"], lost=vo["lost"], longest_lost_run=vo.get("longest_lost_run"),
                keyframes=vo["keyframes"], inliers_median=vo["inliers"]["median"],
                inliers_min=vo.get("inliers_min"),
                written_poses=vo.get("written_poses", vo["frames"]),

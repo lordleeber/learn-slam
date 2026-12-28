@@ -134,7 +134,10 @@ lost=0; [[ $mode == lost ]] && lost=4
 n=$(grep -c . "$out")
 extra=
 [[ $me == mono_run ]] && extra=", \"segments\": [{\"segment\": 0}, {\"segment\": 1}], \"written_poses\": $((n - 6)), \"first_pose_frame\": 3"
-echo "{\"frames\": $n, \"lost\": $lost, \"longest_lost_run\": $lost, \"keyframes\": 7, \"inliers\": {\"median\": 150}, \"inliers_min\": 42, \"ms_per_frame\": {\"median\": 5.5}$extra}"
+# the real mono_run has no longest_lost_run (a lost frame starts a new segment)
+llr=", \"longest_lost_run\": $lost"
+[[ $me == mono_run ]] && llr=
+echo "{\"frames\": $n, \"lost\": $lost$llr, \"keyframes\": 7, \"inliers\": {\"median\": 150}, \"inliers_min\": 42, \"ms_per_frame\": {\"median\": 5.5}$extra}"
 """
 
 
@@ -441,6 +444,7 @@ def test_harness_mono_is_aligned_with_sim3_and_its_scale_drift_recorded(bench):
     assert abs(m["scale_ratio_min"] - 1) < 1e-5 and m["segments"]["median"] == 2 and m["coverage"]["median"] < 1
     r = json.loads((bench["out"] / "MH_01_easy" / "mono" / "run1" / "run.json").read_text())
     assert r["align"] == "sim3" and r["segments"] == 2 and r["first_pose_frame"] == 3 and len(r["scale_ratios"]) >= 2
+    assert r["lost"] == 0 and r["ms_per_frame_median"] == 5.5 and r["frames"] > 0
     sc = json.loads((bench["out"] / "MH_01_easy" / "mono" / "run1" / "scale.json").read_text())
     assert sc["align"] == "sim3" and sc["segment_m"] == 10
     md = (bench["out"] / "summary.md").read_text()
