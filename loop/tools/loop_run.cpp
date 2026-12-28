@@ -29,7 +29,8 @@ using json::str;
 namespace {
 const char* kUsage =
     "loop_run --seq DIR --frontend orb|klt --vocab ORBvoc.txt --out-dir DIR [--seed S] [--max-frames N] "
-    "[--ba-window W] [--ba-max-frames N] [--min-gap-s S] [--min-inliers N] [--consistency N]";
+    "[--ba-window W] [--ba-max-frames N] [--min-gap-s S] [--min-inliers N] [--consistency N] [--max-depth-m M] "
+    "(S and M whole numbers)";
 double ms_since(std::chrono::steady_clock::time_point t0) {
   return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }

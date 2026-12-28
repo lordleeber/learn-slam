@@ -116,14 +116,15 @@ def main(argv=None):
         with open(a.loops) as f:
             for row in csv.DictReader(f):
                 try:
+                    q_id, m_id, n_in = int(row["query"]), int(row["match"]), int(row["inliers"])
                     tq, tm = float(row["t_query"]), float(row["t_match"])
                     M = T_of([float(row[k]) for k in ("tx", "ty", "tz")], [float(row[k]) for k in ("qx", "qy", "qz", "qw")])
                 except (KeyError, ValueError, TypeError) as e:
                     raise Fail(f"bad row in {a.loops}: {row} ({e})")
                 gq, gm = gt_at(tq), gt_at(tm)
                 if gq is None or gm is None:  # cannot be checked
-                    per.append({"query": int(row["query"]), "match": int(row["match"]), "t_query": tq, "t_match": tm,
-                                "inliers": int(row["inliers"]), "correct": None})
+                    per.append({"query": q_id, "match": m_id, "t_query": tq, "t_match": tm,
+                                "inliers": n_in, "correct": None})
                     continue
                 G = np.linalg.inv(gm) @ gq
                 E = np.linalg.inv(G) @ M
@@ -137,8 +138,8 @@ def main(argv=None):
                 qi = int(np.argmin(np.abs(tk - tq)))
                 if ok and abs(tk[qi] - tq) <= a.max_dt_s and qi in opp:
                     recalled.add(qi)
-                per.append({"query": int(row["query"]), "match": int(row["match"]), "t_query": tq, "t_match": tm,
-                            "inliers": int(row["inliers"]), "gt_distance_m": float(np.linalg.norm(G[:3, 3])),
+                per.append({"query": q_id, "match": m_id, "t_query": tq, "t_match": tm,
+                            "inliers": n_in, "gt_distance_m": float(np.linalg.norm(G[:3, 3])),
                             "gt_angle_deg": rot_deg(G[:3, :3]), "trans_err_m": te, "rot_err_deg": re, "yaw_err_deg": yaw,
                             "tilt_err_deg": tilt, "correct": ok})
     except Fail as e:

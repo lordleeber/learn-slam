@@ -125,6 +125,20 @@ def test_a_bad_row_exits_1(tmp_path):
     assert tool(tmp_path).returncode == 1
 
 
+def test_a_bad_id_or_inlier_count_exits_1_without_a_traceback(tmp_path):
+    # review: query, match and inliers were parsed outside the bad-row check
+    gt_square(tmp_path)
+    for bad in ("query", "inliers"):
+        write_loops(tmp_path / "loops.csv", [(30, 0, 160.0, 100.0, (-0.1, 0.0, 0.0), quat_z(0))])
+        rows = (tmp_path / "loops.csv").read_text().splitlines()
+        head = rows[0].split(",")
+        vals = rows[1].split(",")
+        vals[head.index(bad)] = ""
+        (tmp_path / "loops.csv").write_text(rows[0] + "\n" + ",".join(vals) + "\n")
+        p = tool(tmp_path)
+        assert p.returncode == 1 and "bad row" in p.stderr and "Traceback" not in p.stderr, (bad, p.stderr)
+
+
 def test_missing_file_exits_3_and_usage_exits_2(tmp_path):
     gt_square(tmp_path)
     assert tool(tmp_path).returncode == 3  # no loops.csv

@@ -106,7 +106,8 @@ Verification pnp(const std::vector<cv::Point2f>& px, const std::vector<Eigen::Ve
   const cv::Mat K = (cv::Mat_<double>(3, 3) << rig.f, 0, rig.cx, 0, rig.f, rig.cy, 0, 0, 1);
   cv::Mat rvec, tvec;
   std::vector<int> inl;
-  cv::setRNGSeed(0);  // the same check gives the same answer
+  // OpenCV's PnP RANSAC draws from its own fixed-seed generator, so the same
+  // check gives the same answer; cv::theRNG() is left alone (review)
   if (!cv::solvePnPRansac(obj, img, K, cv::noArray(), rvec, tvec, false, 300, o.ransac_px, 0.999, inl,
                           cv::SOLVEPNP_EPNP))
     return v;
@@ -121,8 +122,16 @@ Verification pnp(const std::vector<cv::Point2f>& px, const std::vector<Eigen::Ve
   // count again after the refine, with the same threshold
   std::vector<cv::Point2f> pr;
   cv::projectPoints(obj, rvec, tvec, K, cv::noArray(), pr);
+  // a point behind the refined camera projects to a mirrored pixel that can
+  // land within the threshold; it is not an inlier (review)
+  cv::Mat Rr;
+  cv::Rodrigues(rvec, Rr);
   int n = 0;
-  for (size_t k = 0; k < pr.size(); ++k) n += cv::norm(pr[k] - img[k]) < o.ransac_px;
+  for (size_t k = 0; k < pr.size(); ++k) {
+    const double z = Rr.at<double>(2, 0) * obj[k].x + Rr.at<double>(2, 1) * obj[k].y + Rr.at<double>(2, 2) * obj[k].z +
+                     tvec.at<double>(2);
+    n += z > 0 && cv::norm(pr[k] - img[k]) < o.ransac_px;
+  }
   v.inliers = n;
   cv::Mat Rm;
   cv::Rodrigues(rvec, Rm);
@@ -239,7 +248,9 @@ GraphResult optimize_pose_graph(const std::vector<Eigen::Isometry3d>& T_w_c, con
                                                         .finished()));
   gtsam::NonlinearFactorGraph g;
   gtsam::Values v;
-  g.addPrior(0, to_gtsam(T_w_c[0]), Diagonal::Sigmas(gtsam::Vector6::Constant(1e-9)));
+  // the first keyframe is held exactly: a hard constraint, not a prior of
+  // sigma 1e-9 (1e18 against the odometry's 1e4 made the system ill-conditioned; review)
+  g.addPrior(0, to_gtsam(T_w_c[0]), gtsam::noiseModel::Constrained::All(6));
   for (int k = 0; k < n; ++k) v.insert(k, to_gtsam(T_w_c[k]));
   for (int k = 0; k + 1 < n; ++k)
     g.emplace_shared<gtsam::BetweenFactor<gtsam::Pose3>>(k, k + 1, to_gtsam(T_w_c[k].inverse() * T_w_c[k + 1]), odom);
@@ -256,7 +267,6 @@ GraphResult optimize_pose_graph(const std::vector<Eigen::Isometry3d>& T_w_c, con
   const gtsam::Values out = opt.optimize();
   r.final_error = g.error(out), r.iterations = static_cast<int>(opt.iterations());
   for (int k = 0; k < n; ++k) r.T_w_c[k] = from_gtsam(out.at<gtsam::Pose3>(k));
-  r.T_w_c[0] = T_w_c[0];  // fixed (the prior holds it to 1e-9; keep it exact)
   return r;
 }
 
@@ -357,17 +367,15 @@ Relocalisation relocalise(const Vocabulary& voc, const std::vector<Keyframe>& ma
   std::sort(cand.begin(), cand.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
   for (size_t k = 0; k < cand.size() && static_cast<int>(k) < o.top_k; ++k) {
     const Keyframe& c = map[cand[k].second];
-    std::vector<Eigen::Vector3d> Xw;
-    std::vector<double> depth;
-    Xw.reserve(c.X_c.size());
-    for (const auto& X : c.X_c) Xw.push_back(c.T_w_c * X), depth.push_back(X.z());
-    const Verification v = pnp(query.px, Xw, match(query.desc, c.desc, o), depth, rig, o);
+    // the same check as a loop, both ways (review: one way let wrong depths
+    // give confident poses), then from the candidate's camera into the map
+    const Verification v = verify(query, c, rig, o);
     if (v.inliers > r.inliers || (!r.ok && k == 0)) {
       r.keyframe = cand[k].second, r.matches = v.matches, r.inliers = v.inliers, r.score = cand[k].first;
     }
     if (v.ok) {
       r.ok = true, r.keyframe = cand[k].second, r.matches = v.matches, r.inliers = v.inliers;
-      r.score = cand[k].first, r.T_w_c = v.T_c_q;
+      r.score = cand[k].first, r.T_w_c = c.T_w_c * v.T_c_q;
       return r;
     }
   }

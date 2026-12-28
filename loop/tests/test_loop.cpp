@@ -137,6 +137,18 @@ std::vector<Loop> run_path(const Scene& s, const std::vector<Eigen::Isometry3d>&
 }
 }  // namespace
 
+TEST(Verify, LeavesOpenCvsRandomStateAlone) {
+  // review: cv::setRNGSeed(0) in every check reset the thread's cv::theRNG(),
+  // so any later random draw depended on how many checks had run
+  const Scene a(1);
+  const Eigen::Isometry3d Tc = pose(0, 0), Tq = pose(1.0, -0.3, 6);
+  const Keyframe c = make_keyframe(voc(), orb_at(a, Tc), 0, 0, Tc);
+  const Keyframe q = make_keyframe(voc(), orb_at(a, Tq), 1, 1, Tq);
+  cv::theRNG().state = 12345;
+  ASSERT_TRUE(verify(q, c, rig(), Options()).ok);
+  EXPECT_EQ(cv::theRNG().state, 12345u);
+}
+
 TEST(LoopDetector, FindsTheReturnToTheStartWithTheRightPose) {
   const Scene s(1);
   std::vector<Eigen::Isometry3d> path;  // 3 m out along x and back, 0.25 m per keyframe
@@ -280,4 +292,21 @@ TEST(Map, SavesLoadsAndRelocalises) {
   std::fputs("not a map", f);
   std::fclose(f);
   EXPECT_THROW(load_map(path, voc()), std::exception);
+}
+
+TEST(Map, RelocalisationMustAgreeBothWays) {
+  // review: relocalise() took a one-way PnP, so a map keyframe with wrong
+  // depths (every point 15% too far) gave a confident pose 15% off
+  const Scene s(1);
+  const Eigen::Isometry3d Tc = pose(0, 0), Tq = pose(1.0, -0.3, 6);
+  Keyframe c = make_keyframe(voc(), orb_at(s, Tc), 0, 0, Tc);
+  for (auto& X : c.X_c) X *= 1.15;
+  const std::vector<Keyframe> m{c};
+  const Keyframe q = make_keyframe(voc(), orb_at(s, Tq), 0, 0, Eigen::Isometry3d::Identity());
+  Options off;
+  off.mutual_trans_m = 0;
+  const Relocalisation one_way = relocalise(voc(), m, q, rig(), off);
+  ASSERT_TRUE(one_way.ok) << one_way.inliers;
+  EXPECT_GT((one_way.T_w_c.translation() - Tq.translation()).norm(), 0.1);
+  EXPECT_FALSE(relocalise(voc(), m, q, rig()).ok);
 }

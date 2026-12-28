@@ -38,7 +38,7 @@ def test_gtest_suite_passes(built, tmp_path):
     p = run([built / "loop_tests", f"--gtest_output=xml:{xml}"], timeout=900)
     assert p.returncode == 0, p.stdout[-3000:]
     cases = ET.parse(xml).getroot().iter("testcase")
-    assert len(list(cases)) == 10  # the exact count: a test that disappears is noticed
+    assert len(list(cases)) == 12  # the exact count: a test that disappears is noticed
 
 
 @need_build
@@ -48,6 +48,15 @@ def test_gtest_suite_passes(built, tmp_path):
 def test_loop_run_usage_errors_exit_2(built, args):
     p = run([built / "loop_run", *args])
     assert p.returncode == 2 and "usage:" in p.stderr, p.stderr
+
+
+@need_build
+def test_loop_run_usage_names_every_option(built):
+    # review: --max-depth-m was parsed but missing from the usage text
+    p = run([built / "loop_run"])
+    for opt in ("--seed", "--max-frames", "--ba-window", "--ba-max-frames", "--min-gap-s", "--min-inliers",
+                "--consistency", "--max-depth-m"):
+        assert opt in p.stderr, opt
 
 
 @need_build
