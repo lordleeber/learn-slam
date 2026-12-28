@@ -118,7 +118,7 @@ summary{cursor:pointer;font-weight:600}
 </head>
 <body>
 <div class="wrap">
-<nav class="book"><a href="index.html">↑ 目錄</a><a href="step09.html">← Step 9</a><span class="off">Step 11（還沒寫）→</span></nav>
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step09.html">← Step 9</a><a href="step11.html">Step 11 →</a></nav>
 
 <span class="badge">Step 10</span>
 <h1>IMU：只靠它會飄多遠，預積分又為什麼能省下重算</h1>
@@ -437,7 +437,7 @@ b_g 改 0.01 rad/s（沿 (1,1,1)/√3）：一階修正對重新積分，所有�
 <details><summary>4. Manifold 和 Tangent 兩種寫法哪個對？</summary><p>都是近似：假設一筆量測內角速度不變時，Manifold 那一步是精確的；Tangent 在切空間走一步歐拉法。差別很小（1 秒 0.0014°），重要的是對 GTSAM 時要知道它用哪一個。</p></details>
 <details><summary>5. 什麼時候一階修正不夠、要重新積分？</summary><p>零偏改得多、或視窗長的時候：差距是二階的，5 秒視窗、0.01 rad/s 時 Δp 已差 2.5 cm。實作上常在零偏改變超過某個量時重算。</p></details>
 
-<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step09.html">← Step 9</a><span class="off">Step 11（還沒寫）→</span></nav>
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step09.html">← Step 9</a><a href="step11.html">Step 11 →</a></nav>
 </div>
 <script>
 // Line numbers for source excerpts: line i of an excerpt shows (data-start + i),

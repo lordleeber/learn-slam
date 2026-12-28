@@ -49,6 +49,8 @@ scripts/run_bal.sh [OUTDIR]          # step-7：先核對 scripts/bal.sha256，�
 scripts/build_graph.sh               # step-8：graph/（GTSAM 位姿圖、Schur 補）建到 build/graph；graph_tests（GoogleTest，對 GTSAM）、pose_graph_run、schur_check（JSON）
 scripts/fetch_euroc_calib.sh [cam_checkerboard|cam_april]   # step-9：EuRoC 標定序列（ETH Research Collection，對 scripts/euroc.sha256），解到 datasets/euroc/calibration/<seq>
 scripts/build_imu.sh                 # step-10：imu/（IMU 純積分、預積分）建到 build/imu；imu_tests（GoogleTest，對 GTSAM）、imu_integrate_run、preint_run（JSON）
+scripts/build_vo.sh                  # step-11：vo/（雙目 VO）建到 build/vo；vo_tests（GoogleTest，算圖做的合成場景）、vo_run（EuRoC 序列 → TUM 軌跡＋JSON）
+scripts/run_vo_euroc.sh              # step-11：vo_run 跑 N 次 × ORB、KLT，對校正後 cam0 真值評估（SE(3)），tools/summarize_vo.py 彙整
 scripts/build_vision.sh              # step-9：vision/（相機模型、標定、兩視圖）建到 build/vision；vision_tests（GoogleTest，對 OpenCV）、calib_run、two_view_run、degeneracy_run（JSON）
 ```
 
@@ -66,6 +68,7 @@ scripts/build_vision.sh              # step-9：vision/（相機模型、標定�
 - step-8 的 `graph/` 用 GTSAM 4.3（`third_party/install`）；gtsam 要用 `CMAKE_INSTALL_RPATH=$ORIGIN` 建，否則連結它的程式找不到 `libmetis-gtsam.so`。GTSAM 的協方差在估計值的切空間、右乘擾動，順序 (x, y, θ)。
 - step-9 的 `vision/` 用 apt 的 OpenCV 4.6（ORB-SLAM3 本來就要）。相對位姿的慣例是 X2 = R·X1 + t、E = [t]×R；EuRoC 真值是 T_WB，相機要乘 `sensor.yaml` 的 T_BS。OpenCV 的像素中心在整數座標。標定序列自己的 `sensor.yaml` 沒有內參，要對照 EuRoC 內參就讀 MH_01 的。
 - step-10 的 `imu/` 把 step-6 的 `lie/src/lie.cpp` 直接編進自己的函式庫（改 `lie/` 不用另外建）。這個 GTSAM 用 `GTSAM_TANGENT_PREINTEGRATION` 建：`PreintegratedImuMeasurements` 是 `TangentPreintegration`，狀態順序 (θ, p, v)；論文的 Manifold 寫法要對 `ManifoldPreintegration`。EuRoC 時間戳要用整數讀（double 只準到約 256 ns）。
+- step-11 的 `vo/` 把 step-9 的 `vision/src/camera.cpp`、`euroc.cpp` 直接編進自己的函式庫。軌跡存的是校正後的左相機（`cv::stereoRectify` 的 R1，和 ORB-SLAM3 雙目同一個座標），要比 `tools/euroc_cam_gt.py --rectify-with cam1` 的真值。OpenCV 的 RANSAC 亂數在一個程序裡是固定的，種子只打亂 PnP 對應點順序；同一個種子重跑結果一樣。`#include <opencv2/core/eigen.hpp>` 之前要先 include Eigen。
 - `setup_third_party.sh` 缺系統套件時會停下並印出 `sudo apt-get install ...`，不會自己裝。
   目前需要：`python3-venv libeigen3-dev libgoogle-glog-dev libgflags-dev libsuitesparse-dev liblapack-dev libblas-dev`，
   Pangolin 與 ORB-SLAM3 另外要 `libgl1-mesa-dev libegl1-mesa-dev libwayland-dev libxkbcommon-dev wayland-protocols

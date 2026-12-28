@@ -454,11 +454,21 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 **目標**：一個能跑完 EuRoC 的雙目前端。
 
 **內容**
-- [ ] ORB 匹配與 KLT 光流比較；參考 [Visual Odometry 教學](https://rpg.ifi.uzh.ch/visual_odometry_tutorial.html)、[ORB-SLAM](https://arxiv.org/abs/1502.00956)
-- [ ] `scripts/run_vo_euroc.sh` 跑 N 次
+- [x] ORB 匹配與 KLT 光流比較；參考 [Visual Odometry 教學](https://rpg.ifi.uzh.ch/visual_odometry_tutorial.html)、[ORB-SLAM](https://arxiv.org/abs/1502.00956)：兩種前端放在同一個追蹤器裡（`vo/src/vo.cpp`），只換「左右怎麼配對」和「前後幀怎麼關聯」；雙目的次像素視差照 ORB-SLAM 的 SAD＋拋物線
+- [x] `scripts/run_vo_euroc.sh` 跑 N 次（預設 5 次 × ORB、KLT；種子只打亂 PnP 對應點的順序）
 
 **驗收標準**
 - `MH_01_easy` 全程不丟追蹤；ATE（SE(3) 對齊）中位數記入基線，作為 step-13 的對照組。
+
+**實作筆記（2026-12-28）**
+- C++17，放在 `vo/`，`scripts/build_vo.sh` 建到 `build/vo`；相機模型和 EuRoC 讀檔用 step-9 的 `vision/`（直接編進來），OpenCV 4.6（apt）做校正、特徵、光流和 PnP。
+- 流程：`cv::stereoRectify`（和 ORB-SLAM3、`tools/euroc_cam_gt.py` 同一個呼叫）→ 左右配對成 3D 點 → 關鍵幀的點和新的左影像關聯 → EPnP RANSAC（2 px）＋ LM 精修 → 內點少於 120 開新關鍵幀；少於 20 算丟失，用等速度模型預測並在那裡開關鍵幀。沒有 BA、沒有地圖、沒有迴環（BA 是 step-13）。
+- 「丟失」是 PnP 內點少於 20 的幀。軌跡是校正後左相機（ORB-SLAM3 雙目存的那個座標）。
+
+**驗收狀態（2026-12-28，雲端容器，詳見 `docs/baseline.md` step-11 段）**
+- [x] `MH_01_easy` 全程不丟追蹤：ORB、KLT 各 5 次，3682 幀全部追到，0 幀丟失；一幀最少的 PnP 內點 ORB 32、KLT 66。
+- [x] ATE（SE(3) 對齊，每次一個 RMSE，取 5 次的中位數）記入基線：ORB 0.192 m（0.077～0.346）、KLT 0.118 m（0.091～0.173）；對照 step-2 ORB-SLAM3 雙目 0.0299 m。
+- 順便看了 step-9 留下的兩組（第 1000→1010、1800→1810 幀）：雙目 VO 的平移方向誤差 ORB 1.4°～5.0°、KLT 0.7°～2.3°（step-9 兩影格是 9.9°、6.4°）；雙目有深度，方向不再只靠兩幀的視差定。
 
 ### step-12：單目 VO 與尺度漂移特性化
 
