@@ -151,7 +151,7 @@ summary{cursor:pointer;font-weight:600}
 <tr><td>ATE、RPE</td><td>軌跡對齊後每一幀的位置誤差；每走 1 m 的相對誤差。step-1 的評估工具</td><td>§5</td></tr>
 </table></div></div>
 
-<div class="box"><b>這一章停在哪個版本</b>還在 PR 上，節錄取自工作目錄；合併後會釘到合併 commit。</div>
+<div class="box"><b>這一章停在哪個版本</b>step-11 的合併 commit <code>bde1947</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout bde1947</code>。</div>
 
 <div class="box warn"><b>這一章的數字是在哪台機器量的</b>和前幾章同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、沒有 GPU），g++ 13.3.0、Eigen 3.4.0、GoogleTest 1.14.0、OpenCV 4.6.0（apt）。沒有裝新東西。</div>
 
@@ -166,7 +166,7 @@ summary{cursor:pointer;font-weight:600}
 <li><b>KLT</b>：左影像取 600 個角點，用金字塔 LK 光流追到右影像，再追回來，來回差 1 px 以上就丟掉。</li>
 </ul>
 <p>ORB 的關鍵點有一個問題：它是在影像金字塔的某一層偵測的，位置只到那一層的整數格。0.11 m 的基線、4 m 外的點，視差只有 11 px，半個像素的誤差就是 5% 的深度。第一版直接拿關鍵點的 x 相減，合成平面上只有 69% 的點深度在 5% 以內，測試沒過。ORB-SLAM 的做法是在原解析度沿著那一列做小範圍的區塊比對，再用拋物線內插出次像素：</p>
-<figure class="code" data-src="vo/src/vo.cpp" data-rev="WORKTREE"><figcaption><code>vo/src/vo.cpp:73–94</code>（工作目錄）— 次像素視差：11×11 的 SAD 沿著列滑 ±3 px，最小值附近擬一條拋物線</figcaption><pre data-start="73" data-hl="83,89"><code>bool refine_disparity(const cv::Mat&amp; left, const cv::Mat&amp; right, const cv::Point2f&amp; pl, float* xr) {
+<figure class="code" data-src="vo/src/vo.cpp" data-rev="bde194731cc2a8e9684ddb568b501933576aaf18"><figcaption><code>vo/src/vo.cpp:73–94</code>（bde1947）— 次像素視差：11×11 的 SAD 沿著列滑 ±3 px，最小值附近擬一條拋物線</figcaption><pre data-start="73" data-hl="83,89"><code>bool refine_disparity(const cv::Mat&amp; left, const cv::Mat&amp; right, const cv::Point2f&amp; pl, float* xr) {
   constexpr int w = 5, L = 3;
   const int ul = static_cast&lt;int&gt;(std::lround(pl.x)), v = static_cast&lt;int&gt;(std::lround(pl.y));
   const int ur = static_cast&lt;int&gt;(std::lround(*xr));
@@ -190,7 +190,7 @@ summary{cursor:pointer;font-weight:600}
 }
 </code></pre></figure>
 <p>補上之後，兩種前端在合成平面上都有 95% 以上的點深度在 5% 以內。KLT 本來就在次像素上追，不需要這一步：</p>
-<figure class="code" data-src="vo/src/vo.cpp" data-rev="WORKTREE"><figcaption><code>vo/src/vo.cpp:147–165</code>（工作目錄）— KLT：左 → 右追過去、再追回來，來回對不上的不要</figcaption><pre data-start="147" data-hl="155,158"><code>  // KLT: corners in the left image, followed into the right one, and back
+<figure class="code" data-src="vo/src/vo.cpp" data-rev="bde194731cc2a8e9684ddb568b501933576aaf18"><figcaption><code>vo/src/vo.cpp:147–165</code>（bde1947）— KLT：左 → 右追過去、再追回來，來回對不上的不要</figcaption><pre data-start="147" data-hl="155,158"><code>  // KLT: corners in the left image, followed into the right one, and back
   std::vector&lt;cv::Point2f&gt; pl;
   cv::goodFeaturesToTrack(left, pl, o.klt_corners, 0.01, 10);
   if (pl.empty()) return out;
@@ -213,7 +213,7 @@ summary{cursor:pointer;font-weight:600}
 
 <h2 id="s3">3. 追蹤：新的一幀在哪裡</h2>
 <p>新的一對影像進來，先把關鍵幀的地標和新的左影像關聯起來：ORB 是在新影像上重新偵測、用描述子對關鍵幀配；KLT 是從上一幀的位置用光流追過來。有了「3D 點 ↔ 像素」，就是 step-9 的 PnP：</p>
-<figure class="code" data-src="vo/src/vo.cpp" data-rev="WORKTREE"><figcaption><code>vo/src/vo.cpp:225–262</code>（工作目錄）— PnP：先打亂對應點（種子用在這裡），EPnP RANSAC，再在內點上做 LM 精修</figcaption><pre data-start="225" data-hl="229,242,248"><code>  // 2. PnP: RANSAC, then Levenberg-Marquardt on the inliers
+<figure class="code" data-src="vo/src/vo.cpp" data-rev="bde194731cc2a8e9684ddb568b501933576aaf18"><figcaption><code>vo/src/vo.cpp:225–262</code>（bde1947）— PnP：先打亂對應點（種子用在這裡），EPnP RANSAC，再在內點上做 LM 精修</figcaption><pre data-start="225" data-hl="229,242,248"><code>  // 2. PnP: RANSAC, then Levenberg-Marquardt on the inliers
   std::vector&lt;size_t&gt; order(idx.size());
   for (size_t i = 0; i &lt; order.size(); ++i) order[i] = i;
   std::mt19937 rng(opt_.seed * 1000003u + static_cast&lt;unsigned&gt;(frames_));
@@ -255,7 +255,7 @@ summary{cursor:pointer;font-weight:600}
 <p>一個小發現：OpenCV 的 <code>solvePnPRansac</code> 用的亂數產生器在一個程序裡是固定的，同樣的輸入一定得到同樣的答案。要讓「跑 N 次」真的是 N 個不同的樣本，種子只能用來打亂對應點的順序。</p>
 
 <h2 id="s4">4. 關鍵幀與丟失</h2>
-<figure class="code" data-src="vo/src/vo.cpp" data-rev="WORKTREE"><figcaption><code>vo/src/vo.cpp:276–281</code>（工作目錄）— 內點少於 120 就在這一幀開新關鍵幀；少於 20 算丟失</figcaption><pre data-start="276" data-hl="277"><code>  // 3. a new keyframe when tracking gets thin (or was lost)
+<figure class="code" data-src="vo/src/vo.cpp" data-rev="bde194731cc2a8e9684ddb568b501933576aaf18"><figcaption><code>vo/src/vo.cpp:276–281</code>（bde1947）— 內點少於 120 就在這一幀開新關鍵幀；少於 20 算丟失</figcaption><pre data-start="276" data-hl="277"><code>  // 3. a new keyframe when tracking gets thin (or was lost)
   if (r.lost || r.inliers &lt; opt_.keyframe_min_inliers) {
     const int before = keyframes_;
     make_keyframe(left, right, T);
@@ -383,7 +383,7 @@ step-9 的 26 組（真值基線 ≥ 0.1 m）每一次的平移方向誤差中�
 
 <h2 id="s7">7. 測試與驗收</h2>
 <p>介面先寫好、實作放空殼，6 個 GoogleTest 全紅，然後才實作。測試的場景是自己算圖做的：一張隨機紋理的平面，用 homography 投到左右兩台針孔相機，運動已知。這樣「追蹤得對不對」有精確答案：</p>
-<figure class="code" data-src="vo/tests/test_vo.cpp" data-rev="WORKTREE"><figcaption><code>vo/tests/test_vo.cpp:156–177</code>（工作目錄）— 合成場景：40 幀已知運動，兩種前端終點誤差 < 2 cm、< 0.3°</figcaption><pre data-start="156" data-hl="170,174"><code>TEST(Tracker, FollowsAKnownMotion) {
+<figure class="code" data-src="vo/tests/test_vo.cpp" data-rev="bde194731cc2a8e9684ddb568b501933576aaf18"><figcaption><code>vo/tests/test_vo.cpp:156–177</code>（bde1947）— 合成場景：40 幀已知運動，兩種前端終點誤差 < 2 cm、< 0.3°</figcaption><pre data-start="156" data-hl="170,174"><code>TEST(Tracker, FollowsAKnownMotion) {
   const Scene s;
   const StereoRig rig = rectified_rig(kF, kCx, kCy, kB, kW, kH);
   for (Frontend f : {Frontend::Orb, Frontend::Klt}) {
