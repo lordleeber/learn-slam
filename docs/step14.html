@@ -136,7 +136,7 @@ summary{cursor:pointer;font-weight:600}
 </table></div>
 
 <div class="guide">
-<div><b>一句話</b>MH_01 ORB、KLT 各 5 次：迴環修正把 ATE 中位數從 ORB 0.129、KLT 0.072 m 都拉到 0.046 m（10 次都變小）；能對真值檢查的迴環 ORB 49 個、KLT 25 個全對（位置、傾斜、航向分開判），recall 約 0.3。MH_01 的地圖在 MH_02 的第一幀就重定位成功，啟動到成功 4～7 秒，大部分花在讀詞袋。</div>
+<div><b>一句話</b>MH_01 ORB、KLT 各 5 次：迴環修正把 ATE 中位數從 ORB 0.129、KLT 0.072 m 都拉到 0.046 m（10 次都變小）；能對真值檢查的迴環 ORB 49 個、KLT 25 個全對（位置、傾斜、航向分開判），recall 約 0.3。MH_01 的地圖在 MH_02 的第一幀就重定位成功，啟動到成功 4～5 秒，大部分花在讀詞袋。</div>
 <div><b>這一章的互動雙方</b>自己寫的 <code>loop.cpp</code> ⇄ DBoW2 與 ORB-SLAM3 的詞彙樹 <code>ORBvoc.txt</code>（詞袋）⇄ OpenCV（PnP）⇄ GTSAM（位姿圖）⇄ EuRoC 真值，和同時間的 ORB-SLAM3 雙目軌跡（拿來檢查真值）。</div>
 <div><b>這一步不做</b>邊走邊修（找到迴環就修、修完繼續追蹤）、全域 BA、追蹤丟失時用重定位接回去、MH_01／02 以外的序列。</div>
 </div>
@@ -174,7 +174,7 @@ double bow_score(const Vocabulary&amp; voc, const Keyframe&amp; a, const Keyfram
 <p>兩個向量的分數（L1 距離換算，0～1）越高越像。分數本身沒有絕對意義：滿是紋理的畫面和誰都有點像，空白的牆和誰都不像，所以下一節的門檻是<em>相對的</em>。</p>
 
 <h2 id="s2">2. 候選：夠久以前、夠像、前 3 名</h2>
-<figure class="code" data-src="loop/src/loop.cpp" data-rev="WORKTREE"><figcaption><code>loop/src/loop.cpp:168–207</code>（工作目錄）— 20 秒以前、分數 ≥ 0.3 × 和前一個關鍵幀的分數、前 3 名逐一驗證；連續兩個關鍵幀都驗證到相近的候選才收</figcaption><pre data-start="168" data-hl="178,180,185,201"><code>std::optional&lt;Loop&gt; LoopDetector::process(Keyframe kf) {
+<figure class="code" data-src="loop/src/loop.cpp" data-rev="WORKTREE"><figcaption><code>loop/src/loop.cpp:177–216</code>（工作目錄）— 20 秒以前、分數 ≥ 0.3 × 和前一個關鍵幀的分數、前 3 名逐一驗證；連續兩個關鍵幀都驗證到相近的候選才收</figcaption><pre data-start="177" data-hl="187,189,194,210"><code>std::optional&lt;Loop&gt; LoopDetector::process(Keyframe kf) {
   kf.id = static_cast&lt;int&gt;(kfs_.size());
   std::optional&lt;Loop&gt; found;
   int verified_match = -1;
@@ -236,7 +236,7 @@ double bow_score(const Vocabulary&amp; voc, const Keyframe&amp; a, const Keyfram
   std::vector&lt;cv::Point3f&gt; obj;
 </code></pre></figure>
 <p>第一版沒有這一行。MH_01 上出現了內點一百多個、位置卻差 0.5～1.4 m 的錯迴環：機房很深，遠處的點雙目視差只有幾個像素，10 m 處 0.5 px 的視差誤差就是約 1 m 的深度。點的深度錯了，PnP 解出的位置跟著錯，但重投影誤差照樣小（點和相機一起錯）。限制 8 m 之後還剩 0.39～0.44 m 的錯（ORB 種子 1 的第 206、207 個關鍵幀）。於是再加一道：<strong>反過來再解一次</strong>，用查詢的 3D 點和候選的像素，兩個位姿要對得上：</p>
-<figure class="code" data-src="loop/src/loop.cpp" data-rev="WORKTREE"><figcaption><code>loop/src/loop.cpp:141–160</code>（工作目錄）— 兩個方向的位姿差 < 0.10 m、< 1° 才算驗證過</figcaption><pre data-start="141" data-hl="141,142,143,144,145,146,147,148,149,150,151,152,153,154,155,156,157,158,159,160"><code>Verification verify(const Keyframe&amp; query, const Keyframe&amp; candidate, const vo::StereoRig&amp; rig, const Options&amp; o) {
+<figure class="code" data-src="loop/src/loop.cpp" data-rev="WORKTREE"><figcaption><code>loop/src/loop.cpp:150–169</code>（工作目錄）— 兩個方向的位姿差 < 0.10 m、< 1° 才算驗證過</figcaption><pre data-start="150" data-hl="150,151,152,153,154,155,156,157,158,159,160,161,162,163,164,165,166,167,168,169"><code>Verification verify(const Keyframe&amp; query, const Keyframe&amp; candidate, const vo::StereoRig&amp; rig, const Options&amp; o) {
   std::vector&lt;double&gt; depth;
   for (const auto&amp; X : candidate.X_c) depth.push_back(X.z());
   const auto m = match(query.desc, candidate.desc, o);
@@ -261,7 +261,7 @@ double bow_score(const Vocabulary&amp; voc, const Keyframe&amp; a, const Keyfram
 
 <h2 id="s4">4. 位姿圖：一次把漂移拉回來</h2>
 <p>序列跑完後，每個關鍵幀是一個 Pose3 變數；相鄰關鍵幀之間的 VO 相對運動、每個迴環的相對位姿各是一條邊。和 step-8 一樣交給 GTSAM 的 LM：</p>
-<figure class="code" data-src="loop/src/loop.cpp" data-rev="WORKTREE"><figcaption><code>loop/src/loop.cpp:221–248</code>（工作目錄）— VO 邊 σ 0.01 rad、0.02 m；迴環邊 σ 0.02 rad、0.05 m 加 Huber；第一個關鍵幀固定</figcaption><pre data-start="221" data-hl="236,242,247"><code>GraphResult optimize_pose_graph(const std::vector&lt;Eigen::Isometry3d&gt;&amp; T_w_c, const std::vector&lt;Loop&gt;&amp; loops,
+<figure class="code" data-src="loop/src/loop.cpp" data-rev="WORKTREE"><figcaption><code>loop/src/loop.cpp:230–259</code>（工作目錄）— VO 邊 σ 0.01 rad、0.02 m；迴環邊 σ 0.02 rad、0.05 m 加 Huber；第一個關鍵幀固定</figcaption><pre data-start="230" data-hl="245,253,258"><code>GraphResult optimize_pose_graph(const std::vector&lt;Eigen::Isometry3d&gt;&amp; T_w_c, const std::vector&lt;Loop&gt;&amp; loops,
                                 const GraphOptions&amp; o) {
   const int n = static_cast&lt;int&gt;(T_w_c.size());
   for (const Loop&amp; l : loops)
@@ -282,7 +282,9 @@ double bow_score(const Vocabulary&amp; voc, const Keyframe&amp; a, const Keyfram
                                                         .finished()));
   gtsam::NonlinearFactorGraph g;
   gtsam::Values v;
-  g.addPrior(0, to_gtsam(T_w_c[0]), Diagonal::Sigmas(gtsam::Vector6::Constant(1e-9)));
+  // the first keyframe is held exactly: a hard constraint, not a prior of
+  // sigma 1e-9 (1e18 against the odometry's 1e4 made the system ill-conditioned; review)
+  g.addPrior(0, to_gtsam(T_w_c[0]), gtsam::noiseModel::Constrained::All(6));
   for (int k = 0; k &lt; n; ++k) v.insert(k, to_gtsam(T_w_c[k]));
   for (int k = 0; k + 1 &lt; n; ++k)
     g.emplace_shared&lt;gtsam::BetweenFactor&lt;gtsam::Pose3&gt;&gt;(k, k + 1, to_gtsam(T_w_c[k].inverse() * T_w_c[k + 1]), odom);
@@ -369,7 +371,7 @@ double bow_score(const Vocabulary&amp; voc, const Keyframe&amp; a, const Keyfram
 </svg>
 <figcaption>圖 14.2 — 每一條線是一個種子：左端 VO（step-13 的追蹤器，局部 BA 最多 30 個位姿），右端迴環修正後。紅色 ORB、藍色 KLT。</figcaption>
 </figure>
-<div class="out"><div class="lab">雲端容器上實跑：scripts/run_loop_euroc.sh --runs 5 --frontends "orb klt"（每次的 loop_eval.json、run.json），用 step14_table.py 排成幾行（只排版不改數字）</div><pre>前端  種子  迴環  不能檢查  對（分開判）  對（整個旋轉&lt;3°）  機會  recall   ATE VO → 迴環後
+<div class="out"><div class="lab">雲端容器上實跑：scripts/run_loop_euroc.sh --runs 5 --frontends "orb klt"（每次的 loop_eval.json、run.json；自審修正前後兩批逐次相同），用 step14_table.py 排成幾行（只排版不改數字）</div><pre>前端  種子  迴環  不能檢查  對（分開判）  對（整個旋轉&lt;3°）  機會  recall   ATE VO → 迴環後
 ORB     1    11        2     9/9            3/9             28   0.321   0.129 → 0.071 m
 ORB     2    13        2    11/11           5/11            28   0.357   0.384 → 0.091 m  <span class="n">1</span>
 ORB     3    11        2     9/9            3/9             29   0.310   0.054 → 0.043 m
@@ -594,7 +596,7 @@ query match | ORB-SLAM3 vs GT (median, min-max over 15 runs) | ORB-SLAM3 vs our 
   239   123 | 3.61 (3.59-3.64) | 0.23</pre></div>
 <p>ORB-SLAM3 和真值也差 3.6～3.9°，和我們的迴環只差 0.05～0.36°。兩個獨立的視覺系統彼此一致、和真值不一致。再看真值怎麼來的：機房的真值<em>位置</em>是雷射追蹤儀量的（bag 裡只有 <code>/leica/position</code>），<em>姿態</em>是估出來的。所以推論是真值的航向在漂。反證也要記：用真值給的陀螺偏差去積分陀螺，結果和真值比較近（差 1.6～2.4°）、和迴環差 3.8～4.6°；但真值的姿態本來就是用這顆 IMU 估的，這個比較不獨立。兩個視覺系統用同一份相機標定，標定讓兩者一起偏的可能也沒有排除。</p>
 <p>於是條件改成位置 &lt; 0.2 m、傾斜 &lt; 1°、航向 &lt; 5°：</p>
-<figure class="code" data-src="tools/loop_eval.py" data-rev="WORKTREE"><figcaption><code>tools/loop_eval.py:133–136</code>（工作目錄）— 迴環給查詢相機的姿態（候選的真值乘上量到的旋轉）對查詢的真值，拆成傾斜與航向</figcaption><pre data-start="133" data-hl="134,135,136"><code>                D = (gm[:3, :3] @ M[:3, :3]) @ gq[:3, :3].T
+<figure class="code" data-src="tools/loop_eval.py" data-rev="WORKTREE"><figcaption><code>tools/loop_eval.py:134–137</code>（工作目錄）— 迴環給查詢相機的姿態（候選的真值乘上量到的旋轉）對查詢的真值，拆成傾斜與航向</figcaption><pre data-start="134" data-hl="135,136,137"><code>                D = (gm[:3, :3] @ M[:3, :3]) @ gq[:3, :3].T
                 tilt = math.degrees(math.acos(max(-1.0, min(1.0, D[2, 2]))))
                 yaw = abs(math.degrees(math.atan2(D[1, 0] - D[0, 1], D[0, 0] + D[1, 1])))
                 ok = te &lt; a.max_trans_err and yaw &lt; a.max_yaw_err and tilt &lt; a.max_tilt_err
@@ -603,8 +605,8 @@ query match | ORB-SLAM3 vs GT (median, min-max over 15 runs) | ORB-SLAM3 vs our 
 <p><b>recall</b>：一個查詢關鍵幀若 20 秒以前有關鍵幀在真值上距離 &lt; 1 m、角度 &lt; 30°，算一次機會；抓到對的迴環的比例是 recall，ORB 0.31～0.36、KLT 0.25～0.29。沒抓到的多半是詞袋前 3 名裡沒有對的那個、內點不到 50、或沒有連續兩次。</p>
 
 <h2 id="s6">6. 重定位：MH_01 的地圖、MH_02 的影像</h2>
-<p><code>loop_run</code> 跑完把修正後的關鍵幀存成地圖（位姿、像素、3D 點、描述子）。<code>reloc_run</code> 讀地圖，對 MH_02 每 10 幀做一次：詞袋前 3 名，各自用世界座標的點做 PnP：</p>
-<figure class="code" data-src="loop/src/loop.cpp" data-rev="WORKTREE"><figcaption><code>loop/src/loop.cpp:352–375</code>（工作目錄）— 候選的點先搬到世界座標，PnP 直接解出地圖座標裡的位姿</figcaption><pre data-start="352" data-hl="363,370"><code>Relocalisation relocalise(const Vocabulary&amp; voc, const std::vector&lt;Keyframe&gt;&amp; map, const Keyframe&amp; query,
+<p><code>loop_run</code> 跑完把修正後的關鍵幀存成地圖（位姿、像素、3D 點、描述子）。<code>reloc_run</code> 讀地圖，對 MH_02 每 10 幀做一次：詞袋前 3 名，各自做和迴環一樣的雙向驗證：</p>
+<figure class="code" data-src="loop/src/loop.cpp" data-rev="WORKTREE"><figcaption><code>loop/src/loop.cpp:362–383</code>（工作目錄）— 和迴環同一套雙向驗證，再從候選相機搬到地圖座標</figcaption><pre data-start="362" data-hl="362,363,364,365,366,367,368,369,370,371,372,373,374,375,376,377,378,379,380,381,382,383"><code>Relocalisation relocalise(const Vocabulary&amp; voc, const std::vector&lt;Keyframe&gt;&amp; map, const Keyframe&amp; query,
                           const vo::StereoRig&amp; rig, const Options&amp; o) {
   Relocalisation r;
   std::vector&lt;std::pair&lt;double, int&gt;&gt; cand;
@@ -612,17 +614,15 @@ query match | ORB-SLAM3 vs GT (median, min-max over 15 runs) | ORB-SLAM3 vs our 
   std::sort(cand.begin(), cand.end(), [](const auto&amp; a, const auto&amp; b) { return a.first &gt; b.first; });
   for (size_t k = 0; k &lt; cand.size() &amp;&amp; static_cast&lt;int&gt;(k) &lt; o.top_k; ++k) {
     const Keyframe&amp; c = map[cand[k].second];
-    std::vector&lt;Eigen::Vector3d&gt; Xw;
-    std::vector&lt;double&gt; depth;
-    Xw.reserve(c.X_c.size());
-    for (const auto&amp; X : c.X_c) Xw.push_back(c.T_w_c * X), depth.push_back(X.z());
-    const Verification v = pnp(query.px, Xw, match(query.desc, c.desc, o), depth, rig, o);
+    // the same check as a loop, both ways (review: one way let wrong depths
+    // give confident poses), then from the candidate's camera into the map
+    const Verification v = verify(query, c, rig, o);
     if (v.inliers &gt; r.inliers || (!r.ok &amp;&amp; k == 0)) {
       r.keyframe = cand[k].second, r.matches = v.matches, r.inliers = v.inliers, r.score = cand[k].first;
     }
     if (v.ok) {
       r.ok = true, r.keyframe = cand[k].second, r.matches = v.matches, r.inliers = v.inliers;
-      r.score = cand[k].first, r.T_w_c = v.T_c_q;
+      r.score = cand[k].first, r.T_w_c = c.T_w_c * v.T_c_q;
       return r;
     }
   }
@@ -630,21 +630,21 @@ query match | ORB-SLAM3 vs GT (median, min-max over 15 runs) | ORB-SLAM3 vs our 
 }
 </code></pre></figure>
 <p>怎麼知道對不對：MH_01 和 MH_02 的真值是同一個雷射追蹤儀座標（兩個序列從同一處起飛）。MH_01 的軌跡先對 MH_01 的真值求一個 SE(3)，重定位的位姿用同一個轉換搬過去，和 MH_02 的真值比（<code>tools/reloc_eval.py</code>）。</p>
-<div class="out"><div class="lab">雲端容器上實跑：每張地圖在 MH_02 的 3040 幀裡每 10 幀試一次（reloc.json、reloc_eval.json），用 step14_table.py 排成幾行</div><pre>前端  種子  試  找到  &lt;0.3 m  錯  誤差中位數  錯的最大   每次查詢   啟動到第一次成功（讀詞袋）
-ORB     1  304   218    207    7   0.057 m   0.73 m    34.7 ms    4.29 s（3.79 s）
-ORB     2  304   213    199   10   0.066 m   0.78 m    36.3 ms    6.93 s（6.43 s）
-ORB     3  304   217    209    4   0.046 m   0.44 m    35.3 ms    4.25 s（3.77 s）
-ORB     4  304   220    211    5   0.039 m   0.68 m    34.9 ms    4.28 s（3.79 s）
-ORB     5  304   226    213    9   0.045 m   0.96 m    32.5 ms    4.71 s（4.15 s）
-KLT     1  304   208    201    3   0.041 m   0.60 m    33.3 ms    4.09 s（3.74 s）
-KLT     2  304   222    216    2   0.041 m   0.88 m    34.3 ms    5.01 s（4.59 s）
-KLT     3  304   216    210    2   0.040 m   0.71 m    29.6 ms    4.12 s（3.76 s）
-KLT     4  304   204    196    4   0.048 m   0.92 m    36.4 ms    4.37 s（3.93 s）
-KLT     5  304   210    199    7   0.042 m   0.81 m    34.8 ms    5.77 s（5.39 s）</pre></div>
+<div class="out"><div class="lab">雲端容器上實跑（自審修正後重跑的那一批）：每張地圖在 MH_02 的 3040 幀裡每 10 幀試一次（reloc.json、reloc_eval.json），用 step14_table.py 排成幾行</div><pre>前端  種子  試  找到  &lt;0.3 m  錯  誤差中位數  錯的最大   每次查詢   啟動到第一次成功（讀詞袋）
+ORB     1  304   196    192    0   0.054 m   0.22 m    41.1 ms    4.55 s（4.03 s）
+ORB     2  304   204    193    7   0.066 m   0.66 m    42.2 ms    5.02 s（4.27 s）
+ORB     3  304   205    201    0   0.043 m   0.18 m    37.6 ms    4.30 s（3.80 s）
+ORB     4  304   207    203    0   0.038 m   0.27 m    36.3 ms    4.12 s（3.63 s）
+ORB     5  304   208    202    2   0.043 m   0.42 m    35.7 ms    4.29 s（3.78 s）
+KLT     1  304   193    189    0   0.038 m   0.19 m    33.6 ms    4.11 s（3.73 s）
+KLT     2  304   199    195    0   0.039 m   0.29 m    36.2 ms    4.21 s（3.83 s）
+KLT     3  304   193    189    0   0.038 m   0.15 m    35.3 ms    4.19 s（3.82 s）
+KLT     4  304   188    183    1   0.047 m   0.48 m    32.7 ms    4.12 s（3.77 s）
+KLT     5  304   196    191    1   0.040 m   0.44 m    33.4 ms    4.19 s（3.85 s）</pre></div>
 <ul>
 <li><b>第一幀就成功</b>：10 張地圖都在 MH_02 的第 0 幀找到位置；那時真值還沒開始（晚 0.9 秒），第一個能檢查的是第 1.0 秒那一幀，10 張都 &lt; 0.3 m。</li>
-<li><b>時間幾乎都在讀詞袋</b>：啟動到第一次成功 4.1～6.9 s，讀詞袋 3.7～6.4 s、讀地圖 0.3～0.5 s，一次查詢約 34 ms。真的上機，詞袋要在開機時就讀好。</li>
-<li><b>也有錯的</b>：每張地圖 2～10 次錯 0.4～1.0 m。這裡每一幀單獨判、沒有像迴環那樣的雙向或連續條件。拿來接回丟失的追蹤之前，這一關要補。</li>
+<li><b>時間幾乎都在讀詞袋</b>：啟動到第一次成功 4.1～5.0 s，讀詞袋 3.6～4.3 s、讀地圖 0.3～0.7 s，一次查詢 33～42 ms。真的上機，詞袋要在開機時就讀好。</li>
+<li><b>錯的變少，但還有</b>：第一版的 <code>relocalise</code> 只做單向 PnP，10 張地圖合計 51 次錯 0.3 m 以上（每張 2～10 次、最大 0.96 m）。自審時改成和迴環同一套雙向驗證，剩 11 次（7 次在 ORB 種子 2 那張、最大 0.66 m），代價是誤差 &lt; 0.3 m 的少了約 6%。每一幀還是單獨判；拿來接回丟失的追蹤之前，還要像迴環一樣要求連續。</li>
 </ul>
 
 <h2 id="s7">7. step-2 留下來的：ORB-SLAM3 的 <code>mnFullBAIdx</code></h2>
@@ -698,7 +698,7 @@ KLT     5  304   210    199    7   0.042 m   0.81 m    34.8 ms    5.77 s（5.39 
 <p>骨架一樣：詞袋找候選、幾何驗證、要求連續、位姿圖修正。差在 ORB-SLAM3 有<strong>共視圖和局部地圖</strong>：候選看的是一群關鍵幀，驗證後能用投影找回更多配對，修正後地標也一起動。這也是 step-13 說的「地標不跨關鍵幀重複用」的代價又一次出現。</p>
 
 <h2 id="s9">9. 測試與驗收</h2>
-<p>GoogleTest 用 step-11 的算圖場景（已知運動）：介面先寫好、實作放空殼時 9 個全紅；雙向檢查的測試（候選的點放大 1.15 倍，單向會過、雙向要擋）在加雙向之前紅。</p>
+<p>GoogleTest 用 step-11 的算圖場景（已知運動）：介面先寫好、實作放空殼時 9 個全紅；雙向檢查的測試（候選的點放大 1.15 倍，單向會過、雙向要擋）在加雙向之前紅；重定位也要雙向、不動 OpenCV 全域亂數的兩個是自審加的，修正前紅。</p>
 <figure class="code" data-src="loop/tests/test_loop.cpp" data-rev="WORKTREE"><figcaption><code>loop/tests/test_loop.cpp:105–125</code>（工作目錄）— 候選的點全部放大 15%：單向 PnP 照樣有很多內點，雙向要擋掉</figcaption><pre data-start="105" data-hl="115,124"><code>TEST(Verify, BothWaysMustAgree) {
   // review of the first MH_01 batch: a wrong stereo depth in the candidate
   // (here every point 15% too far, as far points with a fraction of a pixel
@@ -733,7 +733,8 @@ KLT     5  304   210    199    7   0.042 m   0.81 m    34.8 ms    5.77 s（5.39 
 [       OK ] Map.SavesLoadsAndRelocalises (407 ms)
 [  PASSED  ] 10 tests.</pre></div>
 <p>有兩個測試第一版設計錯了：路徑每步 0.25 m，8 秒內就和自己重疊，「不回頭的路徑沒有迴環」根本不成立；改成每步 1 m、走 14 m。<code>loop_eval.py</code>、<code>reloc_eval.py</code> 的 pytest 都先寫、工具還沒有時紅；批次腳本的測試是腳本寫完才寫的，沒有先紅。</p>
-<div class="box"><b>對照 ROADMAP 的驗收標準</b>① 迴環 precision 100%，recall 記入基線：位置、傾斜、航向分開判 ORB 49/49、KLT 25/25，recall ORB 0.32、KLT 0.26；<strong>第一版的條件下 19/49、10/25</strong>，用哪一個等 poyi 決定（§5）。② 迴環修正前後 ATE：ORB 0.129 → 0.046 m、KLT 0.072 → 0.046 m，10 次都變小，過。③ MH_01 的地圖在 MH_02 重定位成功、時間記入基線：10 張地圖都在第 0 幀成功，啟動到成功 4.1～6.9 s，過。</div>
+<p>自審（<code>/code-review medium</code>）找到 7 條，全修，能寫測試的 4 條先紅。最重要的是重定位只做單向 PnP（上面 §6）；另外第一個關鍵幀的固定從 σ 1e-9 的先驗改成 GTSAM 的硬約束（差 18 個數量級的權重讓系統條件很差）、精修後重算內點時不算相機後方的點、不再每次重設 OpenCV 的全域亂數。改完整批重跑：迴環、ATE、precision、recall 逐次相同，只有重定位變了。</p>
+<div class="box"><b>對照 ROADMAP 的驗收標準</b>① 迴環 precision 100%，recall 記入基線：位置、傾斜、航向分開判 ORB 49/49、KLT 25/25，recall ORB 0.32、KLT 0.26；<strong>第一版的條件下 19/49、10/25</strong>，用哪一個等 poyi 決定（§5）。② 迴環修正前後 ATE：ORB 0.129 → 0.046 m、KLT 0.072 → 0.046 m，10 次都變小，過。③ MH_01 的地圖在 MH_02 重定位成功、時間記入基線：10 張地圖都在第 0 幀成功，啟動到成功 4.1～5.0 s，過。</div>
 
 <h2 id="s10">10. 常見錯誤</h2>
 <div class="mistakes">
@@ -749,7 +750,7 @@ KLT     5  304   210    199    7   0.042 m   0.81 m    34.8 ms    5.77 s（5.39 
 <li>詞袋把影像變成稀疏向量，相對門檻找候選；PnP 驗證要限制深度、要兩個方向一致、要連續兩次。</li>
 <li>位姿圖一次修正：MH_01 ATE 中位數 ORB 0.129 → 0.046 m、KLT 0.072 → 0.046 m。</li>
 <li>MH 序列真值的航向在兩分鐘內漂約 4°（ORB-SLAM3 也這樣看）；迴環「對」的條件因此改成位置、傾斜、航向分開判，用哪個等 poyi 決定。</li>
-<li>MH_01 的地圖在 MH_02 第一幀就重定位，時間主要花在讀詞袋。</li>
+<li>MH_01 的地圖在 MH_02 第一幀就重定位，時間主要花在讀詞袋；重定位也要雙向驗證，錯的從 51 次降到 11 次。</li>
 <li>ORB-SLAM3 被中止的全域 BA 結果會被套用：加延遲可以重現，開工時記編號就擋得住；step-2 的 0.84 m 沒有重現。</li>
 </ul>
 <p><b>下一步（step-15）</b>：VIO 對照基線。</p>
