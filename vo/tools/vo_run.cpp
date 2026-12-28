@@ -10,6 +10,7 @@
 //   evaluation aligns it to the ground truth (SE(3)).
 // Exit: 0 ran (lost frames are data, counted in the summary), 1 bad input,
 //       2 usage error.
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -75,6 +76,7 @@ int main(int argc, char** argv) {
     size_t lost = 0, kf = 0, longest_lost = 0, run = 0;
     std::vector<double> inl, ms;
     std::int64_t first_lost = -1;
+    size_t frame = 0;
     for (const auto& [i, j] : pairs) {
       const cv::Mat a = cv::imread(c0 + "/data/" + l0[i].file, cv::IMREAD_GRAYSCALE);
       const cv::Mat b = cv::imread(c1 + "/data/" + l1[j].file, cv::IMREAD_GRAYSCALE);
@@ -91,7 +93,7 @@ int main(int argc, char** argv) {
         run = 0;
       }
       kf += r.keyframe;
-      if (&i != &pairs.front().first) inl.push_back(r.inliers);
+      if (frame++ > 0) inl.push_back(r.inliers);  // the first frame has nothing to track
       const Eigen::Quaterniond q(r.T_w_c.rotation());
       const Vec3 p = r.T_w_c.translation();
       char line[200];
@@ -105,6 +107,7 @@ int main(int argc, char** argv) {
               << ", \"frames\": " << pairs.size() << ", \"unpaired_images\": " << unpaired << ", \"lost\": " << lost
               << ", \"longest_lost_run\": " << longest_lost << ", \"first_lost_t\": " << first_lost
               << ", \"keyframes\": " << kf << ", \"inliers\": " << tool::stats_json(tool::stats(inl))
+              << ", \"inliers_min\": " << (inl.empty() ? std::string("null") : num(*std::min_element(inl.begin(), inl.end())))
               << ", \"ms_per_frame\": " << tool::stats_json(tool::stats(ms)) << ", \"rig\": {\"f\": " << num(rig.f)
               << ", \"cx\": " << num(rig.cx) << ", \"cy\": " << num(rig.cy) << ", \"baseline\": " << num(rig.baseline)
               << "}, \"out\": " << str(out) << "}\n";

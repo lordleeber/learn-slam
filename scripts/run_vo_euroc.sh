@@ -146,6 +146,7 @@ try:
     vo = json.loads((d / "vo.json").read_text())
     rec.update(frames=vo["frames"], lost=vo["lost"], longest_lost_run=vo["longest_lost_run"],
                keyframes=vo["keyframes"], inliers_median=vo["inliers"]["median"],
+               inliers_min=vo.get("inliers_min"),
                ms_per_frame_median=vo["ms_per_frame"]["median"])
 except (OSError, ValueError, KeyError):
     pass  # a crash leaves no summary: status says so

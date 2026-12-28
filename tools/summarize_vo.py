@@ -11,7 +11,7 @@ eval_failed: "failed"), the count of every status, the lost frames summed
 over all runs, and median / min / max over the runs that have an ATE (ok
 and lost) of: ATE RMSE [m] (SE(3) alignment, one number per run, as the
 ORB-SLAM3 baseline), the per-frame ATE median [m], RPE RMSE over 1 m [m],
-keyframes, median PnP inliers, median ms per frame and wall time.
+keyframes, median and fewest PnP inliers in a frame, median ms per frame and wall time.
 "Tracking never lost" for a combination means: no failed run and 0 lost
 frames in every run.
 Exit codes: 0 ok, 3 no run.json found.
@@ -65,6 +65,7 @@ def main(argv=None):
             "rpe_rmse_m": stat([r.get("rpe_rmse_m") for r in good]),
             "keyframes": stat([r.get("keyframes") for r in good]),
             "inliers_median": stat([r.get("inliers_median") for r in good]),
+            "inliers_min": stat([r.get("inliers_min") for r in good]),
             "ms_per_frame_median": stat([r.get("ms_per_frame_median") for r in good]),
             "wall_s": stat([r["wall_s"] for r in rs]),
         })
@@ -75,9 +76,10 @@ def main(argv=None):
 
     lines = [
         "| sequence | front end | runs | failed | lost frames | ATE RMSE median [m] | ATE RMSE min–max [m] "
-        "| per-frame ATE median [m] | RPE 1 m median [m] | keyframes median | inliers median | ms/frame median "
+        "| per-frame ATE median [m] | RPE 1 m median [m] | keyframes median | inliers median | fewest inliers "
+        "| ms/frame median "
         "| statuses |",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for c in combos:
         st = ", ".join(f"{k} {v}" for k, v in sorted(c["statuses"].items()))
@@ -86,6 +88,7 @@ def main(argv=None):
             f"| {f(c, 'ate_rmse_m', '{median:.4f}')} | {f(c, 'ate_rmse_m', '{min:.4f}–{max:.4f}')} "
             f"| {f(c, 'ate_median_m', '{median:.4f}')} | {f(c, 'rpe_rmse_m', '{median:.4f}')} "
             f"| {f(c, 'keyframes', '{median:g}')} | {f(c, 'inliers_median', '{median:g}')} "
+            f"| {f(c, 'inliers_min', '{min:g}')} "
             f"| {f(c, 'ms_per_frame_median', '{median:.1f}')} | {st} |")
     (out / "summary.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))

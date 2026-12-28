@@ -87,6 +87,7 @@ def test_vo_run_first_frames_of_mh01(built, tmp_path, frontend):
     r = json.loads(p.stdout)
     assert r["frontend"] == frontend and r["seed"] == 3 and r["frames"] == 300 and r["unpaired_images"] == 0
     assert r["lost"] == 0 and r["keyframes"] >= 2 and r["inliers"]["median"] >= 100
+    assert r["inliers"]["n"] == 299 and 20 <= r["inliers_min"] <= r["inliers"]["median"]  # frame 0 tracks nothing
     # the rectified rig: ORB-SLAM3's EuRoC stereo settings come out of the same call
     assert abs(r["rig"]["baseline"] - 0.110078) < 1e-5 and 430 < r["rig"]["f"] < 440
     stamps, poses = read_tum(out)
@@ -119,7 +120,7 @@ case $mode in
 esac
 awk 'NR % 10 == 1' "$gt" > "$out"
 lost=0; [[ $mode == lost ]] && lost=4
-echo "{\"frames\": $(grep -c . "$out"), \"lost\": $lost, \"longest_lost_run\": $lost, \"keyframes\": 7, \"inliers\": {\"median\": 150}, \"ms_per_frame\": {\"median\": 5.5}}"
+echo "{\"frames\": $(grep -c . "$out"), \"lost\": $lost, \"longest_lost_run\": $lost, \"keyframes\": 7, \"inliers\": {\"median\": 150}, \"inliers_min\": 42, \"ms_per_frame\": {\"median\": 5.5}}"
 """
 
 
@@ -175,10 +176,11 @@ def test_harness_runs_each_front_end_n_times_against_the_rectified_ground_truth(
         assert c["runs"] == 2 and c["failed"] == 0 and c["never_lost"] and c["lost_frames"] == 0
         assert c["reference"] == "cam0_rect" and c["align"] == "se3"
         # the fake replays the ground truth: SE(3) alignment leaves ~0
-        assert c["ate_rmse_m"]["max"] < 1e-6
+        assert c["ate_rmse_m"]["max"] < 1e-6 and c["inliers_min"]["min"] == 42
         for i in (1, 2):
             r = json.loads((bench["out"] / "MH_01_easy" / fe / f"run{i}" / "run.json").read_text())
             assert r["seed"] == i and r["status"] == "ok" and r["keyframes"] == 7 and r["ms_per_frame_median"] == 5.5
+            assert r["inliers_min"] == 42
     md = (bench["out"] / "summary.md").read_text()
     assert md.count("| MH_01_easy |") == 2
     assert "pgrep: no process left behind" in p.stdout
@@ -282,3 +284,74 @@ def test_acceptance_mh01_whole_sequence_never_lost(built, tmp_path, frontend):
     assert c["frames"]["median"] == 3682
     ate = c["ate_rmse_m"]["median"]
     assert math.isfinite(ate) and 0 < ate < 1.0, ate  # recorded, not judged: a sanity bound only
+
+
+# ---- relative motion of chosen frame pairs (step-9's two hard pairs) --------
+def _write_tum(path, stamps, xyz, quat_wxyz):
+    with open(path, "w") as f:
+        for t, p, q in zip(stamps, xyz, quat_wxyz):
+            t = int(t)
+            f.write(f"{t // 10**9}.{t % 10**9:09d} {p[0]:.9f} {p[1]:.9f} {p[2]:.9f} "
+                    f"{q[1]:.12f} {q[2]:.12f} {q[3]:.12f} {q[0]:.12f}\n")
+
+
+def _quat_mul(a, b):
+    w1, x1, y1, z1 = a
+    w2, x2, y2, z2 = b
+    return np.array([w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2, w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+                     w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2, w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2])
+
+
+def test_relative_motion_ignores_the_world_frame_and_sees_a_bent_step(tmp_path):
+    stamps, xyz, quat = helix(n=400, rate_hz=200.0)
+    ref = tmp_path / "ref.tum"
+    _write_tum(ref, stamps, xyz, quat)
+    frames = tmp_path / "data.csv"
+    cam = stamps[::10]  # a 20 Hz camera inside the 200 Hz reference
+    frames.write_text("#timestamp [ns],filename\n" + "".join(f"{int(t)},{int(t)}.png\n" for t in cam))
+    # the estimate: the same motion in another world frame (any rotation and offset)
+    c, s = math.cos(0.7), math.sin(0.7)
+    Rw = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+    qw = np.array([math.cos(0.35), 0, 0, math.sin(0.35)])
+    est_xyz = xyz[::10] @ Rw.T + [3, -2, 1]
+    est_q = np.array([_quat_mul(qw, q) for q in quat[::10]])
+    est = tmp_path / "est.tum"
+    _write_tum(est, cam, est_xyz, est_q)
+    p = run([sys.executable, TOOLS / "relative_motion.py", "--est", est, "--ref", ref, "--frames", frames,
+             "--pairs", "5:15,20:30"])
+    assert p.returncode == 0, p.stderr
+    r = json.loads(p.stdout)["pairs"]
+    assert [(x["i"], x["j"]) for x in r] == [(5, 15), (20, 30)]
+    for x in r:
+        assert x["t_direction_error_deg"] < 1e-5 and x["rotation_error_deg"] < 1e-5
+        assert abs(x["t_norm_est_m"] - x["t_norm_ref_m"]) < 1e-7 and x["t_norm_ref_m"] > 0.01
+    # move frame 15 of the estimate sideways by |t| tan(10 deg): a 10 degree error at that pair only
+    d = est_xyz[15] - est_xyz[5]
+    side = np.cross(d, [0, 0, 1.0])
+    side /= np.linalg.norm(side)
+    est_xyz2 = est_xyz.copy()
+    est_xyz2[15] = est_xyz[5] + d + side * np.linalg.norm(d) * math.tan(math.radians(10))
+    _write_tum(est, cam, est_xyz2, est_q)
+    r = json.loads(run([sys.executable, TOOLS / "relative_motion.py", "--est", est, "--ref", ref, "--frames", frames,
+                        "--pairs", "5:15,20:30"]).stdout)["pairs"]
+    assert abs(r[0]["t_direction_error_deg"] - 10) < 1e-6 and r[1]["t_direction_error_deg"] < 1e-5
+
+
+@pytest.mark.parametrize("pairs", ["5", "5:5", "9:3", "-1:4", "a:b"])
+def test_relative_motion_bad_pairs_exit_2(tmp_path, pairs):
+    p = run([sys.executable, TOOLS / "relative_motion.py", "--est", "x", "--ref", "y", "--frames", "z",
+             "--pairs", pairs])
+    assert p.returncode == 2
+
+
+def test_relative_motion_missing_estimate_pose_exits_3(tmp_path):
+    stamps, xyz, quat = helix(n=100, rate_hz=200.0)
+    ref = tmp_path / "ref.tum"
+    _write_tum(ref, stamps, xyz, quat)
+    frames = tmp_path / "data.csv"
+    frames.write_text("".join(f"{int(t)},x.png\n" for t in stamps[::10]))
+    est = tmp_path / "est.tum"
+    _write_tum(est, stamps[:20:10], xyz[:20:10], quat[:20:10])  # frames 0 and 1 only
+    p = run([sys.executable, TOOLS / "relative_motion.py", "--est", est, "--ref", ref, "--frames", frames,
+             "--pairs", "0:3"])
+    assert p.returncode == 3 and "no estimate pose" in p.stderr
