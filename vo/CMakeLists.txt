@@ -15,14 +15,15 @@ set(CMAKE_CXX_FLAGS_RELEASE "-O2")
 find_package(Eigen3 3.4 REQUIRED NO_MODULE)
 find_package(OpenCV 4 REQUIRED COMPONENTS core imgproc imgcodecs features2d calib3d video)  # apt libopencv-dev
 find_package(GTest REQUIRED)
+find_package(Ceres 2.2 REQUIRED)  # step-13: local BA; third_party/install (scripts/setup_third_party.sh ceres)
 
 set(VISION ${CMAKE_CURRENT_SOURCE_DIR}/../vision)
-add_library(learn_slam_vo src/vo.cpp src/mono.cpp ${VISION}/src/camera.cpp ${VISION}/src/euroc.cpp)
+add_library(learn_slam_vo src/vo.cpp src/mono.cpp src/ba.cpp ${VISION}/src/camera.cpp ${VISION}/src/euroc.cpp)
 target_include_directories(learn_slam_vo PUBLIC include ${VISION}/include ${OpenCV_INCLUDE_DIRS})
-target_link_libraries(learn_slam_vo PUBLIC Eigen3::Eigen ${OpenCV_LIBS})
+target_link_libraries(learn_slam_vo PUBLIC Eigen3::Eigen ${OpenCV_LIBS} Ceres::ceres)
 target_compile_options(learn_slam_vo PRIVATE -Wall -Wextra -Werror)
 
-add_executable(vo_tests tests/test_vo.cpp tests/test_mono.cpp)
+add_executable(vo_tests tests/test_vo.cpp tests/test_mono.cpp tests/test_ba.cpp)
 target_link_libraries(vo_tests PRIVATE learn_slam_vo GTest::gtest_main)
 
 add_executable(vo_run tools/vo_run.cpp)

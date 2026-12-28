@@ -21,7 +21,8 @@
 | 10 | IMU 積分與預積分 | 完成。MH_01 純積分用真值零偏時 10 秒差 1～2.3 m、60 秒 69～330 m；手寫預積分兩種寫法對 GTSAM 差 ≤ 1e-12；陀螺零偏改 0.01 rad/s，1 秒視窗一階修正對重新積分 Δp 差 4e-5 m |
 | 11 | 雙目 VO | 完成。MH_01 全程 3682 幀，ORB、KLT 兩種前端各 5 次都沒有丟追蹤；ATE（SE(3)）中位數 ORB 0.140 m、KLT 0.118 m（ORB-SLAM3 雙目 0.030 m），是 step-13 的對照組 |
 | 12 | 單目 VO 與尺度漂移特性化 | 完成。MH_01 單目 5 次全程追到，Sim(3) ATE 中位數 0.70 m（雙目 0.12 m）；每 10 m 的估測／真值距離比 0.88～1.11，有一次中途掉到 1/7（0.64～5.10）；雙目 KLT 不調尺度也在 0.978～0.998。特徵法與直接法的取捨寫在基線 |
-| 13–20 | 見 ROADMAP §6 | 未開始 |
+| 13 | 滑動視窗局部 BA | 完成。MH_01 同前端、同種子只差 BA：ATE 中位數 ORB 0.108 → 0.083 m（5 對都變小）、KLT 0.108 → 0.067 m（5 對裡 4 對）；追蹤率不變；每幀耗時平均 ORB 16.5 → 40.3 ms、KLT 6.3 → 26.1 ms（懸停時視窗累積到 500 多幀）。順便修了 step-11 PnP 在平面上的另一個解，對照組改成修正後的追蹤器 |
+| 14–20 | 見 ROADMAP §6 | 未開始 |
 
 step-1 已驗證與未驗證的部分：
 
@@ -133,6 +134,15 @@ step-12 已驗證與未驗證的部分：
 | 特徵法與直接法的取捨 | 寫了；依據是 DSO 論文頁摘要，沒實作直接法 |
 | 停著時尺度掉到 1/7、雙目距離系統性短約 1% 的原因 | 還沒查 |
 
+step-13 已驗證與未驗證的部分：
+
+| 項目 | 狀態 |
+|---|---|
+| `vo/` 局部 BA（Ceres）、接進雙目追蹤器、關掉時和 step-11 一樣 | GoogleTest 全過：合成觀測還原擾動、固定幀不動、Huber 擋外點；算圖場景上 BA 開著不丟追蹤 |
+| MH_01 BA 關與開（ORB、KLT 各 5 對，`tools/compare_vo.py` 一對一比） | ATE、追蹤率、每幀耗時、限制位姿數的取捨記在 `docs/baseline.md` step-13 段 |
+| step-11 PnP 在平面上的另一個解 | 修了（合成 60 幀 1.5 m → < 5 cm）；MH_01 的 step-11 數字跟著變 |
+| 其他序列、變差的兩對與合成場景上 BA 變差的原因、和 ORB-SLAM3 的差距 | 還沒做 |
+
 ## 快速開始
 
 在 repo 根目錄：
@@ -171,6 +181,8 @@ build/imu/imu_integrate_run --seq datasets/euroc/MH_01_easy && build/imu/preint_
 scripts/build_vo.sh && build/vo/vo_tests   # step-11：雙目 VO
 scripts/run_vo_euroc.sh                    # step-11：MH_01 上 ORB、KLT 各 5 次，約 10 分鐘
 scripts/run_vo_euroc.sh --frontends "klt mono" --out out/vo_mono   # step-12：加上單目（Sim(3)、每 10 m 尺度比），約 8 分鐘
+scripts/run_vo_euroc.sh --ba-window 3 --out out/vo_ba3              # step-13：局部 BA，約 25 分鐘（--ba-max-frames 30 約 11 分鐘）
+.venv/bin/python tools/compare_vo.py --base out/vo_euroc --test out/vo_ba3 --out-dir out/vo_ba3_compare   # 同種子一對一比
 ```
 
 評估一條軌跡（對齊方式一定要指定：`none`、`se3`、`sim3`）：
@@ -196,7 +208,7 @@ scripts/run_vo_euroc.sh --frontends "klt mono" --out out/vo_mono   # step-12：�
 | `graph/` | step-8：GTSAM 2D 位姿圖（`pose_graph`）與手刻 Schur 補（`schur`），C++17；GoogleTest 測試、`pose_graph_run`、`schur_check` |
 | `vision/` | step-9：相機模型（`camera`）、EuRoC 讀檔（`euroc`）、三角化與 8 點法與 Sampson 精修（`geometry`）、標定（`calib`）、兩影格與退化場景（`two_view`），C++17；GoogleTest 測試、`calib_run`、`two_view_run`、`degeneracy_run` |
 | `imu/` | step-10：EuRoC IMU 與真值讀檔、純積分、預積分（Manifold、Tangent 兩種寫法）與零偏一階修正，C++17；GoogleTest 測試、`imu_integrate_run`、`preint_run` |
-| `vo/` | step-11：雙目 VO（校正、ORB 或 KLT 雙目配對與追蹤、PnP、關鍵幀）；step-12：單目 VO（本質矩陣初始化、三角化、PnP），C++17；GoogleTest 測試、`vo_run`、`mono_run` |
+| `vo/` | step-11：雙目 VO（校正、ORB 或 KLT 雙目配對與追蹤、PnP、關鍵幀）；step-12：單目 VO（本質矩陣初始化、三角化、PnP）；step-13：局部 BA（Ceres），C++17；GoogleTest 測試、`vo_run`、`mono_run` |
 | `sim/` | Gazebo 模型：`models/x500_stereo`（x500＋雙目＋自己的 IMU） |
 | `ros2/` | ROS 2 package：`learn_slam_orbslam3`（ORB-SLAM3 薄 wrapper，影像＋IMU 進、odometry 出） |
 | `docs/` | `baseline.md`（append-only 基線紀錄）、教學頁 `index.html`、`stepNN.html` |

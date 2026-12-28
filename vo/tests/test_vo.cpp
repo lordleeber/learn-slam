@@ -4,6 +4,8 @@
 // case. Written first.
 #include <gtest/gtest.h>
 
+#include <algorithm>
+
 #include <Eigen/Geometry>
 #include <opencv2/calib3d.hpp>
 #include <opencv2/core/eigen.hpp>
@@ -221,4 +223,154 @@ TEST(Vo, OneLandmarkPerKeypointKeepsTheClosest) {
   std::vector<std::vector<cv::DMatch>> amb = {{cv::DMatch(0, 1, 30.f), cv::DMatch(0, 2, 31.f)},
                                                {cv::DMatch(1, 3, 51.f)}};
   EXPECT_TRUE(unique_matches(amb, 4, 50.f, 0.8f).empty());
+}
+
+TEST(Tracker, LocalBaRunsAtKeyframesAndKeepsTheTrackAccurate) {
+  const Scene s;
+  const StereoRig rig = rectified_rig(kF, kCx, kCy, kB, kW, kH);
+  for (Frontend f : {Frontend::Orb, Frontend::Klt}) {
+    Options o;
+    o.ba_window = 3;
+    o.keyframe_min_inliers = 300;  // keyframes more often, so BA runs a few times
+    Tracker tr(f, rig, o);
+    FrameResult last;
+    int lost = 0, ba = 0;
+    for (int k = 0; k <= 60; ++k) {
+      cv::Mat l, r;
+      stereo(s, motion(k), &l, &r);
+      last = tr.process(1000LL * k, l, r);
+      lost += last.lost;
+      if (last.ba) {
+        ++ba;
+        EXPECT_TRUE(last.keyframe) << frontend_name(f) << " " << k;  // BA only where a keyframe is made
+        EXPECT_GE(last.ba_frames, 2);
+        EXPECT_GT(last.ba_points, 20);
+        EXPECT_LE(last.ba_rms_after_px, last.ba_rms_before_px + 1e-9);
+      }
+    }
+    EXPECT_EQ(lost, 0) << frontend_name(f);
+    EXPECT_GT(ba, 0) << frontend_name(f);
+    // a noise-free render: BA has little to win here and must not lose the
+    // track (ORB ends about 2 cm off, KLT a few mm; without BA both are at
+    // most about 1 cm); MH_01 is where BA has to show what it is for
+    const Eigen::Isometry3d T = motion(60);
+    EXPECT_LT((last.T_w_c.translation() - T.translation()).norm(), 0.03) << frontend_name(f);
+    EXPECT_LT(rotation_error_deg(last.T_w_c.rotation(), T.rotation()), 0.5) << frontend_name(f);
+  }
+}
+
+TEST(Tracker, SixtyFramesOnAPlaneStayOnTheRightPose) {
+  // found by step-13: on this one plane, RANSAC + LM on its own lands in the
+  // other planar PnP minimum (KLT at frame 60: 1.5 m off with 259 inliers;
+  // ORB at frame 54: 1.3 m); refining from the prediction too fixes it
+  const Scene s;
+  const StereoRig rig = rectified_rig(kF, kCx, kCy, kB, kW, kH);
+  for (Frontend f : {Frontend::Orb, Frontend::Klt}) {
+    Tracker tr(f, rig);
+    double worst = 0;
+    for (int k = 0; k <= 60; ++k) {
+      cv::Mat l, r;
+      stereo(s, motion(k), &l, &r);
+      const FrameResult x = tr.process(1000LL * k, l, r);
+      worst = std::max(worst, (x.T_w_c.translation() - motion(k).translation()).norm());
+    }
+    EXPECT_LT(worst, 0.05) << frontend_name(f);
+  }
+}
+
+TEST(Tracker, BaIsOffByDefault) {
+  // ba_window = 0 (the default) must not change a single pose; note that BA
+  // off is the step-13 tracker (with the planar PnP fix), not step-11's
+  const Scene s;
+  const StereoRig rig = rectified_rig(kF, kCx, kCy, kB, kW, kH);
+  Options off;
+  off.ba_window = 0;
+  Tracker a(Frontend::Klt, rig), b(Frontend::Klt, rig, off);
+  for (int k = 0; k <= 30; ++k) {
+    cv::Mat l, r;
+    stereo(s, motion(k), &l, &r);
+    const FrameResult x = a.process(k, l, r), y = b.process(k, l, r);
+    EXPECT_EQ((x.T_w_c.matrix() - y.T_w_c.matrix()).norm(), 0.0) << k;
+    EXPECT_FALSE(x.ba || y.ba);
+  }
+}
+
+TEST(BaFrameSubset, KeepsEveryFrameWithoutACap) {
+  const std::vector<bool> kf{true, false, false, true, false, true};
+  EXPECT_EQ(ba_frame_subset(kf, 0), (std::vector<int>{0, 1, 2, 3, 4, 5}));
+  EXPECT_EQ(ba_frame_subset(kf, 6), (std::vector<int>{0, 1, 2, 3, 4, 5}));
+  EXPECT_EQ(ba_frame_subset(kf, 99), (std::vector<int>{0, 1, 2, 3, 4, 5}));
+}
+
+TEST(BaFrameSubset, AlwaysKeepsTheKeyframesAndTheLastFrame) {
+  const std::vector<bool> kf{true, false, false, false, true, false, false, false};
+  EXPECT_EQ(ba_frame_subset(kf, 1), (std::vector<int>{0, 4, 7}));
+  EXPECT_EQ(ba_frame_subset(kf, 3), (std::vector<int>{0, 4, 7}));
+}
+
+TEST(BaFrameSubset, SpreadsTheRestOfTheBudgetEvenly) {
+  std::vector<bool> kf(501, false);
+  kf[0] = kf[400] = true;  // a long hover: 399 frames between two keyframes, then 100 to now
+  const std::vector<int> s = ba_frame_subset(kf, 13);
+  ASSERT_EQ(s.size(), 13u);
+  EXPECT_EQ(s.front(), 0);
+  EXPECT_EQ(s.back(), 500);
+  EXPECT_TRUE(std::is_sorted(s.begin(), s.end()));
+  EXPECT_EQ(std::adjacent_find(s.begin(), s.end()), s.end());  // no frame twice
+  EXPECT_NE(std::find(s.begin(), s.end(), 400), s.end());
+  int gap = 0;
+  for (size_t i = 1; i < s.size(); ++i) gap = std::max(gap, s[i] - s[i - 1]);
+  EXPECT_LE(gap, 60);  // 10 frames spread over 500: no hole of 100+ left
+}
+
+TEST(Tracker, BaMovesThePoseNotTheVelocity) {
+  // review of step-13: after a BA the next prediction must carry the PnP
+  // frame-to-frame motion (previous frame -> this frame before the BA), not
+  // that motion plus the BA's correction of this frame
+  const Scene s;
+  const StereoRig rig = rectified_rig(kF, kCx, kCy, kB, kW, kH);
+  int checked = 0;
+  for (Frontend f : {Frontend::Orb, Frontend::Klt}) {
+    Options o;
+    o.ba_window = 3;
+    o.keyframe_min_inliers = 300;
+    Tracker tr(f, rig, o);
+    Eigen::Isometry3d before = Eigen::Isometry3d::Identity();
+    for (int k = 0; k <= 60; ++k) {
+      cv::Mat l, r;
+      stereo(s, motion(k), &l, &r);
+      const FrameResult fr = tr.process(1000LL * k, l, r);
+      if (fr.ba && fr.ba_moved_m > 1e-4) {
+        ++checked;
+        const Eigen::Isometry3d step = fr.T_w_c.inverse() * tr.prediction();
+        const Eigen::Isometry3d pnp_step = before.inverse() * fr.T_w_c_pnp;
+        EXPECT_LT((step.translation() - pnp_step.translation()).norm(), 1e-6)
+            << frontend_name(f) << " frame " << k << " BA moved " << fr.ba_moved_m;
+        EXPECT_LT(rotation_error_deg(step.rotation(), pnp_step.rotation()), 1e-4) << frontend_name(f) << " " << k;
+      }
+      before = fr.T_w_c;
+    }
+  }
+  EXPECT_GT(checked, 0);
+}
+
+TEST(Tracker, BaRunsOnlyWhereAKeyframeIsMade) {
+  // review of step-13: a thin frame whose right image is blank has no stereo
+  // points, so no keyframe is made there; the BA must not run there either
+  const Scene s;
+  const StereoRig rig = rectified_rig(kF, kCx, kCy, kB, kW, kH);
+  for (Frontend f : {Frontend::Orb, Frontend::Klt}) {
+    Options o;
+    o.ba_window = 3;
+    o.keyframe_min_inliers = 100000;  // every tracked frame asks for a keyframe
+    Tracker tr(f, rig, o);
+    for (int k = 0; k <= 8; ++k) {
+      cv::Mat l, r;
+      stereo(s, motion(k), &l, &r);
+      if (k >= 3) r = cv::Mat::zeros(r.size(), r.type());
+      const FrameResult fr = tr.process(1000LL * k, l, r);
+      if (k >= 3) EXPECT_FALSE(fr.keyframe) << frontend_name(f) << " " << k;
+      EXPECT_EQ(fr.ba, fr.keyframe && k > 0) << frontend_name(f) << " frame " << k;
+    }
+  }
 }

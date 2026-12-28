@@ -1,0 +1,937 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step 13：滑動視窗局部 BA</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* learn-slam book — shared styles (every chapter inlines this same file).
+   Dark only, desktop, 1080px. Palette after a metro map: each line colour is
+   one kind of actor, fixed for the whole book (see the legend on index.html). */
+:root{
+  color-scheme:dark;
+  --bg:#0e1116; --panel:#161b23; --panel2:#1c2330; --rule:#2a3342;
+  --ink:#e8ecf2; --muted:#9aa6b8; --dim:#6b778a;
+  --ours:#4d8dff;     /* our scripts and tools (blue line)          */
+  --third:#ffb400;    /* third-party programs: evo, CMake, git, curl */
+  --sys:#19c27a;      /* the machine: OS, apt packages, GPU driver   */
+  --ext:#ff5147;      /* outside sources: GitHub, ETH, PyPI          */
+  --ok:#19c27a; --bad:#ff5147; --key:#ffcf5c;
+  --mono:"JetBrains Mono","Noto Sans Mono",ui-monospace,monospace;
+  --sans:"Figtree","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.7 var(--sans);overflow-x:clip}
+.wrap{max-width:67.5rem;margin:0 auto;padding:0 1.25rem}
+a{color:#8fb6ff;text-underline-offset:3px}
+h1,h2,h3,h4{line-height:1.2;margin:2.2em 0 .6em}
+h1{font-size:46px;font-weight:800;line-height:1.05;margin:.3em 0 .4em}
+h2{font-size:30px;font-weight:800;padding-top:.6em;border-top:1px solid var(--rule)}
+h3{font-size:21px;font-weight:700}
+h4{font-size:17px;font-weight:700;color:var(--muted);margin-top:1.6em}
+p,li{margin:.5em 0}
+code{font-family:var(--mono);font-size:.88em;background:var(--panel2);padding:.08em .35em;border-radius:4px;overflow-wrap:anywhere}
+strong.ok{color:var(--ok)} strong.bad{color:var(--bad)} strong.key{color:var(--key)}
+
+/* top and bottom navigation */
+nav.book{display:flex;justify-content:space-between;gap:1rem;padding:14px 0;font-size:15px;border-bottom:1px solid var(--rule)}
+nav.book.bottom{border-bottom:0;border-top:1px solid var(--rule);margin-top:3rem}
+nav.book .off{color:var(--dim)}
+
+/* chapter head */
+.badge{display:inline-block;background:var(--ours);color:#fff;font-weight:800;font-size:14px;padding:3px 12px;border-radius:999px;margin-top:2.2rem}
+.lede{font-size:19px;color:#cfd6e2}
+.guide{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:1.4rem 0}
+.guide div{background:var(--panel);border-radius:10px;padding:14px 16px}
+.guide b{display:block;color:var(--muted);font-size:14px;font-weight:600;margin-bottom:4px}
+
+/* tables */
+.tw{overflow-x:auto;margin:1rem 0}
+table{border-collapse:collapse;width:100%;font-size:15.5px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--rule)}
+th{color:var(--muted);font-weight:600;font-size:14px}
+td.new{color:var(--ours);font-weight:700}
+
+/* boxes */
+.box{background:var(--panel);border-left:4px solid var(--ours);border-radius:0 10px 10px 0;padding:12px 18px;margin:1.2rem 0}
+.box.warn{border-left-color:var(--third)}
+.box.sim{border-left-color:var(--ext)}
+.box > b:first-child{display:block;margin-bottom:2px}
+
+/* command blocks vs output blocks: two different looks, one marker each */
+.cmd,.out{margin:1rem 0;border-radius:10px;overflow:hidden}
+.cmd .lab,.out .lab{font-size:13px;padding:5px 14px;color:var(--muted)}
+.cmd{background:#101a2c;border-left:4px solid var(--ours)}
+.cmd .lab::before{content:"貼上執行 · "; color:var(--ours);font-weight:700}
+.out{background:#0b0d11;border:1px solid var(--rule)}
+.out .lab::before{content:"輸出 · ";color:var(--third);font-weight:700}
+pre{margin:0;padding:12px 16px;overflow-x:auto;font:14px/1.55 var(--mono);color:#dfe5ee}
+.out pre{color:#c9d1dc}
+.n{display:inline-block;min-width:1.45em;height:1.45em;line-height:1.45em;text-align:center;border-radius:50%;background:var(--third);color:#111;font:700 12px var(--sans);margin-left:.4em}
+
+/* source excerpts */
+figure.code{margin:1.2rem 0;background:#0b0d11;border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+figure.code figcaption{font-size:13.5px;color:var(--muted);padding:6px 14px;border-bottom:1px solid var(--rule)}
+figure.code pre{padding:10px 0}
+figure.code .l{display:block;padding:0 16px 0 0}
+figure.code .l::before{content:attr(data-n);display:inline-block;width:3.4em;padding-right:1em;text-align:right;color:var(--dim);user-select:none}
+figure.code .l.hl{background:#1f2a3d;box-shadow:inset 3px 0 0 var(--ours)}
+figure.code .c{color:#7d8aa0}
+
+/* figures */
+figure.fig{margin:1.6rem 0;background:var(--panel);border-radius:12px;padding:14px;overflow-x:auto}
+figure.fig svg{width:100%;height:auto;display:block}
+figure.fig figcaption{font-size:14.5px;color:var(--muted);margin-top:8px}
+.s-box{fill:var(--panel2);stroke:var(--rule);stroke-width:1.5}
+.s-lbl{fill:var(--ink);font:13px var(--sans)}
+.s-sm{fill:var(--muted);font:11.5px var(--sans)}
+.s-mono{fill:var(--muted);font:11.5px var(--mono);font-variant-ligatures:none}
+.s-key{fill:var(--key);font:12.5px var(--mono);font-variant-ligatures:none}
+.s-ours{stroke:var(--ours)} .s-third{stroke:var(--third)} .s-sys{stroke:var(--sys)} .s-ext{stroke:var(--ext)}
+svg a{cursor:pointer} svg a:hover .s-box{stroke:var(--ink)}
+
+/* legend */
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14.5px;margin:.8rem 0}
+.legend span::before{content:"";display:inline-block;width:22px;height:5px;border-radius:3px;margin-right:7px;vertical-align:middle;background:var(--c)}
+
+/* common-mistakes grid */
+.mistakes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:1.2rem 0}
+.mistakes div{background:var(--panel);border-radius:10px;padding:14px 16px;font-size:15.5px}
+.mistakes h4{margin:0 0 6px;color:var(--ink);font-size:16px}
+.mistakes p{margin:.3em 0}
+.mistakes p b{color:var(--muted);font-weight:600}
+
+details{background:var(--panel);border-radius:10px;padding:10px 16px;margin:.6rem 0}
+summary{cursor:pointer;font-weight:600}
+
+/* index page */
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.card{display:block;background:var(--panel);border-radius:12px;padding:16px 18px;text-decoration:none;color:var(--ink);border-left:5px solid var(--ours)}
+.card.off{border-left-color:var(--rule);color:var(--dim)}
+.card b{display:block;font-size:18px;margin-bottom:4px}
+
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step12.html">← Step 12</a><span class="off">Step 14（還沒寫）→</span></nav>
+
+<span class="badge">Step 13</span>
+<h1>滑動視窗局部 BA：把最近幾段一起再修一次</h1>
+<p class="lede">step-11 的雙目 VO 每一幀只解自己的位姿：拿關鍵幀的 3D 點做 PnP，解完就往下走，誤差一幀一幀累積。這一章在它上面加<strong class="key">局部光束法平差</strong>（bundle adjustment，BA）：每開一個新關鍵幀，就把最近幾段關鍵幀裡的所有位姿和地標放進同一個最小平方問題，用 step-7 的 Ceres 一起修。重點不是「BA 會變好」，而是<strong class="key">證明改善是 BA 造成的</strong>：同一份前端、同一個種子，只差 BA 開關，一對一比。比的過程中還會看到 BA 的代價：每幀耗時的平均變成好幾倍，原因是無人機懸停時視窗會長到 500 多幀。</p>
+
+<h3>這一章動到的檔案</h3>
+<div class="tw"><table>
+<tr><th>小節</th><th>檔案</th><th>做什麼</th></tr>
+<tr><td><a href="#s1">§1</a></td><td class="new">vo/include/learn_slam/ba.hpp、vo/src/ba.cpp</td><td>BA 問題：雙目／單目重投影殘差、Huber、固定幀、Ceres</td></tr>
+<tr><td><a href="#s2">§2</a></td><td>vo/include/learn_slam/vo.hpp、vo/src/vo.cpp</td><td>追蹤器記下視窗，開關鍵幀時跑 BA；PnP 也從預測位姿精修</td></tr>
+<tr><td><a href="#s4">§4</a>、<a href="#s5">§5</a></td><td>vo/tools/vo_run.cpp、scripts/run_vo_euroc.sh、tools/summarize_vo.py</td><td><code>--ba-window</code>、<code>--ba-max-frames</code>、<code>--ba-log</code></td></tr>
+<tr><td><a href="#s4">§4</a></td><td class="new">tools/compare_vo.py</td><td>兩批同種子一對一比 ATE、丟失、每幀耗時</td></tr>
+<tr><td><a href="#s7">§7</a></td><td class="new">vo/tests/test_ba.cpp、tests/test_compare_vo.py</td><td>GoogleTest 6＋8 個；pytest 7＋十幾個</td></tr>
+<tr><td>—</td><td>vo/CMakeLists.txt、scripts/build_vo.sh</td><td>連結 <code>third_party/install</code> 的 Ceres 2.2</td></tr>
+<tr><td>—</td><td>ROADMAP.md、docs/baseline.md、README.md、CLAUDE.md</td><td>打勾、基線與踩坑、進度、慣例</td></tr>
+</table></div>
+
+<div class="guide">
+<div><b>一句話</b>MH_01 同前端、同種子只差 BA：ATE 中位數 ORB 0.108 → 0.083 m（5 對都變小）、KLT 0.108 → 0.067 m（5 對裡 4 對）。追蹤率不變；每幀耗時中位數不變，平均 ORB 16 → 40 ms、KLT 6 → 26 ms。</div>
+<div><b>這一章的互動雙方</b>自己寫的 <code>ba.cpp</code>、<code>vo.cpp</code> ⇄ Ceres 2.2（LM、Schur 補、四元數流形）⇄ 同一份程式關掉 BA 的那一批（對照組）與 EuRoC 真值。</div>
+<div><b>這一步不做</b>沒有局部地圖（地標不跨關鍵幀重複用）、沒有迴環、沒有全域 BA；只跑 MH_01。</div>
+</div>
+
+<div class="box"><b>先認識幾個名詞</b>
+<div class="tw"><table>
+<tr><th>名詞</th><th>是什麼</th><th>這一章為什麼碰到它</th></tr>
+<tr><td>BA</td><td>把好幾個相機位姿和它們看到的 3D 點一起調，讓所有投影誤差的平方和最小；step-7 在 BAL 上做過</td><td>§1：這次是在 VO 裡一邊走一邊做</td></tr>
+<tr><td>滑動視窗</td><td>只修最近一段（這裡是最後 3 個關鍵幀段），更舊的固定不動</td><td>§2：全部重修太慢，也沒有必要</td></tr>
+<tr><td>規範自由度（gauge）</td><td>整個問題一起平移、旋轉，誤差不變；要固定一個位姿才有唯一解</td><td>§1：固定視窗裡最舊的關鍵幀</td></tr>
+<tr><td>Huber 損失</td><td>誤差小時是平方、大時變成線性，外點拉不動結果</td><td>§1：PnP 內點裡還是有錯配</td></tr>
+<tr><td>一對一配對比較</td><td>同一個種子跑兩次，只差要比的那一件事，看每一對的比值</td><td>§4：ORB 5 次之間差 5 倍，只看中位數會被組合騙</td></tr>
+</table></div></div>
+
+<div class="box"><b>這一章停在哪個版本</b>step-13 的合併 commit <code>MERGE7</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout MERGE7</code>。</div>
+
+<div class="box warn"><b>這一章的數字是在哪台機器量的</b>和前幾章同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、沒有 GPU），g++ 13.3.0、Eigen 3.4.0、OpenCV 4.6.0（apt），Ceres 2.2（step-7 已經裝在 <code>third_party/install</code>），單執行緒。沒有裝新東西。</div>
+
+<h2 id="s1">1. BA 問題：一個觀測一個殘差</h2>
+<p>參數有兩種：每一幀的位姿（存成 T<sub>c←w</sub>，四元數加平移），和每一個地標在世界座標的位置。每一個「某一幀看到某個地標」就是一個殘差：把地標用那一幀的位姿投到影像上，和實際看到的像素相減。地標在建立它的那個關鍵幀還有右影像的觀測，所以那一個殘差多一維：右影像的 u（雙目的深度就藏在這裡）。</p>
+<figure class="code" data-src="vo/src/ba.cpp" data-rev="WORKTREE"><figcaption><code>vo/src/ba.cpp:24–39</code>（工作目錄）— 重投影殘差：左影像 u、v，關鍵幀的雙目觀測再加右影像 u</figcaption><pre data-start="24" data-hl="32,34"><code>struct Reprojection {
+  Reprojection(const BaCamera&amp; c, double u, double v, double ur) : c(c), u(u), v(v), ur(ur) {}
+  template &lt;class T&gt;
+  bool operator()(const T* q, const T* t, const T* X, T* r) const {
+    const Eigen::Quaternion&lt;T&gt; Q(q[3], q[0], q[1], q[2]);
+    const Eigen::Matrix&lt;T, 3, 1&gt; P = Q * Eigen::Matrix&lt;T, 3, 1&gt;(X[0], X[1], X[2]) +
+                                     Eigen::Matrix&lt;T, 3, 1&gt;(t[0], t[1], t[2]);
+    const T iz = T(1) / P.z();
+    r[0] = T(c.f) * P.x() * iz + T(c.cx) - T(u);
+    r[1] = T(c.f) * P.y() * iz + T(c.cy) - T(v);
+    if (!std::isnan(ur)) r[2] = T(c.f) * (P.x() - T(c.baseline)) * iz + T(c.cx) - T(ur);
+    return true;
+  }
+  BaCamera c;
+  double u, v, ur;
+};
+</code></pre></figure>
+<p>這個 functor 用樣板寫，Ceres 用自動微分（dual number）算 Jacobian，不用手推。剩下的設定都在 <code>bundle_adjust</code> 裡：</p>
+<figure class="code" data-src="vo/src/ba.cpp" data-rev="WORKTREE"><figcaption><code>vo/src/ba.cpp:57–105</code>（工作目錄）— 四元數流形、Huber 2.4477 px、固定幀、Schur 補</figcaption><pre data-start="57" data-hl="78,83,84,105"><code>BaSummary bundle_adjust(const BaCamera&amp; cam, BaProblem* p, const BaOptions&amp; o) {
+  if (!(cam.f &gt; 0)) throw std::invalid_argument("bundle_adjust: the camera has no focal length");
+  if (p-&gt;fixed.size() != p-&gt;T_w_c.size()) throw std::invalid_argument("bundle_adjust: fixed and T_w_c differ in size");
+  const int nf = static_cast&lt;int&gt;(p-&gt;T_w_c.size()), np = static_cast&lt;int&gt;(p-&gt;points.size());
+  for (const auto&amp; ob : p-&gt;obs)
+    if (ob.frame &lt; 0 || ob.frame &gt;= nf || ob.point &lt; 0 || ob.point &gt;= np)
+      throw std::invalid_argument("bundle_adjust: an observation names no frame or point");
+  const auto t0 = std::chrono::steady_clock::now();
+  BaSummary s;
+  std::vector&lt;Pose&gt; poses(nf);
+  for (int k = 0; k &lt; nf; ++k) poses[k] = to_param(p-&gt;T_w_c[k]);
+  ceres::Problem problem;
+  std::vector&lt;bool&gt; added(nf, false);
+  std::vector&lt;ceres::ResidualBlockId&gt; blocks;
+  for (const auto&amp; ob : p-&gt;obs) {
+    const bool stereo = !std::isnan(ob.u_right);
+    ceres::CostFunction* cf =
+        stereo ? static_cast&lt;ceres::CostFunction*&gt;(new ceres::AutoDiffCostFunction&lt;Reprojection, 3, 4, 3, 3&gt;(
+                     new Reprojection(cam, ob.u, ob.v, ob.u_right)))
+               : new ceres::AutoDiffCostFunction&lt;Reprojection, 2, 4, 3, 3&gt;(
+                     new Reprojection(cam, ob.u, ob.v, ob.u_right));
+    ceres::LossFunction* loss = o.huber_px &gt; 0 ? new ceres::HuberLoss(o.huber_px * (stereo ? kDof3 : 1.0)) : nullptr;
+    Pose&amp; P = poses[ob.frame];
+    blocks.push_back(problem.AddResidualBlock(cf, loss, P.q, P.t, p-&gt;points[ob.point].data()));
+    if (!added[ob.frame]) {
+      added[ob.frame] = true;
+      problem.SetManifold(P.q, new ceres::EigenQuaternionManifold);
+      if (p-&gt;fixed[ob.frame]) problem.SetParameterBlockConstant(P.q), problem.SetParameterBlockConstant(P.t);
+    }
+  }
+  s.residuals = static_cast&lt;int&gt;(blocks.size());
+  // the RMS of the plain pixel errors, before and after
+  auto rms = [&amp;]() {
+    double sum = 0;
+    int n = 0;
+    for (const auto&amp; id : blocks) {
+      double r[3];
+      const auto* cf = problem.GetCostFunctionForResidualBlock(id);
+      std::vector&lt;double*&gt; params;
+      problem.GetParameterBlocksForResidualBlock(id, &amp;params);
+      cf-&gt;Evaluate(params.data(), r, nullptr);
+      for (int i = 0; i &lt; cf-&gt;num_residuals(); ++i) sum += r[i] * r[i], ++n;
+    }
+    return n ? std::sqrt(sum / n) : 0.0;
+  };
+  if (blocks.empty()) return s;
+  s.initial_rms_px = rms();
+  ceres::Solver::Options so;
+  so.linear_solver_type = ceres::DENSE_SCHUR;
+</code></pre></figure>
+<ul>
+<li><b>四元數流形</b>：四元數有 4 個數、只有 3 個自由度；<code>EigenQuaternionManifold</code> 讓 Ceres 在切空間裡更新，更新完自動保持單位長度（和 step-6 的右乘擾動同一個想法）。</li>
+<li><b>Huber 2.4477 px</b>：2 自由度 χ² 分布的 95% 是 5.99，開根號 2.4477。誤差比這個大的觀測只用線性的力拉，錯配拉不動位姿。</li>
+<li><b>固定幀</b>：視窗裡最舊的關鍵幀設成常數，解決規範自由度。</li>
+<li><b>DENSE_SCHUR</b>：先把幾百個地標消掉（每個地標只和幾個位姿有關，Schur 補很便宜），只解位姿的那一小塊（step-8 的邊緣化）。</li>
+</ul>
+
+<h2 id="s2">2. 接進追蹤器：開關鍵幀時修最近 3 段</h2>
+<p>追蹤器每一幀都把「這一幀看到哪些地標、在哪個像素」（PnP 的內點）記進視窗。要開新關鍵幀時，先跑 BA，再用修過的位姿開關鍵幀：</p>
+<figure class="code" data-src="vo/src/vo.cpp" data-rev="WORKTREE"><figcaption><code>vo/src/vo.cpp:357–373</code>（工作目錄）— 視窗：最後 ba_window 個關鍵幀段；更舊的幀與它們建的地標移出</figcaption><pre data-start="357" data-hl="357,358,359,360,361,362,363,364,365,366,367,368,369,370,371,372,373"><code>Eigen::Isometry3d Tracker::local_ba(FrameResult* r) {
+  // the window: from the ba_window-th last keyframe (the current frame is
+  // about to become one) to now; that oldest keyframe is fixed (the gauge)
+  int kfs = 1, start = static_cast&lt;int&gt;(win_.size()) - 1;
+  for (int i = static_cast&lt;int&gt;(win_.size()) - 2; i &gt;= 0; --i) {
+    start = i;
+    if (win_[i].keyframe &amp;&amp; ++kfs &gt; opt_.ba_window) break;
+  }
+  while (start &gt; 0 &amp;&amp; !win_[start].keyframe) --start;
+  win_.erase(win_.begin(), win_.begin() + start);
+  // landmarks whose keyframe left the window go too: they lose their stereo anchor
+  const int first = win_.front().frame;
+  info_.erase(std::remove_if(info_.begin(), info_.end(), [&amp;](const auto&amp; p) { return p.second.kf_frame &lt; first; }),
+              info_.end());
+  std::vector&lt;bool&gt; is_kf;
+  for (const auto&amp; w : win_) is_kf.push_back(w.keyframe);
+  const std::vector&lt;int&gt; used = ba_frame_subset(is_kf, opt_.ba_max_frames);  // used[0] = 0, the fixed keyframe
+</code></pre></figure>
+<p>三個設計上的選擇：</p>
+<ul>
+<li><b>因果</b>：只輸出當下這一幀修過的位姿，已經輸出的位姿不回頭改。PX4 拿到的位置不能事後變（step-5），所以評估也只用當下輸出的那個。BA 的效果是「新關鍵幀的起點更準、地標的位置更準」，之後追蹤的每一幀都受惠。</li>
+<li><b>預設關閉</b>：<code>ba_window = 0</code> 時視窗根本不記，也不跑 BA；有一個 GoogleTest 對同一段影像逐位姿比。但 §3 的 PnP 修正不管 BA 開不開都在，所以 BA 關也不等於 step-11 的程式。</li>
+<li><b>視窗以「段」為單位</b>：最後 3 個關鍵幀之間的<em>每一幀</em>都在問題裡。§5 會看到這個選擇的代價。</li>
+</ul>
+
+<h2 id="s3">3. 順便修的：平面上 PnP 落到另一個解</h2>
+<p>寫追蹤器的測試時，讓相機對著幾乎是一個平面的場景走 60 幀，step-11 的追蹤器（還沒有 BA）最後偏了 1.37 m（ORB）、1.50 m（KLT），而且 PnP 的內點數一直很多。平面的 PnP 有兩個相近的極小值（平面位姿歧義），RANSAC 的最小解落到另一個，LM 就收斂到那邊；換成那個解，大部分點的投影誤差也都在 2 px 內。修法是再從等速預測的位姿跑一次 LM，兩個解比重投影誤差：</p>
+<figure class="code" data-src="vo/src/vo.cpp" data-rev="WORKTREE"><figcaption><code>vo/src/vo.cpp:263–285</code>（工作目錄）— 從預測位姿也精修一次，取重投影誤差小的</figcaption><pre data-start="263" data-hl="270,277,285"><code>      // On a mostly planar scene PnP has two minima (the planar pose
+      // ambiguity), and RANSAC's minimal solutions can land in the wrong one
+      // while still matching most points within ransac_px (step-13 found it
+      // on a 60-frame rendered sequence: 1.5 m off with 259 inliers). Refine
+      // from the constant-velocity prediction too and keep the pose with the
+      // smaller reprojection error over the same inliers.
+      {
+        const Eigen::Isometry3d P = pred.inverse();
+        cv::Mat Rp, rp, tp;
+        const Mat3 Re = P.rotation();
+        const Vec3 te = P.translation();
+        cv::eigen2cv(Re, Rp);
+        cv::eigen2cv(te, tp);
+        cv::Rodrigues(Rp, rp);
+        cv::solvePnPRefineLM(oi, ii, K, cv::noArray(), rp, tp);
+        auto sq = [&amp;](const cv::Mat&amp; rv, const cv::Mat&amp; tv) {
+          std::vector&lt;cv::Point2f&gt; pr;
+          cv::projectPoints(oi, rv, tv, K, cv::noArray(), pr);
+          double e = 0;
+          for (size_t i = 0; i &lt; pr.size(); ++i) e += cv::norm(pr[i] - ii[i]) * cv::norm(pr[i] - ii[i]);
+          return e;
+        };
+        if (sq(rp, tp) &lt; sq(rvec, tvec)) rvec = rp, tvec = tp;
+</code></pre></figure>
+<p>這是 step-11 的行為改變，MH_01 的數字也跟著變（同種子、BA 關）：</p>
+<div class="out"><div class="lab">雲端容器上實跑：tools/compare_vo.py --base（step-11 那一批）--test（修正後、BA 關），用 step13_table.py 排成幾行（只排版不改數字）</div><pre>前端  ATE 中位數 step-11 → 修正後   變好   比值中位數（範圍）
+ORB   0.140 → 0.108 m          2/5    1.01（0.75～1.41）
+KLT   0.118 → 0.108 m          4/5    0.75（0.52～1.39）</pre></div>
+<p>ORB 的中位數變好，但一對一看只有 2 個種子變好，比值中位數 1.01，在 MH_01 上看不出好壞；KLT 偏好。重要的是後果：<strong>BA 的對照組不能是 step-11 的那一批</strong>，要用修正後的程式、關掉 BA 重跑，否則 BA 的改善和這個修正會混在一起。</p>
+
+<h2 id="s4">4. MH_01：同前端、同種子，只差 BA</h2>
+<p>兩批都是 <code>scripts/run_vo_euroc.sh --runs 5 --frontends "orb klt"</code>，第二批多 <code>--ba-window 3</code>。<code>tools/compare_vo.py</code> 依（序列、前端、種子）配對，並檢查兩批的 <code>meta.json</code> 除了 BA 之外完全一樣：</p>
+<figure class="code" data-src="tools/compare_vo.py" data-rev="WORKTREE"><figcaption><code>tools/compare_vo.py:63–64</code>（工作目錄）— BA 以外的設定不同就列出來（這裡是空的）</figcaption><pre data-start="63" data-hl="64"><code>    differ = sorted(k for k in set(bmeta) | set(tmeta)
+                    if k not in IGNORED_META and bmeta.get(k) != tmeta.get(k))
+</code></pre></figure>
+<figure>
+<svg viewBox="0 0 760 400" width="100%" style="max-width:760px" role="img" aria-label="MH_01 每個種子 BA 關與開的 ATE：ORB 5 對都下降，最大從 0.357 降到 0.083 公尺；KLT 5 對裡 4 對下降、一對略升">
+<line x1="70" y1="350.0" x2="700" y2="350.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="354.0" text-anchor="end">0.0 m</text>
+<line x1="70" y1="273.8" x2="700" y2="273.8" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="277.8" text-anchor="end">0.1 m</text>
+<line x1="70" y1="197.6" x2="700" y2="197.6" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="201.6" text-anchor="end">0.2 m</text>
+<line x1="70" y1="121.4" x2="700" y2="121.4" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="125.4" text-anchor="end">0.3 m</text>
+<line x1="70" y1="45.2" x2="700" y2="45.2" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="49.2" text-anchor="end">0.4 m</text>
+<text class="s-sm" x="140" y="372" text-anchor="middle">BA 關</text>
+<text class="s-sm" x="290" y="372" text-anchor="middle">BA 開</text>
+<text class="s-sm" x="215.0" y="392" text-anchor="middle">ORB（中位數 0.108 → 0.083 m）</text>
+<line x1="140" y1="78.1" x2="290" y2="287.0" stroke="var(--third)" stroke-width="2"/>
+<circle cx="140" cy="78.1" r="4" fill="var(--third)"/>
+<circle cx="290" cy="287.0" r="4" fill="var(--third)"/>
+<line x1="140" y1="51.1" x2="290" y2="175.3" stroke="var(--third)" stroke-width="2"/>
+<circle cx="140" cy="51.1" r="4" fill="var(--third)"/>
+<circle cx="290" cy="175.3" r="4" fill="var(--third)"/>
+<line x1="140" y1="294.9" x2="290" y2="302.7" stroke="var(--third)" stroke-width="2"/>
+<circle cx="140" cy="294.9" r="4" fill="var(--third)"/>
+<circle cx="290" cy="302.7" r="4" fill="var(--third)"/>
+<line x1="140" y1="269.6" x2="290" y2="297.6" stroke="var(--third)" stroke-width="2"/>
+<circle cx="140" cy="269.6" r="4" fill="var(--third)"/>
+<circle cx="290" cy="297.6" r="4" fill="var(--third)"/>
+<line x1="140" y1="268.1" x2="290" y2="268.5" stroke="var(--third)" stroke-width="2"/>
+<circle cx="140" cy="268.1" r="4" fill="var(--third)"/>
+<circle cx="290" cy="268.5" r="4" fill="var(--third)"/>
+<text class="s-sm" x="300" y="179.3">2</text>
+<text class="s-sm" x="300" y="272.5">5</text>
+<text class="s-sm" x="300" y="291.0">1</text>
+<text class="s-sm" x="300" y="304.0">4</text>
+<text class="s-sm" x="300" y="317.0">3</text>
+<text class="s-sm" x="430" y="372" text-anchor="middle">BA 關</text>
+<text class="s-sm" x="580" y="372" text-anchor="middle">BA 開</text>
+<text class="s-sm" x="505.0" y="392" text-anchor="middle">KLT（中位數 0.108 → 0.067 m）</text>
+<line x1="430" y1="260.7" x2="580" y2="321.3" stroke="var(--ours)" stroke-width="2"/>
+<circle cx="430" cy="260.7" r="4" fill="var(--ours)"/>
+<circle cx="580" cy="321.3" r="4" fill="var(--ours)"/>
+<line x1="430" y1="292.6" x2="580" y2="284.1" stroke="var(--ours)" stroke-width="2" stroke-dasharray="5 4"/>
+<circle cx="430" cy="292.6" r="4" fill="var(--ours)"/>
+<circle cx="580" cy="284.1" r="4" fill="var(--ours)"/>
+<line x1="430" y1="267.7" x2="580" y2="297.1" stroke="var(--ours)" stroke-width="2"/>
+<circle cx="430" cy="267.7" r="4" fill="var(--ours)"/>
+<circle cx="580" cy="297.1" r="4" fill="var(--ours)"/>
+<line x1="430" y1="298.1" x2="580" y2="305.4" stroke="var(--ours)" stroke-width="2"/>
+<circle cx="430" cy="298.1" r="4" fill="var(--ours)"/>
+<circle cx="580" cy="305.4" r="4" fill="var(--ours)"/>
+<line x1="430" y1="241.5" x2="580" y2="299.1" stroke="var(--ours)" stroke-width="2"/>
+<circle cx="430" cy="241.5" r="4" fill="var(--ours)"/>
+<circle cx="580" cy="299.1" r="4" fill="var(--ours)"/>
+<text class="s-sm" x="590" y="288.1">2</text>
+<text class="s-sm" x="590" y="301.1">3</text>
+<text class="s-sm" x="590" y="314.1">5</text>
+<text class="s-sm" x="590" y="327.1">4</text>
+<text class="s-sm" x="590" y="340.1">1</text>
+<text class="s-sm" x="700" y="20" text-anchor="end">虛線：BA 開反而變大；數字：種子</text>
+</svg>
+<figcaption>圖 13.1 — 每一條線是一個種子：左端 BA 關、右端 BA 開。紅色 ORB、藍色 KLT；虛線是 BA 開反而變大的那一對。</figcaption>
+</figure>
+<div class="out"><div class="lab">雲端容器上實跑：tools/compare_vo.py 的 compare.json，用 step13_table.py 排成幾行</div><pre>前端  種子   BA 關 ATE   BA 開 ATE   開／關
+ORB     1    0.357 m     0.083 m     0.23
+ORB     2    0.392 m     0.229 m     0.58
+ORB     3    0.072 m     0.062 m     0.86
+ORB     4    0.106 m     0.069 m     0.65
+ORB     5    0.108 m     0.107 m     1.00
+KLT     1    0.117 m     0.038 m     0.32
+KLT     2    0.075 m     0.087 m     1.15  <span class="n">1</span>
+KLT     3    0.108 m     0.069 m     0.64
+KLT     4    0.068 m     0.059 m     0.86
+KLT     5    0.142 m     0.067 m     0.47
+
+前端  ATE 中位數 關 → 開      範圍 關 → 開                 變好   丟失幀 關/開  每幀 ms 中位數 關/開  平均 關/開
+ORB   0.108 → 0.083 m    0.072～0.392 → 0.062～0.229    5/5    0/0          15.4/14.0            16.5/40.3  <span class="n">2</span>
+KLT   0.108 → 0.067 m    0.068～0.142 → 0.038～0.087    4/5    0/0          5.3/4.8             6.3/26.1</pre></div>
+<ul>
+<li><b>改善可歸因到 BA</b>：ORB 5 對都變小（種子 5 只小 0.5%，等於沒變），KLT 5 對裡 4 對，比值中位數 ORB 0.65、KLT 0.64；中位數和範圍的上限都下降。同一個種子，兩條軌跡在第一次 BA 之前完全一樣，之後的差別只能來自 BA。</li>
+<li><b>為什麼要一對一</b>：ORB 5 次之間差 5 倍以上（BA 關 0.072～0.392 m）。換一組種子，中位數就可能換一個種子當代表；比值不會被這個騙。</li>
+<li><b>也有變差的</b>（<span class="n">1</span>）：KLT 種子 2 大了 15%，原因沒查。</li>
+<li><b>BA 每次只動幾毫米</b>：重投影 RMS 的中位數 ORB 0.44 → 0.39 px、KLT 0.29 → 0.21 px，當下那一幀的位姿被移動的中位數 2.4～3 mm。每個關鍵幀都修一次，誤差就不會一路累積。</li>
+<li><b>離 ORB-SLAM3 還遠</b>：它在 MH_01 是 0.030 m（step-11）。它的地標跨很多關鍵幀重複用、還有迴環和全域 BA，這裡都沒有。</li>
+</ul>
+
+<h2 id="s5">5. 追蹤率與每幀耗時</h2>
+<p>追蹤率沒變：20 次都是 0 幀丟失，關鍵幀數幾乎一樣（ORB 248、KLT 155 → 154）。BA 不改開關鍵幀的判斷，修過的位姿只是讓新關鍵幀放得更準，PnP 的內點數幾乎不變。</p>
+<p>每幀耗時的<strong>中位數</strong>不變（<span class="n">2</span>），<strong>平均</strong>卻變成 2.4 倍（ORB）、4.1 倍（KLT）。BA 只在開關鍵幀的那一幀跑（ORB 每 15 幀、KLT 每 24 幀一次），排在中間的那一幀沒有 BA，所以中位數看不到它。平均被少數幾次拉高：用 <code>vo_run --ba-log</code> 把種子 1 的每一次 BA 記下來：</p>
+<figure>
+<svg viewBox="0 0 1000 400" width="100%" role="img" aria-label="種子 1 每一次 BA 的耗時，沿著幀號：大部分在 10 到 200 毫秒，第 900 幀前後的幾次要 7 到 21 秒，那幾次的視窗有 500 多幀；序列快結束時又有幾次 1 到 6 秒">
+<rect x="156.0" y="20" width="95.1" height="320" fill="var(--rule)" opacity="0.5"/>
+<text class="s-sm" x="203.6" y="330" text-anchor="middle">機體幾乎沒動（第 20～45 秒）</text>
+<line x1="80" y1="340.0" x2="780" y2="340.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="72" y="344.0" text-anchor="end">1 ms</text>
+<line x1="80" y1="268.5" x2="780" y2="268.5" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="72" y="272.5" text-anchor="end">10 ms</text>
+<line x1="80" y1="197.1" x2="780" y2="197.1" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="72" y="201.1" text-anchor="end">100 ms</text>
+<line x1="80" y1="125.6" x2="780" y2="125.6" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="72" y="129.6" text-anchor="end">1 s</text>
+<line x1="80" y1="54.1" x2="780" y2="54.1" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="72" y="58.1" text-anchor="end">10 s</text>
+<text class="s-sm" x="80.0" y="360" text-anchor="middle">0</text>
+<text class="s-sm" x="175.1" y="360" text-anchor="middle">500</text>
+<text class="s-sm" x="270.1" y="360" text-anchor="middle">1000</text>
+<text class="s-sm" x="365.2" y="360" text-anchor="middle">1500</text>
+<text class="s-sm" x="460.2" y="360" text-anchor="middle">2000</text>
+<text class="s-sm" x="555.3" y="360" text-anchor="middle">2500</text>
+<text class="s-sm" x="650.3" y="360" text-anchor="middle">3000</text>
+<text class="s-sm" x="745.4" y="360" text-anchor="middle">3500</text>
+<text class="s-sm" x="430" y="388" text-anchor="middle">幀號（每秒 20 幀）</text>
+<circle cx="81.9" cy="227.7" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="82.7" cy="199.9" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="82.9" cy="199.6" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="83.0" cy="234.3" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="83.2" cy="254.8" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="83.4" cy="261.2" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="83.8" cy="250.3" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="84.2" cy="242.6" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="85.1" cy="218.5" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="88.7" cy="193.3" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="89.3" cy="189.5" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="89.9" cy="199.0" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="90.5" cy="244.8" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="92.2" cy="234.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="95.2" cy="194.2" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="95.8" cy="198.2" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="96.3" cy="200.7" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="96.9" cy="247.1" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="97.5" cy="249.9" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="98.3" cy="246.3" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="100.0" cy="229.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="101.9" cy="202.7" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="103.2" cy="200.5" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="104.5" cy="205.3" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="105.1" cy="228.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="105.9" cy="243.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="106.8" cy="260.1" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="108.9" cy="236.5" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="110.0" cy="237.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="111.4" cy="234.2" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="115.4" cy="209.2" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="116.3" cy="217.3" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="117.1" cy="215.7" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="117.6" cy="250.2" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="118.0" cy="259.9" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="118.6" cy="264.3" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="119.2" cy="259.9" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="121.3" cy="240.0" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="122.2" cy="241.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="123.0" cy="246.9" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="123.9" cy="248.2" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="125.2" cy="244.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="126.6" cy="239.0" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="127.5" cy="227.2" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="128.3" cy="237.1" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="129.0" cy="243.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="129.8" cy="244.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="130.8" cy="240.3" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="131.5" cy="245.1" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="131.9" cy="258.1" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="132.1" cy="268.6" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="132.3" cy="281.7" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="132.5" cy="285.3" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="132.7" cy="290.8" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="132.9" cy="291.9" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="133.0" cy="285.7" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="133.2" cy="291.7" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="133.4" cy="280.6" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="133.6" cy="289.9" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="133.8" cy="290.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="134.2" cy="284.5" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="134.6" cy="274.7" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="134.9" cy="267.0" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="135.5" cy="261.2" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="135.9" cy="250.3" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="136.3" cy="255.7" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="136.8" cy="254.1" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="137.4" cy="252.6" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="137.8" cy="250.2" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="138.2" cy="247.5" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="138.6" cy="256.1" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="139.1" cy="253.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="139.5" cy="257.7" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="139.9" cy="267.7" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="140.1" cy="279.8" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="140.3" cy="292.6" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="140.5" cy="300.8" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="140.6" cy="302.6" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="140.8" cy="297.3" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="141.0" cy="287.6" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="141.4" cy="274.6" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="141.8" cy="266.2" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="142.2" cy="262.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="142.5" cy="263.2" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="142.9" cy="263.9" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="143.3" cy="264.9" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="144.1" cy="261.0" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="145.8" cy="238.7" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="146.2" cy="243.8" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="146.3" cy="252.9" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="146.7" cy="265.7" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="146.9" cy="272.1" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="147.1" cy="272.1" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="147.3" cy="275.8" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="147.5" cy="274.9" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="147.7" cy="275.7" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="147.9" cy="278.0" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="148.1" cy="277.1" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="148.3" cy="277.1" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="148.6" cy="272.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="149.0" cy="282.7" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="149.6" cy="273.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="150.0" cy="274.5" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="150.2" cy="279.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="150.3" cy="285.9" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="150.5" cy="287.7" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="150.9" cy="284.8" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="151.5" cy="277.2" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="151.7" cy="279.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="151.9" cy="278.6" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="152.1" cy="299.1" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="152.2" cy="302.9" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="152.4" cy="305.5" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="152.6" cy="309.1" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="152.8" cy="309.7" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="153.0" cy="309.1" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="153.2" cy="307.2" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="153.4" cy="300.9" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="153.6" cy="309.1" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="153.8" cy="308.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="154.0" cy="310.0" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="154.1" cy="292.2" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="155.7" cy="256.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="252.2" cy="35.9" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="253.0" cy="34.2" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="255.7" cy="31.0" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="266.1" cy="160.9" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="269.2" cy="154.1" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="272.0" cy="159.2" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="277.9" cy="168.2" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="284.8" cy="154.3" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="289.3" cy="154.2" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="292.5" cy="158.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="294.8" cy="181.1" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="300.7" cy="179.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="307.4" cy="168.8" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="313.1" cy="159.1" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="326.2" cy="138.4" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="331.7" cy="138.6" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="334.0" cy="144.2" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="338.7" cy="171.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="343.1" cy="167.0" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="352.4" cy="142.6" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="356.6" cy="146.8" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="360.8" cy="152.3" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="366.1" cy="154.9" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="369.4" cy="160.9" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="371.3" cy="172.8" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="373.0" cy="194.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="375.6" cy="197.5" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="377.1" cy="206.9" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="378.5" cy="208.9" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="379.2" cy="221.8" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="380.2" cy="224.6" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="381.0" cy="242.0" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="381.5" cy="233.7" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="382.5" cy="236.8" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="383.2" cy="238.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="384.2" cy="235.9" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="385.1" cy="236.3" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="386.3" cy="228.7" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="388.9" cy="209.5" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="390.6" cy="203.1" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="396.5" cy="180.6" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="400.3" cy="177.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="402.2" cy="182.7" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="404.5" cy="200.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="407.4" cy="197.8" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="409.5" cy="201.6" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="412.9" cy="187.0" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="416.7" cy="191.5" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="419.9" cy="180.7" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="422.2" cy="183.5" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="426.6" cy="181.7" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="428.3" cy="187.9" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="430.2" cy="193.9" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="447.7" cy="152.3" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="453.2" cy="145.1" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="456.6" cy="142.2" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="460.4" cy="170.6" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="464.6" cy="180.1" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="468.6" cy="179.9" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="472.6" cy="174.3" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="477.0" cy="177.7" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="483.0" cy="171.1" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="487.4" cy="168.6" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="491.8" cy="171.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="494.1" cy="185.0" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="495.8" cy="197.8" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="497.5" cy="215.9" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="499.0" cy="223.0" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="501.1" cy="215.0" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="502.6" cy="217.1" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="503.6" cy="222.3" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="504.3" cy="233.3" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="505.5" cy="232.8" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="507.0" cy="233.9" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="508.7" cy="223.0" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="510.8" cy="216.8" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="518.6" cy="185.3" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="531.9" cy="139.1" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="534.8" cy="143.1" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="540.1" cy="132.5" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="547.1" cy="138.2" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="554.9" cy="147.7" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="565.7" cy="137.3" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="573.2" cy="139.2" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="578.1" cy="143.7" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="583.0" cy="157.7" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="587.8" cy="160.3" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="594.1" cy="162.7" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="603.6" cy="152.7" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="607.2" cy="155.6" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="609.8" cy="170.6" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="614.6" cy="184.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="623.0" cy="171.9" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="634.0" cy="139.6" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="650.0" cy="114.9" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="665.9" cy="110.5" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="675.4" cy="112.6" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="682.1" cy="128.2" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="689.1" cy="138.1" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="695.8" cy="140.5" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="705.3" cy="138.1" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="708.7" cy="144.1" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="724.1" cy="126.8" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="733.2" cy="129.1" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="739.1" cy="125.9" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="745.6" cy="139.6" r="5" fill="var(--third)" opacity="0.8"/>
+<circle cx="748.8" cy="159.3" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="752.6" cy="173.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="756.0" cy="177.2" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="758.1" cy="180.7" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="761.0" cy="190.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="768.0" cy="166.3" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="769.9" cy="167.8" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="771.8" cy="177.1" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="774.5" cy="188.7" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="775.2" cy="218.3" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="775.8" cy="220.7" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="776.2" cy="247.0" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="776.6" cy="225.5" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="776.8" cy="246.1" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="777.1" cy="243.4" r="2.5" fill="var(--third)" opacity="0.8"/>
+<circle cx="777.3" cy="257.3" r="2.5" fill="var(--third)" opacity="0.8"/>
+<text class="s-sm" x="265.7" y="35.0">ORB 21 s，視窗 527 幀</text>
+<circle cx="82.5" cy="228.8" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="83.8" cy="220.2" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="85.9" cy="208.0" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="88.9" cy="201.3" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="92.2" cy="193.0" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="95.4" cy="177.2" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="99.0" cy="180.1" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="103.6" cy="169.6" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="106.0" cy="180.6" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="110.2" cy="184.1" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="111.4" cy="202.0" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="111.7" cy="217.7" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="111.9" cy="264.0" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="114.0" cy="247.0" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="114.8" cy="244.0" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="115.2" cy="247.7" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="115.7" cy="265.6" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="117.1" cy="252.2" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="119.4" cy="221.7" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="123.2" cy="196.0" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="125.1" cy="198.0" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="125.8" cy="206.7" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="127.5" cy="222.6" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="128.3" cy="242.8" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="130.0" cy="232.0" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="131.0" cy="232.9" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="132.3" cy="245.8" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="134.2" cy="231.1" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="134.8" cy="232.2" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="134.9" cy="245.5" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="135.1" cy="278.9" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="135.3" cy="290.7" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="135.5" cy="289.2" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="135.9" cy="279.4" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="136.3" cy="272.9" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="137.0" cy="261.7" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="138.2" cy="252.6" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="139.1" cy="242.0" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="141.4" cy="227.7" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="142.0" cy="226.8" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="142.2" cy="234.4" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="142.4" cy="277.4" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="142.5" cy="293.9" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="142.7" cy="291.1" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="142.9" cy="294.6" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="143.1" cy="293.3" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="143.3" cy="291.8" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="143.5" cy="287.9" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="143.7" cy="287.9" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="143.9" cy="289.1" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="145.0" cy="261.8" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="146.0" cy="253.0" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="146.5" cy="249.1" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="146.9" cy="258.6" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="147.9" cy="254.4" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="150.0" cy="234.1" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="152.1" cy="230.6" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="152.2" cy="242.8" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="152.4" cy="261.3" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="153.6" cy="265.8" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="153.8" cy="271.2" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="154.3" cy="263.0" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="183.0" cy="143.3" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="252.2" cy="57.6" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="254.9" cy="66.7" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="265.7" cy="86.4" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="270.7" cy="154.9" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="282.3" cy="131.6" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="288.2" cy="138.8" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="293.5" cy="137.6" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="300.9" cy="155.9" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="307.8" cy="147.3" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="315.9" cy="142.2" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="330.0" cy="122.9" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="334.0" cy="131.9" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="339.3" cy="136.6" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="343.9" cy="161.4" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="352.1" cy="151.4" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="358.9" cy="138.3" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="367.5" cy="131.7" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="371.8" cy="138.3" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="377.3" cy="148.7" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="379.2" cy="171.2" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="381.0" cy="179.7" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="382.1" cy="216.4" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="384.4" cy="210.9" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="385.9" cy="212.9" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="388.6" cy="205.2" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="390.3" cy="206.7" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="396.9" cy="168.8" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="399.2" cy="177.1" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="400.3" cy="186.7" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="401.5" cy="228.2" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="402.4" cy="247.2" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="403.2" cy="251.7" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="404.3" cy="252.2" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="405.3" cy="254.2" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="406.6" cy="247.0" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="409.1" cy="231.7" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="411.4" cy="226.6" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="416.1" cy="198.2" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="421.3" cy="155.9" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="424.9" cy="172.6" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="427.9" cy="168.6" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="430.8" cy="182.0" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="441.2" cy="154.6" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="447.1" cy="145.5" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="453.0" cy="145.9" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="457.0" cy="158.9" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="461.4" cy="165.8" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="469.4" cy="155.0" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="478.7" cy="138.3" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="488.6" cy="135.1" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="493.3" cy="140.0" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="496.7" cy="159.2" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="501.1" cy="178.5" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="503.4" cy="188.7" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="505.1" cy="198.4" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="507.9" cy="213.2" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="511.9" cy="194.3" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="530.6" cy="141.9" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="535.3" cy="135.4" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="542.0" cy="128.5" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="550.5" cy="140.1" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="557.9" cy="135.9" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="565.4" cy="143.2" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="571.8" cy="150.1" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="578.5" cy="150.6" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="584.8" cy="152.8" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="593.9" cy="141.1" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="604.5" cy="132.0" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="610.2" cy="137.5" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="619.4" cy="137.2" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="632.7" cy="129.7" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="650.7" cy="94.9" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="673.0" cy="71.6" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="687.2" cy="68.5" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="697.9" cy="85.6" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="707.8" cy="105.8" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="724.5" cy="111.5" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="735.1" cy="97.1" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="741.2" cy="105.6" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="750.2" cy="125.5" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="758.1" cy="135.7" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="761.9" cy="140.3" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="769.5" cy="148.7" r="5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="775.1" cy="163.4" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="776.2" cy="166.9" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="776.8" cy="198.4" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="777.0" cy="254.8" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="777.1" cy="272.7" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<circle cx="777.3" cy="277.7" r="2.5" fill="var(--ours)" opacity="0.8"/>
+<text class="s-sm" x="262.2" y="61.6">KLT 9 s，視窗 519 幀</text>
+<circle cx="810" cy="50" r="4" fill="var(--third)"/>
+<text class="s-sm" x="825" y="55">ORB，種子 1（247 次）</text>
+<circle cx="810" cy="80" r="4" fill="var(--ours)"/>
+<text class="s-sm" x="825" y="85">KLT，種子 1（152 次）</text>
+<text class="s-sm" x="800" y="130">大點：視窗 ≥ 100 幀</text>
+</svg>
+<figcaption>圖 13.2 — 種子 1 每一次 BA 的耗時（縱軸是對數），橫軸是它在哪一幀跑。灰色是真值顯示機體幾乎沒動的那段（step-12 §4 查過）。大點的視窗有 100 幀以上。</figcaption>
+</figure>
+<p>大部分 BA 在 10～200 ms；但第 906～924 幀的幾次，視窗有 518～530 幀，ORB 一次 18～21 s、KLT 7～9 s，ORB 那 3 次就佔了全部 BA 時間的六成。原因在 §2 的選擇：視窗是「最後 3 段裡的<em>每一幀</em>」，而機體停著時 PnP 的內點一直夠，很久才開一個關鍵幀，停著的幾百幀全進了同一個視窗。</p>
+<p>要讓一次 BA 有上限，<code>--ba-max-frames N</code> 只放 N 個位姿：關鍵幀和當下這一幀一定放，剩下的名額平均分給中間的幀：</p>
+<figure class="code" data-src="vo/src/vo.cpp" data-rev="WORKTREE"><figcaption><code>vo/src/vo.cpp:342–355</code>（工作目錄）— 關鍵幀與當下這一幀一定放，其餘平均抽</figcaption><pre data-start="342" data-hl="345,351"><code>std::vector&lt;int&gt; ba_frame_subset(const std::vector&lt;bool&gt;&amp; is_keyframe, int max_frames) {
+  const int n = static_cast&lt;int&gt;(is_keyframe.size());
+  std::vector&lt;int&gt; keep, rest;
+  for (int i = 0; i &lt; n; ++i) (is_keyframe[i] || i == n - 1 ? keep : rest).push_back(i);
+  if (max_frames &lt;= 0 || max_frames &gt;= n) {
+    keep.insert(keep.end(), rest.begin(), rest.end());
+  } else {
+    const int budget = std::max(0, max_frames - static_cast&lt;int&gt;(keep.size()));
+    const int m = static_cast&lt;int&gt;(rest.size());
+    for (int j = 0; j &lt; budget; ++j) keep.push_back(rest[static_cast&lt;int&gt;((j + 0.5) * m / budget)]);
+  }
+  std::sort(keep.begin(), keep.end());
+  return keep;
+}
+</code></pre></figure>
+<div class="out"><div class="lab">雲端容器上實跑：三批 BA 開（--ba-max-frames 0、30、4）各對同一批 BA 關，tools/compare_vo.py</div><pre>BA 設定                 ORB: ATE 中位數  變好  比值中位數    KLT: ATE 中位數  變好  比值中位數   每幀平均 ms ORB/KLT
+BA 關                       0.108 m                              0.108 m                         16.5 / 6.3
+視窗每一幀（預設）              0.083 m   5/5   0.65             0.067 m   4/5   0.64          40.3 / 26.1
+最多 30 個位姿              0.129 m   4/5   0.74             0.072 m   3/5   0.55          18.0 / 7.8
+只放關鍵幀（4 個）             0.167 m   2/5   1.52             0.082 m   2/5   1.09          15.3 / 7.3  <span class="n">3</span></pre></div>
+<ul>
+<li><b>最多 30 個位姿</b>：最長一次 BA 從 19 s 降到 0.17 s，每幀平均 ORB 18.0 ms、KLT 7.8 ms，改善少一些但還在（ORB 4/5、KLT 3/5 對變小）。ORB 的 ATE 中位數比 BA 關還高，但一對一看是 4 對變小：又一次是「中位數被組合騙」。</li>
+<li><b>只放關鍵幀</b>（<span class="n">3</span>）：改善幾乎沒了。這個追蹤器每開一個關鍵幀就<strong>整批換新地標</strong>，一個地標只被它自己的關鍵幀和那一段裡的幀看到；只放關鍵幀時，每個地標只剩兩個觀測，關鍵幀之間幾乎沒有共同的約束。BA 的效果來自「同一段裡很多幀看到同一批地標」。ORB-SLAM 的局部 BA 只放關鍵幀卻有效，是因為它的地標跨很多關鍵幀重複用（局部地圖），這裡沒有。</li>
+<li><b>預設</b>：驗收用的是先設計好、先跑的「每一幀」（<code>--ba-max-frames 0</code>），讓預設和驗收的數字一致。要即時（EuRoC 每幀 50 ms）時用 <code>--ba-max-frames 30</code>。</li>
+</ul>
+
+<h2 id="s6">6. 合成場景上 BA 沒有好處</h2>
+<p>GoogleTest 的合成場景是算圖做的：已知運動、沒有雜訊。step-11 的追蹤器在上面本來就只差 1～2 cm。把每一幀都設成關鍵幀、每一幀都跑 BA，ORB 反而漂到約 16 cm、2.25°；第 1 幀 PnP 的誤差 6.1 mm，BA 之後 10 mm。量過雙目視差沒有偏差（ORB 平均誤差 0.0004 px）。我猜是角點位置的量化或光流的系統性偏差：這種誤差不是白雜訊，最小平方的前提不成立，多個觀測一起平均也不會抵消。原因沒有驗證。所以測試只要求 BA 跑了、重投影 RMS 沒變大、不丟追蹤、誤差 &lt; 3 cm／0.5°；BA 到底有沒有用，看真實影像（§4）。</p>
+
+<h2 id="s7">7. 測試與驗收</h2>
+<p>BA 的 5 個 GoogleTest 先寫，<code>bundle_adjust</code> 放空殼時全紅。觀測是自己造的：已知的位姿與點投影出來，再擾動初值或加雜訊、外點：</p>
+<figure class="code" data-src="vo/tests/test_ba.cpp" data-rev="WORKTREE"><figcaption><code>vo/tests/test_ba.cpp:117–133</code>（工作目錄）— 外點：沒有 Huber 時位姿被拉走，有 Huber 時還在原處</figcaption><pre data-start="117" data-hl="127,131"><code>TEST(Ba, HuberLossKeepsOutliersFromPullingThePoses) {
+  std::vector&lt;Vec3&gt; pts;
+  std::vector&lt;Eigen::Isometry3d&gt; T;
+  BaProblem clean = make(6, 300, 0.5, 7, &amp;pts, &amp;T);
+  // every 10th observation in the later frames is off by 30 px
+  for (size_t i = 0; i &lt; clean.obs.size(); i += 10)
+    if (clean.obs[i].frame &gt; 0) clean.obs[i].u += 30;
+  perturb(&amp;clean, 8);
+  BaProblem plain = clean;
+  BaOptions robust, ls;
+  ls.huber_px = 0;
+  const BaSummary sr = bundle_adjust(kCam, &amp;clean, robust);
+  bundle_adjust(kCam, &amp;plain, ls);
+  const double er = max_pose_err(clean, T), el = max_pose_err(plain, T);
+  EXPECT_LT(er, 0.5 * el) &lt;&lt; "robust " &lt;&lt; er &lt;&lt; " plain " &lt;&lt; el;
+  EXPECT_GT(sr.outliers, 0);
+}
+</code></pre></figure>
+<div class="out"><div class="lab">雲端容器上實跑：build/vo/vo_tests --gtest_filter='Ba.*:Tracker.*Ba*:Tracker.SixtyFrames*:BaFrameSubset.*'，節錄每個測試的結果行</div><pre>[       OK ] Tracker.LocalBaRunsAtKeyframesAndKeepsTheTrackAccurate (2838 ms)
+[       OK ] Tracker.SixtyFramesOnAPlaneStayOnTheRightPose (1788 ms)
+[       OK ] Tracker.BaIsOffByDefault (561 ms)
+[       OK ] Tracker.BaMovesThePoseNotTheVelocity (2793 ms)
+[       OK ] Tracker.BaRunsOnlyWhereAKeyframeIsMade (653 ms)
+[       OK ] BaFrameSubset.KeepsEveryFrameWithoutACap (0 ms)
+[       OK ] BaFrameSubset.AlwaysKeepsTheKeyframesAndTheLastFrame (0 ms)
+[       OK ] BaFrameSubset.SpreadsTheRestOfTheBudgetEvenly (0 ms)
+[       OK ] Ba.RecoversPerturbedPosesAndPoints (9 ms)
+[       OK ] Ba.FixedFramesDoNotMove (2 ms)
+[       OK ] Ba.NoisyObservationsGiveAccuratePoses (10 ms)
+[       OK ] Ba.HuberLossKeepsOutliersFromPullingThePoses (43 ms)
+[       OK ] Ba.RefusesBadInput (1 ms)
+[       OK ] Ba.StereoObservationsUseTheThreeDofThreshold (0 ms)
+[  PASSED  ] 14 tests.</pre></div>
+<p>平面那一個（<code>SixtyFramesOnAPlane…</code>）修正前紅（1.37 m、1.50 m）；<code>BaFrameSubset</code> 3 個空殼時紅；追蹤器開 BA 的兩個寫的時候實作已經有了，沒有先紅。<code>compare_vo.py</code> 的 5 個 pytest 先寫，工具還沒有時 4 個紅。</p>
+<p>自審（<code>/code-review medium</code>）找到 8 條，全修，能寫測試的都先紅。最值得記的一條：BA 之後，下一幀的等速預測是「上一幀到這一幀」的運動，而這一幀被 BA 動過、上一幀沒有，預測就把 BA 的修正也當成運動帶下去（<code>BaMovesThePoseNotTheVelocity</code> 先紅：差 3.7 mm，正好是 BA 移動的量）。修法是讓上一幀跟著同一個修正移動。另外兩條：雙目點不夠、沒開成關鍵幀時不能先跑 BA（<code>BaRunsOnlyWhereAKeyframeIsMade</code>）；雙目觀測有 3 個殘差，Huber 門檻要用 3 自由度的 2.80 px。這三條都改了 BA 開的數字，所以四批全部重跑，本章的表都是重跑後的。</p>
+<div class="box"><b>對照 ROADMAP 的驗收標準</b>① ATE 改善量可歸因到 BA（同序列、同前端參數）：同一份修正後的前端、同種子、只差 BA，ORB 0.108 → 0.083 m（5/5 對變小）、KLT 0.108 → 0.067 m（4/5），過。② 其餘指標（追蹤率、每幀耗時）的變化記錄並解釋：追蹤率不變；每幀耗時中位數不變、平均變 2.4～4.1 倍，原因是懸停時視窗長到 500 多幀；限制位姿數的取捨也量了，過。</div>
+
+<h2 id="s8">8. 常見錯誤</h2>
+<div class="mistakes">
+<div><h4>拿舊的基線當對照組</h4><p><b>症狀：</b>BA 的改善看起來很大或很小。</p><p><b>後果：</b>同一個 PR 裡別的改動（這裡是 PnP 的修正）也算到 BA 頭上。</p><p><b>正解：</b>用同一份程式關掉 BA 重跑，同種子一對一比（§3、§4）。</p></div>
+<div><h4>只看 5 次的中位數</h4><p><b>症狀：</b>ORB 加上限後中位數比不做 BA 還差。</p><p><b>後果：</b>以為 BA 沒用。</p><p><b>正解：</b>看每一對的比值（§5）。</p></div>
+<div><h4>只看每幀耗時的中位數</h4><p><b>症狀：</b>BA 開了，中位數一樣 15 ms。</p><p><b>後果：</b>上機後每隔一陣子卡 20 秒。</p><p><b>正解：</b>看平均和最長的一次；BA 只在關鍵幀跑（§5）。</p></div>
+<div><h4>視窗用幀數不設上限</h4><p><b>症狀：</b>懸停之後一次 BA 跑 20 秒。</p><p><b>後果：</b>不能即時。</p><p><b>正解：</b><code>--ba-max-frames</code>（§5）。</p></div>
+<div><h4>以為局部 BA 只放關鍵幀就好</h4><p><b>症狀：</b>BA 開了，ATE 反而變大。</p><p><b>後果：</b>白花時間。</p><p><b>正解：</b>先看地標被幾幀看到；地標不跨關鍵幀重複用時，只放關鍵幀幾乎沒有約束（§5）。</p></div>
+</div>
+
+<h2 id="s9">9. 小結與下一步</h2>
+<ul>
+<li>局部 BA 把視窗裡的位姿和地標放進一個最小平方問題：雙目／單目重投影殘差、四元數流形、Huber、固定最舊的關鍵幀、Schur 補。</li>
+<li>MH_01 同前端、同種子只差 BA：ORB 0.108 → 0.083 m、KLT 0.108 → 0.067 m；追蹤率不變。</li>
+<li>代價在平均耗時：懸停時視窗長到 500 多幀，一次 BA 約 20 s；限制成 30 個位姿後最長 0.17 s，改善少一些。</li>
+<li>寫測試時找到 step-11 PnP 在平面上的另一個解，修了，對照組也換成修正後的程式。</li>
+</ul>
+<p><b>下一步（step-14）</b>：詞袋迴環與重定位。</p>
+
+<h3>自我測驗</h3>
+<details><summary>1. 為什麼要固定視窗裡最舊的關鍵幀？</summary><p>整個問題一起平移、旋轉，所有投影誤差都不變，最小平方沒有唯一解（規範自由度）；固定一個位姿就把這 6 個自由度釘住。</p></details>
+<details><summary>2. 為什麼地標在自己的關鍵幀多一維殘差？</summary><p>那一幀有右影像的觀測；右影像的 u 和左影像的 u 差的就是視差，也就是深度。少了它，BA 只剩單目的約束，尺度和深度都比較鬆。</p></details>
+<details><summary>3. 同種子比較為什麼能把改善「歸因」到 BA？</summary><p>同一個種子，RANSAC 抽的點一樣，兩條軌跡在第一次 BA 之前逐位姿相同；之後的差別只能來自 BA。不同種子比，差別裡還混了抽點的運氣。</p></details>
+<details><summary>4. 每幀耗時的中位數為什麼看不到 BA？</summary><p>BA 只在開關鍵幀的那一幀跑，大約每 15～24 幀一次；排在中間的那一幀沒有 BA。</p></details>
+<details><summary>5. 為什麼這裡只放關鍵幀的 BA 沒用？</summary><p>每開一個關鍵幀就換一批新地標，一個地標只被一段裡的幀看到；只放關鍵幀時，每個地標只剩兩個觀測，關鍵幀之間幾乎沒有共同的約束。</p></details>
+
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step12.html">← Step 12</a><span class="off">Step 14（還沒寫）→</span></nav>
+</div>
+<script>
+// Line numbers for source excerpts: line i of an excerpt shows (data-start + i),
+// i.e. the line number in the original file. Drawn with ::before, so copying
+// the code does not copy the numbers. Whole-line comments are dimmed.
+document.addEventListener("DOMContentLoaded", () => {
+  for (const pre of document.querySelectorAll("figure.code pre[data-start]")) {
+    const start = +pre.dataset.start;
+    const hl = new Set((pre.dataset.hl || "").split(",").filter(Boolean).map(Number));
+    const code = pre.querySelector("code");
+    const lines = code.innerHTML.split("\n");
+    if (lines.at(-1) === "") lines.pop();
+    code.innerHTML = lines.map((html, i) => {
+      const n = start + i;
+      const cls = "l" + (hl.has(n) ? " hl" : "");
+      const body = /^\s*#/.test(html) ? `<span class="c">${html}</span>` : html;
+      return `<span class="${cls}" data-n="${n}">${body || " "}</span>`;
+    }).join("");
+  }
+});
+
+</script>
+</body>
+</html>

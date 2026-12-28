@@ -29,7 +29,11 @@
 # Then tools/summarize_vo.py writes summary.json and summary.md.
 #
 # Usage: scripts/run_vo_euroc.sh [--runs N] [--seqs "SEQ ..."]
-#            [--frontends "orb klt mono"] [--timeout SECONDS] [--out DIR]
+#            [--frontends "orb klt mono"] [--ba-window W] [--ba-max-frames N]
+#            [--timeout SECONDS] [--out DIR]
+#   --ba-window W: step-13 local BA in vo_run (orb, klt) over the last W
+#   keyframe spans (default 0: off); mono has no BA and refuses W > 0.
+#   --ba-max-frames N: at most N poses per BA (vo_run's flag; default 0, all).
 #   --out must not hold an earlier batch: use a new one.
 #   defaults: --runs 5 --seqs MH_01_easy --frontends "orb klt"
 #             --timeout 900 --out out/vo_euroc
@@ -48,6 +52,8 @@ PY=${LEARN_SLAM_EVAL_PYTHON:-$REPO/.venv/bin/python}
 RUNS=5
 SEQS="MH_01_easy"
 FRONTENDS="orb klt"
+BA_WINDOW=0
+BA_MAX_FRAMES=0
 TIMEOUT=900
 OUT=$REPO/out/vo_euroc
 
@@ -59,6 +65,8 @@ while (($#)); do
         --runs)      [[ $# -ge 2 ]] || usage "$1 needs a value"; RUNS=$2; shift 2 ;;
         --seqs)      [[ $# -ge 2 ]] || usage "$1 needs a value"; SEQS=$2; shift 2 ;;
         --frontends) [[ $# -ge 2 ]] || usage "$1 needs a value"; FRONTENDS=$2; shift 2 ;;
+        --ba-window) [[ $# -ge 2 ]] || usage "$1 needs a value"; BA_WINDOW=$2; shift 2 ;;
+        --ba-max-frames) [[ $# -ge 2 ]] || usage "$1 needs a value"; BA_MAX_FRAMES=$2; shift 2 ;;
         --timeout)   [[ $# -ge 2 ]] || usage "$1 needs a value"; TIMEOUT=$2; shift 2 ;;
         --out)       [[ $# -ge 2 ]] || usage "$1 needs a value"; OUT=$2; shift 2 ;;
         *) usage "unknown argument '$1'" ;;
@@ -66,9 +74,17 @@ while (($#)); do
 done
 [[ $RUNS =~ ^[1-9][0-9]*$ ]] || usage "--runs must be a positive integer, got '$RUNS'"
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || usage "--timeout must be a positive integer, got '$TIMEOUT'"
+# the same ranges as vo_run (and no leading zero: bash would read it as octal)
+[[ $BA_WINDOW =~ ^(0|[1-9][0-9]*)$ && ${#BA_WINDOW} -le 3 && $BA_WINDOW -le 100 ]] ||
+    usage "--ba-window must be an integer 0..100, got '$BA_WINDOW'"
+[[ $BA_MAX_FRAMES =~ ^(0|[1-9][0-9]*)$ && ${#BA_MAX_FRAMES} -le 6 && $BA_MAX_FRAMES -le 100000 ]] ||
+    usage "--ba-max-frames must be an integer 0..100000, got '$BA_MAX_FRAMES'"
 [[ -n ${SEQS// /} ]] || usage "--seqs is empty"
 [[ -n ${FRONTENDS// /} ]] || usage "--frontends is empty"
 for f in $FRONTENDS; do [[ $f == orb || $f == klt || $f == mono ]] || usage "unknown front end '$f' (known: orb klt mono)"; done
+if [[ $BA_WINDOW -gt 0 ]]; then
+    for f in $FRONTENDS; do [[ $f != mono ]] || usage "--ba-window: the mono front end has no BA"; done
+fi
 exe_of() { if [[ $1 == mono ]]; then echo "$BUILD/mono_run"; else echo "$BUILD/vo_run"; fi; }
 align_of() { if [[ $1 == mono ]]; then echo sim3; else echo se3; fi; }
 
@@ -118,7 +134,7 @@ OUT=$(cd "$OUT" && pwd)
     echo "  \"repo_dirty\": $(if git -C "$REPO" diff --quiet HEAD -- vo vision 2>/dev/null; then printf false; else printf true; fi),"
     echo "  \"nproc\": $(nproc),"
     echo "  \"runs\": $RUNS, \"timeout_s\": $TIMEOUT,"
-    echo "  \"seqs\": \"$SEQS\", \"frontends\": \"$FRONTENDS\""
+    echo "  \"seqs\": \"$SEQS\", \"frontends\": \"$FRONTENDS\", \"ba_window\": $BA_WINDOW, \"ba_max_frames\": $BA_MAX_FRAMES"
     echo "}"
 } > "$OUT/meta.json"
 
@@ -132,6 +148,8 @@ run_one() {  # seq frontend i
     t0=$(date +%s.%N)
     local args=(--seq "$EUROC/$seq" --seed "$i" --out "$d/traj.tum")
     [[ $fe == mono ]] || args+=(--frontend "$fe")
+    [[ $BA_WINDOW -eq 0 ]] || args+=(--ba-window "$BA_WINDOW")
+    [[ $BA_MAX_FRAMES -eq 0 || $fe == mono ]] || args+=(--ba-max-frames "$BA_MAX_FRAMES")
     ( exec setsid timeout -k 10 "$TIMEOUT" "$(exe_of "$fe")" "${args[@]}" > "$d/vo.json" 2> "$d/vo.log" ) &
     PGID=$!
     wait "$PGID" || rc=$?
@@ -173,7 +191,9 @@ try:
                written_poses=vo.get("written_poses", vo["frames"]),
                segments=len(vo["segments"]) if "segments" in vo else None,
                first_pose_frame=vo.get("first_pose_frame", 0),
-               ms_per_frame_median=vo["ms_per_frame"]["median"])
+               ms_per_frame_median=vo["ms_per_frame"]["median"], ms_per_frame_mean=vo["ms_per_frame"].get("mean"),
+               ba_window=vo.get("ba_window", 0), ba_runs=vo.get("ba", {}).get("runs", 0),
+               ba_ms_mean=vo.get("ba", {}).get("ms", {}).get("mean"))
 except (OSError, ValueError, KeyError):
     pass  # a crash leaves no summary: status says so
 m = d / "metrics.json"
