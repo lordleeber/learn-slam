@@ -66,6 +66,9 @@ struct Options {
   // bag of words): at 10 m a 0.5 px disparity error is about 1 m of depth on
   // EuRoC (f 435 px, b 11 cm), enough to pull the translation; <= 0: all
   double max_depth_m = 8;
+  // mutual check: the same matches the other way (candidate pixels -> query
+  // points) must give the same relative pose within these; <= 0: off
+  double mutual_trans_m = 0.10, mutual_rot_deg = 1.0;
   int consistency = 2;            // consecutive query keyframes that must verify a match ...
   int consistency_window = 5;     // ... to keyframes this close to each other (in keyframe ids)
 };
@@ -82,6 +85,7 @@ struct Loop {
 struct Verification {
   bool ok = false;
   int matches = 0, inliers = 0;
+  bool mutual_failed = false;  // passed one way, not the other (or the two poses disagree)
   Eigen::Isometry3d T_c_q = Eigen::Isometry3d::Identity();  // query camera in the candidate camera
 };
 Verification verify(const Keyframe& query, const Keyframe& candidate, const vo::StereoRig& rig, const Options& o);

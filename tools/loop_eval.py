@@ -8,8 +8,13 @@ tools/euroc_cam_gt.py --rectify-with cam1). Times are matched to the
 nearest ground-truth pose within --max-dt-s.
 
 - a loop is correct when the measured relative pose agrees with the ground
-  truth's: translation error < --max-trans-err m and rotation error
-  < --max-rot-err deg;
+  truth's: translation error < --max-trans-err m, and the rotation error,
+  split in the ground truth's world frame (z vertical) into heading (about
+  the vertical) and tilt, < --max-yaw-err and < --max-tilt-err deg. On the
+  machine hall the ground truth's orientation is an estimate (the laser
+  tracker measures position only): step-14 found its heading drifting by up
+  to 4 deg over two minutes against both front ends' loops, while its tilt
+  is held by gravity; hence the two limits;
 - a query keyframe has an opportunity when a keyframe at least --min-gap-s
   older (the detector's own gap) is within --near-m of it with optical axes
   within --near-deg;
@@ -22,7 +27,8 @@ nearest ground-truth pose within --max-dt-s.
 
 Usage: loop_eval.py --loops loops.csv --keyframes keyframes.tum --gt gt.tum
                     --min-gap-s S --out eval.json [--max-trans-err M]
-                    [--max-rot-err DEG] [--near-m M] [--near-deg DEG] [--max-dt-s S]
+                    [--max-yaw-err DEG] [--max-tilt-err DEG] [--near-m M] [--near-deg DEG]
+                    [--max-dt-s S]
 Exit: 0 ok, 1 a bad row, 2 usage, 3 a missing file.
 """
 import argparse
@@ -75,7 +81,8 @@ def main(argv=None):
     ap.add_argument("--min-gap-s", type=float, required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--max-trans-err", type=float, default=0.2)
-    ap.add_argument("--max-rot-err", type=float, default=3.0)
+    ap.add_argument("--max-yaw-err", type=float, default=5.0)
+    ap.add_argument("--max-tilt-err", type=float, default=1.0)
     ap.add_argument("--near-m", type=float, default=1.0)
     ap.add_argument("--near-deg", type=float, default=30.0)
     ap.add_argument("--max-dt-s", type=float, default=0.01)
@@ -121,13 +128,19 @@ def main(argv=None):
                 G = np.linalg.inv(gm) @ gq
                 E = np.linalg.inv(G) @ M
                 te, re = float(np.linalg.norm(E[:3, 3])), rot_deg(E[:3, :3])
-                ok = te < a.max_trans_err and re < a.max_rot_err
+                # the same error in the world frame: the orientation the loop gives the
+                # query camera (GT of the match times the measured rotation) vs its GT
+                D = (gm[:3, :3] @ M[:3, :3]) @ gq[:3, :3].T
+                tilt = math.degrees(math.acos(max(-1.0, min(1.0, D[2, 2]))))
+                yaw = abs(math.degrees(math.atan2(D[1, 0] - D[0, 1], D[0, 0] + D[1, 1])))
+                ok = te < a.max_trans_err and yaw < a.max_yaw_err and tilt < a.max_tilt_err
                 qi = int(np.argmin(np.abs(tk - tq)))
                 if ok and abs(tk[qi] - tq) <= a.max_dt_s and qi in opp:
                     recalled.add(qi)
                 per.append({"query": int(row["query"]), "match": int(row["match"]), "t_query": tq, "t_match": tm,
                             "inliers": int(row["inliers"]), "gt_distance_m": float(np.linalg.norm(G[:3, 3])),
-                            "gt_angle_deg": rot_deg(G[:3, :3]), "trans_err_m": te, "rot_err_deg": re, "correct": ok})
+                            "gt_angle_deg": rot_deg(G[:3, :3]), "trans_err_m": te, "rot_err_deg": re, "yaw_err_deg": yaw,
+                            "tilt_err_deg": tilt, "correct": ok})
     except Fail as e:
         print(f"loop_eval: {e}", file=sys.stderr)
         return 1
@@ -137,7 +150,8 @@ def main(argv=None):
            "precision": (c / n if n else None), "keyframes": len(tk),
            "keyframes_without_gt": sum(T is None for T in Tk), "opportunities": len(opp), "recalled": len(recalled),
            "recall": (len(recalled) / len(opp) if opp else None),
-           "thresholds": {"max_trans_err_m": a.max_trans_err, "max_rot_err_deg": a.max_rot_err, "near_m": a.near_m,
+           "thresholds": {"max_trans_err_m": a.max_trans_err, "max_yaw_err_deg": a.max_yaw_err,
+                          "max_tilt_err_deg": a.max_tilt_err, "near_m": a.near_m,
                           "near_deg": a.near_deg, "min_gap_s": a.min_gap_s},
            "per_loop": per}
     Path(a.out).write_text(json.dumps(out, indent=2) + "\n")

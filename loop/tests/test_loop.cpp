@@ -102,6 +102,28 @@ TEST(Verify, RecoversTheRelativePoseAndRefusesAnotherPlace) {
   EXPECT_FALSE(verify(x, c, rig(), Options()).ok);
 }
 
+TEST(Verify, BothWaysMustAgree) {
+  // review of the first MH_01 batch: a wrong stereo depth in the candidate
+  // (here every point 15% too far, as far points with a fraction of a pixel
+  // of disparity error are) still gives a PnP with many inliers, but a pose
+  // 15% off; the same matches the other way, onto the query's points, do not
+  const Scene a(1);
+  const Eigen::Isometry3d Tc = pose(0, 0), Tq = pose(1.0, -0.3, 6);
+  Keyframe c = make_keyframe(voc(), orb_at(a, Tc), 0, 0, Tc);
+  const Keyframe q = make_keyframe(voc(), orb_at(a, Tq), 1, 1, Tq);
+  ASSERT_TRUE(verify(q, c, rig(), Options()).ok);
+  for (auto& X : c.X_c) X *= 1.15;
+  Options off;
+  off.mutual_trans_m = 0;
+  const Verification one_way = verify(q, c, rig(), off);
+  ASSERT_TRUE(one_way.ok) << one_way.inliers;
+  const Eigen::Isometry3d truth = Tc.inverse() * Tq;
+  EXPECT_GT((one_way.T_c_q.translation() - truth.translation()).norm(), 0.1);  // wrong, and it would pass alone
+  const Verification both = verify(q, c, rig(), Options());
+  EXPECT_FALSE(both.ok);
+  EXPECT_TRUE(both.mutual_failed);
+}
+
 namespace {
 // keyframes along a path, one per second; returns the accepted loops
 std::vector<Loop> run_path(const Scene& s, const std::vector<Eigen::Isometry3d>& path, LoopDetector* d) {

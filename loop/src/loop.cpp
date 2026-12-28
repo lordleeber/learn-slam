@@ -141,7 +141,22 @@ Verification pnp(const std::vector<cv::Point2f>& px, const std::vector<Eigen::Ve
 Verification verify(const Keyframe& query, const Keyframe& candidate, const vo::StereoRig& rig, const Options& o) {
   std::vector<double> depth;
   for (const auto& X : candidate.X_c) depth.push_back(X.z());
-  return pnp(query.px, candidate.X_c, match(query.desc, candidate.desc, o), depth, rig, o);
+  const auto m = match(query.desc, candidate.desc, o);
+  Verification v = pnp(query.px, candidate.X_c, m, depth, rig, o);
+  if (!v.ok || o.mutual_trans_m <= 0) return v;
+  // the other way: candidate pixels -> query points, the same matches swapped
+  std::vector<std::pair<int, int>> back;
+  for (const auto& [i, j] : m) back.push_back({j, i});
+  std::vector<double> qdepth;
+  for (const auto& X : query.X_c) qdepth.push_back(X.z());
+  const Verification w = pnp(candidate.px, query.X_c, back, qdepth, rig, o);
+  const Eigen::Isometry3d d = v.T_c_q * w.T_c_q;  // T_c_q * T_q_c: identity when they agree
+  const double rot = Eigen::AngleAxisd(d.rotation()).angle() * 180 / M_PI;
+  if (!w.ok || d.translation().norm() > o.mutual_trans_m || rot > o.mutual_rot_deg) {
+    v.ok = false;
+    v.mutual_failed = true;
+  }
+  return v;
 }
 
 LoopDetector::LoopDetector(std::shared_ptr<const Vocabulary> voc, const vo::StereoRig& rig, const Options& o)

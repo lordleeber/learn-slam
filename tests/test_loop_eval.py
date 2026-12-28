@@ -73,14 +73,26 @@ def test_correct_and_wrong_loops_give_precision_and_recall(tmp_path):
     assert r["recalled"] == 1 and abs(r["recall"] - 1 / 12) < 1e-12
 
 
-def test_a_rotation_error_makes_a_loop_wrong(tmp_path):
+def test_heading_and_tilt_are_judged_apart(tmp_path):
+    # the machine hall's ground-truth orientation is an estimate (the laser tracker
+    # measures position): its heading (about the vertical) drifts, its tilt does not,
+    # so the two parts of the rotation error get their own limits
     gt_square(tmp_path)
-    write_loops(tmp_path / "loops.csv", [(25, 5, 150, 110, (0.0, 0.1, 0.0), quat_z(5))])
-    assert tool(tmp_path, "--max-rot-err", "3").returncode == 0
+    write_loops(tmp_path / "loops.csv", [(25, 5, 150, 110, (0.0, 0.1, 0.0), quat_z(4))])
+    assert tool(tmp_path, "--max-yaw-err", "3").returncode == 0
     r = json.loads((tmp_path / "eval.json").read_text())
-    assert r["correct"] == 0 and abs(r["per_loop"][0]["rot_err_deg"] - 5) < 1e-6
-    assert tool(tmp_path, "--max-rot-err", "6").returncode == 0
+    [l] = r["per_loop"]
+    assert r["correct"] == 0 and abs(l["yaw_err_deg"] - 4) < 1e-6 and l["tilt_err_deg"] < 1e-6
+    assert abs(l["rot_err_deg"] - 4) < 1e-6
+    assert tool(tmp_path, "--max-yaw-err", "5").returncode == 0
     assert json.loads((tmp_path / "eval.json").read_text())["correct"] == 1
+    a = math.radians(2) / 2  # 2 deg about x: tilt
+    write_loops(tmp_path / "loops.csv", [(25, 5, 150, 110, (0.0, 0.1, 0.0), (math.sin(a), 0.0, 0.0, math.cos(a)))])
+    assert tool(tmp_path, "--max-yaw-err", "5", "--max-tilt-err", "1").returncode == 0
+    r = json.loads((tmp_path / "eval.json").read_text())
+    [l] = r["per_loop"]
+    assert r["correct"] == 0 and abs(l["tilt_err_deg"] - 2) < 1e-6 and l["yaw_err_deg"] < 1e-6
+    assert r["thresholds"]["max_yaw_err_deg"] == 5 and r["thresholds"]["max_tilt_err_deg"] == 1
 
 
 def test_no_loops_gives_no_precision(tmp_path):
