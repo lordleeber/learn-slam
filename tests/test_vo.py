@@ -51,7 +51,7 @@ def test_gtest_suite_passes(built, tmp_path):
     cases = list(ET.parse(xml).getroot().iter("testcase"))
     failed = [c.get("classname") + "." + c.get("name") for c in cases if c.find("failure") is not None]
     assert p.returncode == 0 and not failed, f"failed: {failed}\n{p.stdout[-3000:]}"
-    assert len(cases) == 6  # the exact count: a test that disappears is noticed
+    assert len(cases) == 7  # the exact count: a test that disappears is noticed
 
 
 @need_build
@@ -355,3 +355,56 @@ def test_relative_motion_missing_estimate_pose_exits_3(tmp_path):
     p = run([sys.executable, TOOLS / "relative_motion.py", "--est", est, "--ref", ref, "--frames", frames,
              "--pairs", "0:3"])
     assert p.returncode == 3 and "no estimate pose" in p.stderr
+
+
+# ---- self-review (code-review medium) ----------------------------------------
+def test_relative_motion_zero_translation_is_nan_not_zero(tmp_path):
+    stamps, xyz, quat = helix(n=400, rate_hz=200.0)
+    ref = tmp_path / "ref.tum"
+    _write_tum(ref, stamps, xyz, quat)
+    frames = tmp_path / "data.csv"
+    cam = stamps[::10]
+    frames.write_text("".join(f"{int(t)},x.png\n" for t in cam))
+    est_xyz = xyz[::10].copy()
+    est_xyz[15] = est_xyz[5]  # the estimate did not move between frames 5 and 15
+    est = tmp_path / "est.tum"
+    _write_tum(est, cam, est_xyz, quat[::10])
+    p = run([sys.executable, TOOLS / "relative_motion.py", "--est", est, "--ref", ref, "--frames", frames,
+             "--pairs", "5:15"])
+    assert p.returncode == 0, p.stderr
+    x = json.loads(p.stdout)["pairs"][0]
+    assert x["t_norm_est_m"] == 0 and math.isnan(x["t_direction_error_deg"])
+
+
+def test_missing_cam0_sensor_yaml_points_to_fetch_script(bench):
+    (bench["root"] / "euroc" / "MH_01_easy" / "mav0" / "cam0" / "sensor.yaml").unlink()
+    p = go(bench)
+    assert p.returncode == 1 and "fetch_euroc.sh MH_01_easy" in p.stderr, p.stderr
+    assert not (bench["out"] / "meta.json").exists()
+
+
+def test_evaluation_that_writes_no_metrics_is_eval_failed(bench, tmp_path):
+    py = tmp_path / "py"
+    py.write_text(f"#!/usr/bin/env bash\n[[ $1 == */eval_traj.py ]] && exit 0\nexec {sys.executable} \"$@\"\n")
+    py.chmod(0o755)
+    env = dict(bench["env"], LEARN_SLAM_EVAL_PYTHON=str(py))
+    p = run(["bash", SCRIPT, "--out", bench["out"], "--runs", "1", "--frontends", "orb"], env=env)
+    assert p.returncode == 0, p.stdout + p.stderr
+    c = row(summary(bench), "orb")
+    assert c["statuses"] == {"eval_failed": 1} and c["failed"] == 1 and not c["never_lost"]
+
+
+def test_leftover_check_treats_the_build_path_as_text_not_a_pattern(bench, tmp_path):
+    # VO_BUILD with a '.': as a regex it would also match this unrelated process
+    build = tmp_path / "b.ild"
+    shutil.copytree(bench["env"]["VO_BUILD"], build)
+    decoy = f"{tmp_path}/bxild/vo_run --decoy {bench['marker']}"
+    d = subprocess.Popen(["bash", "-c", f'exec -a "{decoy}" sleep 60'])
+    try:
+        time.sleep(0.3)
+        env = dict(bench["env"], VO_BUILD=str(build))
+        p = run(["bash", SCRIPT, "--out", bench["out"], "--runs", "1", "--frontends", "orb"], env=env)
+        assert p.returncode == 0 and "pgrep: no process left behind" in p.stdout, p.stdout + p.stderr
+    finally:
+        d.kill()
+        d.wait()

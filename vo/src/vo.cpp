@@ -216,13 +216,8 @@ FrameResult Tracker::process(std::int64_t t, const cv::Mat& left, const cv::Mat&
         cv::BFMatcher m(cv::NORM_HAMMING);
         std::vector<std::vector<cv::DMatch>> knn;
         m.knnMatch(descriptors_, d, knn, 2);
-        std::vector<int> used(kp.size(), -1);
-        for (const auto& k : knn) {
-          if (k.empty() || k[0].distance > 50 || (k.size() > 1 && k[0].distance > 0.8f * k[1].distance)) continue;
-          if (used[k[0].trainIdx] >= 0) continue;  // one landmark per keypoint
-          used[k[0].trainIdx] = k[0].queryIdx;
-          idx.push_back(k[0].queryIdx), px.push_back(kp[k[0].trainIdx].pt);
-        }
+        for (const auto& [q, t] : unique_matches(knn, static_cast<int>(kp.size()), 50.f, 0.8f))
+          idx.push_back(q), px.push_back(kp[t].pt);
       }
     }
   }
@@ -292,6 +287,23 @@ FrameResult Tracker::process(std::int64_t t, const cv::Mat& left, const cv::Mat&
 
 double rotation_error_deg(const Mat3& R, const Mat3& R_true) {
   return Eigen::AngleAxisd(R.transpose() * R_true).angle() * 180.0 / M_PI;
+}
+
+std::vector<std::pair<int, int>> unique_matches(const std::vector<std::vector<cv::DMatch>>& knn, int n_train,
+                                                float max_dist, float ratio) {
+  std::vector<int> query_of(static_cast<size_t>(n_train), -1);
+  std::vector<float> dist_of(static_cast<size_t>(n_train), 0.f);
+  for (const auto& k : knn) {
+    if (k.empty() || k[0].distance > max_dist || (k.size() > 1 && k[0].distance > ratio * k[1].distance)) continue;
+    const int t = k[0].trainIdx;
+    if (t < 0 || t >= n_train) continue;
+    if (query_of[t] < 0 || k[0].distance < dist_of[t]) query_of[t] = k[0].queryIdx, dist_of[t] = k[0].distance;
+  }
+  std::vector<std::pair<int, int>> out;
+  for (int t = 0; t < n_train; ++t)
+    if (query_of[t] >= 0) out.emplace_back(query_of[t], t);
+  std::sort(out.begin(), out.end());
+  return out;
 }
 
 }  // namespace learn_slam::vo

@@ -9,7 +9,8 @@ cam0/data.csv, the motion of frame j seen from frame i,
     T_ij = T_w_i^-1 T_w_j,
 in the estimate and in the reference, compared directly (a relative
 motion needs no alignment: both are expressed in camera i):
-  - translation direction error [deg] (the angle between the two t_ij),
+  - translation direction error [deg] (the angle between the two t_ij;
+    NaN when either has length 0),
   - rotation error [deg] (the angle of R_ij_est^T R_ij_ref),
   - |t_ij| of both [m].
 Stamps are matched exactly (nanoseconds) in the estimate; the reference is
@@ -91,7 +92,10 @@ def pose_at(traj, t, exact):
 
 
 def angle_deg(a, b):
-    c = np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b))
+    na, nb = np.linalg.norm(a), np.linalg.norm(b)
+    if na == 0 or nb == 0:
+        return float("nan")  # no direction to compare: never a perfect 0
+    c = np.dot(a, b) / (na * nb)
     return math.degrees(math.acos(max(-1.0, min(1.0, c))))
 
 

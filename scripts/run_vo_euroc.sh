@@ -63,7 +63,7 @@ for f in $FRONTENDS; do [[ $f == orb || $f == klt ]] || usage "unknown front end
 # ---- inputs -----------------------------------------------------------------
 [[ -x $BUILD/vo_run ]] || die "missing $BUILD/vo_run; run scripts/build_vo.sh"
 for s in $SEQS; do
-    for f in state_groundtruth_estimate0/data.csv cam0/data.csv cam1/data.csv cam1/sensor.yaml; do
+    for f in state_groundtruth_estimate0/data.csv cam0/data.csv cam0/sensor.yaml cam1/data.csv cam1/sensor.yaml; do
         [[ -s $EUROC/$s/mav0/$f ]] || die "EuRoC $s: $f not found under $EUROC; run scripts/fetch_euroc.sh $s"
     done
 done
@@ -102,7 +102,8 @@ OUT=$(cd "$OUT" && pwd)
     echo "{"
     echo "  \"date_utc\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\","
     echo "  \"repo_commit\": \"$(git -C "$REPO" rev-parse HEAD 2>/dev/null || printf unknown)\","
-    echo "  \"repo_dirty\": $(if git -C "$REPO" diff --quiet HEAD -- vo 2>/dev/null; then printf false; else printf true; fi),"
+    # vo_run compiles vo/ and step-9's vision/ (vo/CMakeLists.txt)
+    echo "  \"repo_dirty\": $(if git -C "$REPO" diff --quiet HEAD -- vo vision 2>/dev/null; then printf false; else printf true; fi),"
     echo "  \"nproc\": $(nproc),"
     echo "  \"runs\": $RUNS, \"timeout_s\": $TIMEOUT,"
     echo "  \"seqs\": \"$SEQS\", \"frontends\": \"$FRONTENDS\""
@@ -151,7 +152,9 @@ try:
 except (OSError, ValueError, KeyError):
     pass  # a crash leaves no summary: status says so
 m = d / "metrics.json"
-if status == "ok" and m.exists():
+if status == "ok" and not m.exists():
+    status = rec["status"] = "eval_failed"  # exit 0 but nothing to read: no ATE behind "ok"
+if status == "ok":
     met = json.loads(m.read_text())
     rec.update(ate_rmse_m=met["ate"]["rmse"], ate_median_m=met["ate"]["median"],
                rpe_rmse_m=met["rpe"]["rmse"], n_matched=met["n_matched"])
@@ -177,7 +180,12 @@ done
 "$PY" "$REPO/tools/summarize_vo.py" --out-dir "$OUT"
 
 left=${LEFT[*]:-}
-if pgrep -f "^$BUILD/vo_run " >/dev/null 2>&1; then left+=" (vo_run still running)"; fi
+# a command line that STARTS with our vo_run (how run_one starts it), compared
+# as text: the build path may hold regex characters
+if pgrep -af -- vo_run 2>/dev/null \
+    | awk -v p="$BUILD/vo_run " '{ c = substr($0, index($0, " ") + 1) } index(c, p) == 1 { f = 1 } END { exit !f }'; then
+    left+=" (vo_run still running)"
+fi
 [[ -z $left ]] || die "processes left behind in process group(s):$left"
 echo "pgrep: no process left behind"
 echo "done: $OUT/summary.md"

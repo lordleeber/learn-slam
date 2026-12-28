@@ -206,3 +206,19 @@ TEST(Vo, NamesAndErrors) {
   EXPECT_NEAR(rotation_error_deg(Eigen::AngleAxisd(0.1, Vec3::UnitX()).toRotationMatrix(), Mat3::Identity()),
               0.1 * 180 / M_PI, 1e-9);
 }
+
+TEST(Vo, OneLandmarkPerKeypointKeepsTheClosest) {
+  // two landmarks claim keypoint 50: the closer one (query 10, distance 12) wins
+  // even though query 3 (distance 45) comes first
+  std::vector<std::vector<cv::DMatch>> knn = {
+      {}, {}, {}, {cv::DMatch(3, 50, 45.f), cv::DMatch(3, 7, 60.f)}, {}, {}, {}, {}, {}, {},
+      {cv::DMatch(10, 50, 12.f), cv::DMatch(10, 8, 40.f)}, {cv::DMatch(11, 9, 20.f)}};
+  const auto m = unique_matches(knn, 60, 50.f, 0.8f);
+  ASSERT_EQ(m.size(), 2u);
+  EXPECT_EQ(m[0], std::make_pair(10, 50));
+  EXPECT_EQ(m[1], std::make_pair(11, 9));
+  // the ratio test and the distance limit still apply
+  std::vector<std::vector<cv::DMatch>> amb = {{cv::DMatch(0, 1, 30.f), cv::DMatch(0, 2, 31.f)},
+                                               {cv::DMatch(1, 3, 51.f)}};
+  EXPECT_TRUE(unique_matches(amb, 4, 50.f, 0.8f).empty());
+}

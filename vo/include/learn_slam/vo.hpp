@@ -99,6 +99,13 @@ class Tracker {
 };
 
 // angle of R^T R_true, degrees
+// Frame-to-keyframe ORB association: from knn (k = 2) matches of landmark
+// descriptors (query) to new keypoints (train), keep those under max_dist
+// that pass the ratio test, at most one landmark per keypoint (the closest).
+// Returns (query, train) pairs sorted by query. (Exposed for its test.)
+std::vector<std::pair<int, int>> unique_matches(const std::vector<std::vector<cv::DMatch>>& knn, int n_train,
+                                                float max_dist, float ratio);
+
 double rotation_error_deg(const Mat3& R, const Mat3& R_true);
 
 }  // namespace learn_slam::vo
