@@ -151,13 +151,13 @@ summary{cursor:pointer;font-weight:600}
 <tr><td>重定位</td><td>只有一張影像、沒有前一幀的位姿，問它在已知地圖的哪裡</td><td>§6：MH_02 在 MH_01 的地圖裡</td></tr>
 </table></div></div>
 
-<div class="box"><b>這一章停在哪個版本</b>step-14 的合併 commit <code>MERGE7</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout MERGE7</code>。</div>
+<div class="box"><b>這一章停在哪個版本</b>step-14 的合併 commit <code>eaa511d</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout eaa511d</code>。</div>
 
 <div class="box warn"><b>這一章的數字是在哪台機器量的</b>和前幾章同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、沒有 GPU），g++ 13.3.0、OpenCV 4.6.0（apt）、Ceres 2.2 與 GTSAM 4.3（<code>third_party/install</code>）。DBoW2 和 <code>ORBvoc.txt</code> 用 step-2 下載的 ORB-SLAM3 原始碼裡附的那份；MH_02 從 step-1 已經下載的機房壓縮檔解出來。沒有裝新東西。</div>
 
 <h2 id="s1">1. 詞袋：一張影像變成一個稀疏向量</h2>
 <p>ORB-SLAM3 附了一棵用大量影像訓練好的 ORB 詞彙樹（每個節點 10 個分支、6 層，最多約 100 萬個字；文字檔 145 MB，讀一次約 4 秒）。每個關鍵幀，迴環模組另外算一份 1500 個特徵的 ORB 雙目點（step-11 的 <code>stereo_points</code>），把描述子丟進詞彙樹：</p>
-<figure class="code" data-src="loop/src/loop.cpp" data-rev="WORKTREE"><figcaption><code>loop/src/loop.cpp:55–67</code>（工作目錄）— 關鍵幀：像素、相機座標的 3D 點、描述子、詞袋向量</figcaption><pre data-start="55" data-hl="61,63"><code>Keyframe make_keyframe(const Vocabulary&amp; voc, const vo::StereoFeatures&amp; orb, int id, std::int64_t t,
+<figure class="code" data-src="loop/src/loop.cpp" data-rev="eaa511d61d6172989a494a981d705bae8260d987"><figcaption><code>loop/src/loop.cpp:55–67</code>（eaa511d）— 關鍵幀：像素、相機座標的 3D 點、描述子、詞袋向量</figcaption><pre data-start="55" data-hl="61,63"><code>Keyframe make_keyframe(const Vocabulary&amp; voc, const vo::StereoFeatures&amp; orb, int id, std::int64_t t,
                        const Eigen::Isometry3d&amp; T_w_c) {
   if (orb.descriptors.rows != static_cast&lt;int&gt;(orb.points.size()))
     throw std::invalid_argument("make_keyframe: need ORB stereo points (one descriptor per point)");
@@ -174,7 +174,7 @@ double bow_score(const Vocabulary&amp; voc, const Keyframe&amp; a, const Keyfram
 <p>兩個向量的分數（L1 距離換算，0～1）越高越像。分數本身沒有絕對意義：滿是紋理的畫面和誰都有點像，空白的牆和誰都不像，所以下一節的門檻是<em>相對的</em>。</p>
 
 <h2 id="s2">2. 候選：夠久以前、夠像、前 3 名</h2>
-<figure class="code" data-src="loop/src/loop.cpp" data-rev="WORKTREE"><figcaption><code>loop/src/loop.cpp:177–216</code>（工作目錄）— 20 秒以前、分數 ≥ 0.3 × 和前一個關鍵幀的分數、前 3 名逐一驗證；連續兩個關鍵幀都驗證到相近的候選才收</figcaption><pre data-start="177" data-hl="187,189,194,210"><code>std::optional&lt;Loop&gt; LoopDetector::process(Keyframe kf) {
+<figure class="code" data-src="loop/src/loop.cpp" data-rev="eaa511d61d6172989a494a981d705bae8260d987"><figcaption><code>loop/src/loop.cpp:177–216</code>（eaa511d）— 20 秒以前、分數 ≥ 0.3 × 和前一個關鍵幀的分數、前 3 名逐一驗證；連續兩個關鍵幀都驗證到相近的候選才收</figcaption><pre data-start="177" data-hl="187,189,194,210"><code>std::optional&lt;Loop&gt; LoopDetector::process(Keyframe kf) {
   kf.id = static_cast&lt;int&gt;(kfs_.size());
   std::optional&lt;Loop&gt; found;
   int verified_match = -1;
@@ -224,7 +224,7 @@ double bow_score(const Vocabulary&amp; voc, const Keyframe&amp; a, const Keyfram
 
 <h2 id="s3">3. 幾何驗證：PnP、只用 8 m 內的點、兩個方向都要對</h2>
 <p>詞袋只說「像」，不說「多像、在哪」。候選關鍵幀有雙目算出的 3D 點，查詢關鍵幀有像素：配對描述子、做 PnP RANSAC，就得到兩個相機之間的相對位姿，內點夠多（≥ 50）才算數：</p>
-<figure class="code" data-src="loop/src/loop.cpp" data-rev="WORKTREE"><figcaption><code>loop/src/loop.cpp:94–103</code>（工作目錄）— 候選上 8 m 以外的點不用</figcaption><pre data-start="94" data-hl="100"><code>Verification pnp(const std::vector&lt;cv::Point2f&gt;&amp; px, const std::vector&lt;Eigen::Vector3d&gt;&amp; X,
+<figure class="code" data-src="loop/src/loop.cpp" data-rev="eaa511d61d6172989a494a981d705bae8260d987"><figcaption><code>loop/src/loop.cpp:94–103</code>（eaa511d）— 候選上 8 m 以外的點不用</figcaption><pre data-start="94" data-hl="100"><code>Verification pnp(const std::vector&lt;cv::Point2f&gt;&amp; px, const std::vector&lt;Eigen::Vector3d&gt;&amp; X,
                  const std::vector&lt;std::pair&lt;int, int&gt;&gt;&amp; m_all, const std::vector&lt;double&gt;&amp; depth,
                  const vo::StereoRig&amp; rig, const Options&amp; o) {
   Verification v;
@@ -236,7 +236,7 @@ double bow_score(const Vocabulary&amp; voc, const Keyframe&amp; a, const Keyfram
   std::vector&lt;cv::Point3f&gt; obj;
 </code></pre></figure>
 <p>第一版沒有這一行。MH_01 上出現了內點一百多個、位置卻差 0.5～1.4 m 的錯迴環：機房很深，遠處的點雙目視差只有幾個像素，10 m 處 0.5 px 的視差誤差就是約 1 m 的深度。點的深度錯了，PnP 解出的位置跟著錯，但重投影誤差照樣小（點和相機一起錯）。限制 8 m 之後還剩 0.39～0.44 m 的錯（ORB 種子 1 的第 206、207 個關鍵幀）。於是再加一道：<strong>反過來再解一次</strong>，用查詢的 3D 點和候選的像素，兩個位姿要對得上：</p>
-<figure class="code" data-src="loop/src/loop.cpp" data-rev="WORKTREE"><figcaption><code>loop/src/loop.cpp:150–169</code>（工作目錄）— 兩個方向的位姿差 < 0.10 m、< 1° 才算驗證過</figcaption><pre data-start="150" data-hl="150,151,152,153,154,155,156,157,158,159,160,161,162,163,164,165,166,167,168,169"><code>Verification verify(const Keyframe&amp; query, const Keyframe&amp; candidate, const vo::StereoRig&amp; rig, const Options&amp; o) {
+<figure class="code" data-src="loop/src/loop.cpp" data-rev="eaa511d61d6172989a494a981d705bae8260d987"><figcaption><code>loop/src/loop.cpp:150–169</code>（eaa511d）— 兩個方向的位姿差 < 0.10 m、< 1° 才算驗證過</figcaption><pre data-start="150" data-hl="150,151,152,153,154,155,156,157,158,159,160,161,162,163,164,165,166,167,168,169"><code>Verification verify(const Keyframe&amp; query, const Keyframe&amp; candidate, const vo::StereoRig&amp; rig, const Options&amp; o) {
   std::vector&lt;double&gt; depth;
   for (const auto&amp; X : candidate.X_c) depth.push_back(X.z());
   const auto m = match(query.desc, candidate.desc, o);
@@ -261,7 +261,7 @@ double bow_score(const Vocabulary&amp; voc, const Keyframe&amp; a, const Keyfram
 
 <h2 id="s4">4. 位姿圖：一次把漂移拉回來</h2>
 <p>序列跑完後，每個關鍵幀是一個 Pose3 變數；相鄰關鍵幀之間的 VO 相對運動、每個迴環的相對位姿各是一條邊。和 step-8 一樣交給 GTSAM 的 LM：</p>
-<figure class="code" data-src="loop/src/loop.cpp" data-rev="WORKTREE"><figcaption><code>loop/src/loop.cpp:230–259</code>（工作目錄）— VO 邊 σ 0.01 rad、0.02 m；迴環邊 σ 0.02 rad、0.05 m 加 Huber；第一個關鍵幀固定</figcaption><pre data-start="230" data-hl="245,253,258"><code>GraphResult optimize_pose_graph(const std::vector&lt;Eigen::Isometry3d&gt;&amp; T_w_c, const std::vector&lt;Loop&gt;&amp; loops,
+<figure class="code" data-src="loop/src/loop.cpp" data-rev="eaa511d61d6172989a494a981d705bae8260d987"><figcaption><code>loop/src/loop.cpp:230–259</code>（eaa511d）— VO 邊 σ 0.01 rad、0.02 m；迴環邊 σ 0.02 rad、0.05 m 加 Huber；第一個關鍵幀固定</figcaption><pre data-start="230" data-hl="245,253,258"><code>GraphResult optimize_pose_graph(const std::vector&lt;Eigen::Isometry3d&gt;&amp; T_w_c, const std::vector&lt;Loop&gt;&amp; loops,
                                 const GraphOptions&amp; o) {
   const int n = static_cast&lt;int&gt;(T_w_c.size());
   for (const Loop&amp; l : loops)
@@ -596,7 +596,7 @@ query match | ORB-SLAM3 vs GT (median, min-max over 15 runs) | ORB-SLAM3 vs our 
   239   123 | 3.61 (3.59-3.64) | 0.23</pre></div>
 <p>ORB-SLAM3 和真值也差 3.6～3.9°，和我們的迴環只差 0.05～0.36°。兩個獨立的視覺系統彼此一致、和真值不一致。再看真值怎麼來的：機房的真值<em>位置</em>是雷射追蹤儀量的（bag 裡只有 <code>/leica/position</code>），<em>姿態</em>是估出來的。所以推論是真值的航向在漂。反證也要記：用真值給的陀螺偏差去積分陀螺，結果和真值比較近（差 1.6～2.4°）、和迴環差 3.8～4.6°；但真值的姿態本來就是用這顆 IMU 估的，這個比較不獨立。兩個視覺系統用同一份相機標定，標定讓兩者一起偏的可能也沒有排除。</p>
 <p>於是條件改成位置 &lt; 0.2 m、傾斜 &lt; 1°、航向 &lt; 5°：</p>
-<figure class="code" data-src="tools/loop_eval.py" data-rev="WORKTREE"><figcaption><code>tools/loop_eval.py:134–137</code>（工作目錄）— 迴環給查詢相機的姿態（候選的真值乘上量到的旋轉）對查詢的真值，拆成傾斜與航向</figcaption><pre data-start="134" data-hl="135,136,137"><code>                D = (gm[:3, :3] @ M[:3, :3]) @ gq[:3, :3].T
+<figure class="code" data-src="tools/loop_eval.py" data-rev="eaa511d61d6172989a494a981d705bae8260d987"><figcaption><code>tools/loop_eval.py:134–137</code>（eaa511d）— 迴環給查詢相機的姿態（候選的真值乘上量到的旋轉）對查詢的真值，拆成傾斜與航向</figcaption><pre data-start="134" data-hl="135,136,137"><code>                D = (gm[:3, :3] @ M[:3, :3]) @ gq[:3, :3].T
                 tilt = math.degrees(math.acos(max(-1.0, min(1.0, D[2, 2]))))
                 yaw = abs(math.degrees(math.atan2(D[1, 0] - D[0, 1], D[0, 0] + D[1, 1])))
                 ok = te &lt; a.max_trans_err and yaw &lt; a.max_yaw_err and tilt &lt; a.max_tilt_err
@@ -606,7 +606,7 @@ query match | ORB-SLAM3 vs GT (median, min-max over 15 runs) | ORB-SLAM3 vs our 
 
 <h2 id="s6">6. 重定位：MH_01 的地圖、MH_02 的影像</h2>
 <p><code>loop_run</code> 跑完把修正後的關鍵幀存成地圖（位姿、像素、3D 點、描述子）。<code>reloc_run</code> 讀地圖，對 MH_02 每 10 幀做一次：詞袋前 3 名，各自做和迴環一樣的雙向驗證：</p>
-<figure class="code" data-src="loop/src/loop.cpp" data-rev="WORKTREE"><figcaption><code>loop/src/loop.cpp:362–383</code>（工作目錄）— 和迴環同一套雙向驗證，再從候選相機搬到地圖座標</figcaption><pre data-start="362" data-hl="362,363,364,365,366,367,368,369,370,371,372,373,374,375,376,377,378,379,380,381,382,383"><code>Relocalisation relocalise(const Vocabulary&amp; voc, const std::vector&lt;Keyframe&gt;&amp; map, const Keyframe&amp; query,
+<figure class="code" data-src="loop/src/loop.cpp" data-rev="eaa511d61d6172989a494a981d705bae8260d987"><figcaption><code>loop/src/loop.cpp:362–383</code>（eaa511d）— 和迴環同一套雙向驗證，再從候選相機搬到地圖座標</figcaption><pre data-start="362" data-hl="362,363,364,365,366,367,368,369,370,371,372,373,374,375,376,377,378,379,380,381,382,383"><code>Relocalisation relocalise(const Vocabulary&amp; voc, const std::vector&lt;Keyframe&gt;&amp; map, const Keyframe&amp; query,
                           const vo::StereoRig&amp; rig, const Options&amp; o) {
   Relocalisation r;
   std::vector&lt;std::pair&lt;double, int&gt;&gt; cand;
@@ -699,7 +699,7 @@ KLT     5  304   196    191    1   0.040 m   0.44 m    33.4 ms    4.19 s（3.85 
 
 <h2 id="s9">9. 測試與驗收</h2>
 <p>GoogleTest 用 step-11 的算圖場景（已知運動）：介面先寫好、實作放空殼時 9 個全紅；雙向檢查的測試（候選的點放大 1.15 倍，單向會過、雙向要擋）在加雙向之前紅；重定位也要雙向、不動 OpenCV 全域亂數的兩個是自審加的，修正前紅。</p>
-<figure class="code" data-src="loop/tests/test_loop.cpp" data-rev="WORKTREE"><figcaption><code>loop/tests/test_loop.cpp:105–125</code>（工作目錄）— 候選的點全部放大 15%：單向 PnP 照樣有很多內點，雙向要擋掉</figcaption><pre data-start="105" data-hl="115,124"><code>TEST(Verify, BothWaysMustAgree) {
+<figure class="code" data-src="loop/tests/test_loop.cpp" data-rev="eaa511d61d6172989a494a981d705bae8260d987"><figcaption><code>loop/tests/test_loop.cpp:105–125</code>（eaa511d）— 候選的點全部放大 15%：單向 PnP 照樣有很多內點，雙向要擋掉</figcaption><pre data-start="105" data-hl="115,124"><code>TEST(Verify, BothWaysMustAgree) {
   // review of the first MH_01 batch: a wrong stereo depth in the candidate
   // (here every point 15% too far, as far points with a fraction of a pixel
   // of disparity error are) still gives a PnP with many inliers, but a pose
