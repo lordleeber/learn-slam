@@ -74,8 +74,11 @@ while (($#)); do
 done
 [[ $RUNS =~ ^[1-9][0-9]*$ ]] || usage "--runs must be a positive integer, got '$RUNS'"
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || usage "--timeout must be a positive integer, got '$TIMEOUT'"
-[[ $BA_WINDOW =~ ^[0-9]+$ ]] || usage "--ba-window must be a non-negative integer, got '$BA_WINDOW'"
-[[ $BA_MAX_FRAMES =~ ^[0-9]+$ ]] || usage "--ba-max-frames must be a non-negative integer, got '$BA_MAX_FRAMES'"
+# the same ranges as vo_run (and no leading zero: bash would read it as octal)
+[[ $BA_WINDOW =~ ^(0|[1-9][0-9]*)$ && ${#BA_WINDOW} -le 3 && $BA_WINDOW -le 100 ]] ||
+    usage "--ba-window must be an integer 0..100, got '$BA_WINDOW'"
+[[ $BA_MAX_FRAMES =~ ^(0|[1-9][0-9]*)$ && ${#BA_MAX_FRAMES} -le 6 && $BA_MAX_FRAMES -le 100000 ]] ||
+    usage "--ba-max-frames must be an integer 0..100000, got '$BA_MAX_FRAMES'"
 [[ -n ${SEQS// /} ]] || usage "--seqs is empty"
 [[ -n ${FRONTENDS// /} ]] || usage "--frontends is empty"
 for f in $FRONTENDS; do [[ $f == orb || $f == klt || $f == mono ]] || usage "unknown front end '$f' (known: orb klt mono)"; done

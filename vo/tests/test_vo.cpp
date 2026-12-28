@@ -278,8 +278,9 @@ TEST(Tracker, SixtyFramesOnAPlaneStayOnTheRightPose) {
   }
 }
 
-TEST(Tracker, BaOffIsTheStep11Tracker) {
-  // ba_window = 0 (the default) must not change a single pose
+TEST(Tracker, BaIsOffByDefault) {
+  // ba_window = 0 (the default) must not change a single pose; note that BA
+  // off is the step-13 tracker (with the planar PnP fix), not step-11's
   const Scene s;
   const StereoRig rig = rectified_rig(kF, kCx, kCy, kB, kW, kH);
   Options off;
@@ -320,4 +321,56 @@ TEST(BaFrameSubset, SpreadsTheRestOfTheBudgetEvenly) {
   int gap = 0;
   for (size_t i = 1; i < s.size(); ++i) gap = std::max(gap, s[i] - s[i - 1]);
   EXPECT_LE(gap, 60);  // 10 frames spread over 500: no hole of 100+ left
+}
+
+TEST(Tracker, BaMovesThePoseNotTheVelocity) {
+  // review of step-13: after a BA the next prediction must carry the PnP
+  // frame-to-frame motion (previous frame -> this frame before the BA), not
+  // that motion plus the BA's correction of this frame
+  const Scene s;
+  const StereoRig rig = rectified_rig(kF, kCx, kCy, kB, kW, kH);
+  int checked = 0;
+  for (Frontend f : {Frontend::Orb, Frontend::Klt}) {
+    Options o;
+    o.ba_window = 3;
+    o.keyframe_min_inliers = 300;
+    Tracker tr(f, rig, o);
+    Eigen::Isometry3d before = Eigen::Isometry3d::Identity();
+    for (int k = 0; k <= 60; ++k) {
+      cv::Mat l, r;
+      stereo(s, motion(k), &l, &r);
+      const FrameResult fr = tr.process(1000LL * k, l, r);
+      if (fr.ba && fr.ba_moved_m > 1e-4) {
+        ++checked;
+        const Eigen::Isometry3d step = fr.T_w_c.inverse() * tr.prediction();
+        const Eigen::Isometry3d pnp_step = before.inverse() * fr.T_w_c_pnp;
+        EXPECT_LT((step.translation() - pnp_step.translation()).norm(), 1e-6)
+            << frontend_name(f) << " frame " << k << " BA moved " << fr.ba_moved_m;
+        EXPECT_LT(rotation_error_deg(step.rotation(), pnp_step.rotation()), 1e-4) << frontend_name(f) << " " << k;
+      }
+      before = fr.T_w_c;
+    }
+  }
+  EXPECT_GT(checked, 0);
+}
+
+TEST(Tracker, BaRunsOnlyWhereAKeyframeIsMade) {
+  // review of step-13: a thin frame whose right image is blank has no stereo
+  // points, so no keyframe is made there; the BA must not run there either
+  const Scene s;
+  const StereoRig rig = rectified_rig(kF, kCx, kCy, kB, kW, kH);
+  for (Frontend f : {Frontend::Orb, Frontend::Klt}) {
+    Options o;
+    o.ba_window = 3;
+    o.keyframe_min_inliers = 100000;  // every tracked frame asks for a keyframe
+    Tracker tr(f, rig, o);
+    for (int k = 0; k <= 8; ++k) {
+      cv::Mat l, r;
+      stereo(s, motion(k), &l, &r);
+      if (k >= 3) r = cv::Mat::zeros(r.size(), r.type());
+      const FrameResult fr = tr.process(1000LL * k, l, r);
+      if (k >= 3) EXPECT_FALSE(fr.keyframe) << frontend_name(f) << " " << k;
+      EXPECT_EQ(fr.ba, fr.keyframe && k > 0) << frontend_name(f) << " frame " << k;
+    }
+  }
 }

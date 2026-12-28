@@ -7,7 +7,8 @@
 // Usage: vo_run --seq DIR --frontend orb|klt --out TRAJ.tum [--seed S] [--max-frames N] [--ba-window W]
 //              [--ba-max-frames N] [--ba-log FILE.csv]
 //   --ba-window W: step-13 local bundle adjustment over the last W keyframe
-//   spans, run whenever a keyframe is made (default 0: off, the step-11 VO)
+//   spans, run whenever a keyframe is made (default 0: off; the PnP is
+//   step-13's either way, with the refine from the prediction)
 //   --ba-max-frames N: at most N poses in each BA (0, the default: every
 //   frame of the window; keyframes always go in, see vo::ba_frame_subset)
 //   --ba-log FILE.csv: one row per BA run (frame index, t, frames and points

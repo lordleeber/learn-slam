@@ -85,3 +85,26 @@ def test_missing_batch_exits_3(tmp_path):
 
 def test_usage_error_exits_2(tmp_path):
     assert tool("--base", tmp_path).returncode == 2
+
+
+def test_a_cap_only_difference_is_still_the_same_settings(tmp_path):
+    # review of step-13: ba_max_frames is a BA setting too, and a batch from
+    # before step-13 (no ba_* keys) is BA off
+    b = batch(tmp_path, "off", 0, [0.1])
+    meta = json.loads((b / "meta.json").read_text())
+    del meta["ba_window"]
+    (b / "meta.json").write_text(json.dumps(meta))
+    t = batch(tmp_path, "on", 3, [0.05], extra_meta={"ba_max_frames": 30})
+    assert tool("--base", b, "--test", t, "--out-dir", tmp_path / "cmp").returncode == 0
+    r = json.loads((tmp_path / "cmp" / "compare.json").read_text())
+    assert r["settings_differ"] == [] and r["combos"][0]["same_settings"] is True
+    assert r["base_ba_window"] == 0 and r["test_ba_max_frames"] == 30 and r["base_ba_max_frames"] == 0
+
+
+def test_a_base_ate_of_zero_gives_no_ratio(tmp_path):
+    b = batch(tmp_path, "off", 0, [0.0, 0.2])
+    t = batch(tmp_path, "on", 3, [0.05, 0.1])
+    assert tool("--base", b, "--test", t, "--out-dir", tmp_path / "cmp").returncode == 0
+    [c] = json.loads((tmp_path / "cmp" / "compare.json").read_text())["combos"]
+    assert c["pairs"] == 2 and c["runs"][0]["ate_ratio"] is None and c["improved"] == 1
+    assert c["ate_ratio"]["median"] == 0.5

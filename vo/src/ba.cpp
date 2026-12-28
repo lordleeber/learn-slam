@@ -13,6 +13,9 @@ namespace learn_slam::vo {
 namespace {
 // Each frame's parameters: the world -> camera rotation as a unit quaternion
 // (Eigen order x, y, z, w; EigenQuaternionManifold) and translation.
+// a 3-residual (stereo) observation's threshold over a 2-residual one's: sqrt(chi2_95(3) / chi2_95(2))
+const double kDof3 = std::sqrt(7.815 / 5.991);
+
 struct Pose {
   double q[4];
   double t[3];
@@ -72,7 +75,7 @@ BaSummary bundle_adjust(const BaCamera& cam, BaProblem* p, const BaOptions& o) {
                      new Reprojection(cam, ob.u, ob.v, ob.u_right)))
                : new ceres::AutoDiffCostFunction<Reprojection, 2, 4, 3, 3>(
                      new Reprojection(cam, ob.u, ob.v, ob.u_right));
-    ceres::LossFunction* loss = o.huber_px > 0 ? new ceres::HuberLoss(o.huber_px) : nullptr;
+    ceres::LossFunction* loss = o.huber_px > 0 ? new ceres::HuberLoss(o.huber_px * (stereo ? kDof3 : 1.0)) : nullptr;
     Pose& P = poses[ob.frame];
     blocks.push_back(problem.AddResidualBlock(cf, loss, P.q, P.t, p->points[ob.point].data()));
     if (!added[ob.frame]) {
@@ -118,7 +121,7 @@ BaSummary bundle_adjust(const BaCamera& cam, BaProblem* p, const BaOptions& o) {
     cf->Evaluate(params.data(), r, nullptr);
     double e = 0;
     for (int i = 0; i < cf->num_residuals(); ++i) e += r[i] * r[i];
-    if (o.huber_px > 0 && std::sqrt(e) > o.huber_px) ++s.outliers;
+    if (o.huber_px > 0 && std::sqrt(e) > o.huber_px * (cf->num_residuals() == 3 ? kDof3 : 1.0)) ++s.outliers;
   }
   for (int k = 0; k < nf; ++k)
     if (!p->fixed[k] && added[k]) p->T_w_c[k] = from_param(poses[k]);

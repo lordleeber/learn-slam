@@ -54,7 +54,8 @@ struct Options {
   double min_disparity = 2.0;      // px: depth up to f b / 2 (about 24 m on EuRoC)
   unsigned seed = 0;               // shuffles the PnP correspondences: run-to-run variation
   // step-13: local bundle adjustment when a keyframe is made, over the frames
-  // of the last ba_window keyframe spans (ba.hpp); 0: off, the step-11 VO
+  // of the last ba_window keyframe spans (ba.hpp); 0: off (the PnP has
+  // step-13's refine from the prediction either way, so BA off is not step-11)
   int ba_window = 0;
   int ba_iterations = 10;
   // at most this many poses in the problem (0: every frame of the window);
@@ -102,13 +103,18 @@ class Tracker {
   FrameResult process(std::int64_t t, const cv::Mat& left, const cv::Mat& right);
   int keyframes() const { return keyframes_; }
 
+  // the constant-velocity guess for the next frame's pose (what a lost
+  // frame is reported at, and where PnP is also refined from)
+  Eigen::Isometry3d prediction() const;
+
  private:
   struct Landmark {
     Vec3 Xw;
     cv::Point2f px;  // KLT: where it was in the previous left image
     int id = -1;     // step-13: key into the BA bookkeeping
   };
-  void make_keyframe(const cv::Mat& left, const cv::Mat& right, const Eigen::Isometry3d& T_w_c);
+  bool keyframe_possible(const StereoFeatures& sf) const;
+  void make_keyframe(const StereoFeatures& sf, const cv::Mat& left, const Eigen::Isometry3d& T_w_c);
   // step-13: refine the window's poses and points; returns the current frame's refined pose
   Eigen::Isometry3d local_ba(FrameResult* r);
 

@@ -34,7 +34,10 @@ struct BaProblem {
 
 struct BaOptions {
   int max_iterations = 10;
-  double huber_px = 2.4477;  // sqrt(5.991): the 95% chi-square bound for 2 dof at 1 px; <= 0: plain least squares
+  // sqrt(5.991): the 95% chi-square bound for 2 dof at 1 px, used for the 2-residual
+  // (mono) observations; a stereo observation has 3 residuals and gets
+  // huber_px * sqrt(7.815 / 5.991) (3 dof, 2.80 px); <= 0: plain least squares
+  double huber_px = 2.4477;
 };
 
 struct BaSummary {
@@ -42,7 +45,7 @@ struct BaSummary {
   int iterations = 0;
   double initial_cost = 0, final_cost = 0;  // Ceres' cost: half the sum of the robust losses
   double initial_rms_px = 0, final_rms_px = 0;  // over all residual components, without the loss
-  int outliers = 0;                      // observations whose error is above huber_px after the solve
+  int outliers = 0;                      // observations above their threshold (huber_px, or its 3-dof value) after the solve
   double ms = 0;
   bool converged = false;
 };

@@ -173,10 +173,12 @@ Tracker::Tracker(Frontend f, const StereoRig& rig, const Options& o) : frontend_
   if (!(rig.f > 0 && rig.baseline > 0)) throw std::invalid_argument("Tracker: the rig has no focal length or baseline");
 }
 
-void Tracker::make_keyframe(const cv::Mat& left, const cv::Mat& right, const Eigen::Isometry3d& T_w_c) {
-  const StereoFeatures sf = stereo_points(frontend_, left, right, rig_, opt_);
+bool Tracker::keyframe_possible(const StereoFeatures& sf) const {
   // a frame with too few stereo points (blank, blurred) keeps the old keyframe
-  if (static_cast<int>(sf.points.size()) < opt_.min_inliers && !landmarks_.empty()) return;
+  return static_cast<int>(sf.points.size()) >= opt_.min_inliers || landmarks_.empty();
+}
+
+void Tracker::make_keyframe(const StereoFeatures& sf, const cv::Mat& left, const Eigen::Isometry3d& T_w_c) {
   landmarks_.clear();
   for (const StereoPoint& p : sf.points) {
     const int id = next_id_++;
@@ -189,12 +191,14 @@ void Tracker::make_keyframe(const cv::Mat& left, const cv::Mat& right, const Eig
   ++keyframes_;
 }
 
+Eigen::Isometry3d Tracker::prediction() const { return prev_ * (prev2_.inverse() * prev_); }
+
 FrameResult Tracker::process(std::int64_t t, const cv::Mat& left, const cv::Mat& right) {
   FrameResult r;
   r.t = t;
   if (frames_ == 0) {
     if (opt_.ba_window > 0) win_.push_back(WinFrame{0, Eigen::Isometry3d::Identity(), false, {}});
-    make_keyframe(left, right, Eigen::Isometry3d::Identity());
+    make_keyframe(stereo_points(frontend_, left, right, rig_, opt_), left, Eigen::Isometry3d::Identity());
     r.keyframe = true;
     prev_ = prev2_ = Eigen::Isometry3d::Identity();
     prev_left_ = left.clone();
@@ -316,10 +320,18 @@ FrameResult Tracker::process(std::int64_t t, const cv::Mat& left, const cv::Mat&
   }
   // 3. a new keyframe when tracking gets thin (or was lost)
   if (r.lost || r.inliers < opt_.keyframe_min_inliers) {
-    const int before = keyframes_;
-    if (opt_.ba_window > 0 && !r.lost) T = r.T_w_c = local_ba(&r);  // the new keyframe starts from the refined pose
-    make_keyframe(left, right, T);
-    r.keyframe = keyframes_ > before;
+    const StereoFeatures sf = stereo_points(frontend_, left, right, rig_, opt_);
+    if (keyframe_possible(sf)) {  // the BA runs only where a keyframe is made
+      if (opt_.ba_window > 0 && !r.lost) {
+        const Eigen::Isometry3d pnp = T;
+        T = r.T_w_c = local_ba(&r);  // the new keyframe starts from the refined pose
+        // the BA moves this frame, not the motion: move the previous pose
+        // by the same correction so the next prediction keeps the PnP velocity
+        prev_ = T * pnp.inverse() * prev_;
+      }
+      make_keyframe(sf, left, T);
+      r.keyframe = true;
+    }
   }
   r.landmarks = static_cast<int>(landmarks_.size());
   prev2_ = prev_, prev_ = T;
@@ -362,7 +374,10 @@ Eigen::Isometry3d Tracker::local_ba(FrameResult* r) {
   BaProblem pb;
   std::map<int, int> slot_of_frame;
   for (size_t k = 0; k < used.size(); ++k) {
-    pb.T_w_c.push_back(win_[used[k]].T_w_c), pb.fixed.push_back(k == 0);
+    // fixed: the oldest keyframe (the gauge), and any frame that saw none of
+    // the older landmarks (a lost frame made a keyframe: the part from there
+    // on would otherwise be tied to nothing fixed)
+    pb.T_w_c.push_back(win_[used[k]].T_w_c), pb.fixed.push_back(k == 0 || win_[used[k]].obs.empty());
     slot_of_frame[win_[used[k]].frame] = static_cast<int>(k);
   }
   std::map<int, int> point_of_id;

@@ -147,3 +147,22 @@ TEST(Ba, RefusesBadInput) {
   EXPECT_THROW(bundle_adjust(kCam, &c), std::invalid_argument);
   EXPECT_THROW(bundle_adjust(BaCamera{}, &p), std::invalid_argument);
 }
+
+TEST(Ba, StereoObservationsUseTheThreeDofThreshold) {
+  // review of step-13: a stereo observation has 3 residuals; chi2 95% with
+  // 3 dof is 7.815, so its Huber/outlier threshold is sqrt(7.815) = 2.80 px,
+  // not the 2-dof 2.45 px; 2.6 px off in all three is an outlier only for 2 dof
+  BaCamera cam{400, 320, 240, 0.1};
+  BaProblem p;
+  p.T_w_c = {Eigen::Isometry3d::Identity()};
+  p.fixed = {true};
+  p.points = {Eigen::Vector3d(0.2, -0.1, 4.0)};
+  const double u = 400 * 0.2 / 4.0 + 320, v = 400 * -0.1 / 4.0 + 240, ur = 400 * (0.2 - 0.1) / 4.0 + 320;
+  const double d = 2.6 / std::sqrt(3.0);  // a residual of norm 2.6 px
+  p.obs = {BaObservation{0, 0, u + d, v + d, ur + d}};
+  BaOptions o;
+  o.max_iterations = 0;
+  EXPECT_EQ(bundle_adjust(cam, &p, o).outliers, 0);
+  p.obs = {BaObservation{0, 0, u + 2.6 / std::sqrt(2.0), v + 2.6 / std::sqrt(2.0)}};
+  EXPECT_EQ(bundle_adjust(cam, &p, o).outliers, 1);  // the same norm on a mono observation
+}

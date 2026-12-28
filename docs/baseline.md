@@ -1601,7 +1601,7 @@ pytest：`tests/test_scale_drift.py` 10 個（工具還沒寫時 5 個紅，`03`
 - **問題**：位姿是 T_c_w（Eigen 四元數流形＋平移），地標是世界座標的 3D 點。地標在建立它的關鍵幀有雙目觀測（左影像 u、v 加右影像 u，3 維殘差），之後每一幀的 PnP 內點是單目觀測（2 維殘差）。Huber 2.4477 px（2 自由度 χ² 95%），Ceres Levenberg-Marquardt、DENSE_SCHUR、最多 10 次迭代、單執行緒。
 - **視窗**：追蹤器要開新關鍵幀時跑一次。視窗是最後 `ba_window` 個關鍵幀段裡的每一幀，加上當下這一幀；最舊的那個關鍵幀固定，當作規範自由度。視窗外的關鍵幀建立的地標一起移出。
 - **因果**：只輸出當下這一幀精修後的位姿，已經輸出的位姿不回頭改；精修後的位姿是新關鍵幀的起點，精修後的地標位置也給還在追的地標用。
-- **開關**：`vo::Options::ba_window`（預設 0）、`vo_run --ba-window W`；0 和 step-11 的程式一模一樣（GoogleTest 對同一段影像逐位姿比）。`--ba-max-frames N` 限制一次 BA 的位姿數：關鍵幀和當下這一幀一定放，剩下的名額平均分給中間的幀（`vo::ba_frame_subset`）；`--ba-log FILE.csv` 每次 BA 記一列（視窗幀數、地標數、迭代、耗時、精修前後 RMS、位姿移動）。
+- **開關**：`vo::Options::ba_window`（預設 0）、`vo_run --ba-window W`；0 時不跑 BA、也不記視窗（GoogleTest 對同一段影像逐位姿比預設與 0）；但 PnP 是 §2 修正後的版本，所以 BA 關不等於 step-11 的程式。`--ba-max-frames N` 限制一次 BA 的位姿數：關鍵幀和當下這一幀一定放，剩下的名額平均分給中間的幀（`vo::ba_frame_subset`）；`--ba-log FILE.csv` 每次 BA 記一列（視窗幀數、地標數、迭代、耗時、精修前後 RMS、位姿移動）。
 - **批次與比較**：`scripts/run_vo_euroc.sh --ba-window W [--ba-max-frames N]`，`meta.json`、`run.json` 記下這兩個值、BA 次數與每幀平均耗時。`tools/compare_vo.py --base A --test B` 依（序列、前端、種子）一對一配對，算 ATE 比值（B／A）、丟失、關鍵幀、每幀耗時中位數與平均，並列出兩批 `meta.json` 裡 BA 以外還有哪些設定不同（`settings_differ`）。
 
 ### 2. 順便修的：PnP 在平面上落到另一個解（改了 step-11 的行為）
@@ -1663,7 +1663,7 @@ GoogleTest 的合成場景（算圖、已知運動、沒有雜訊）上，step-1
 GoogleTest（`build/vo/vo_tests`）：23 個全過（step-12 的 12 個＋BA 5 個＋追蹤器 3 個＋`ba_frame_subset` 3 個）。先紅：
 - `Ba.*` 5 個：介面先寫好、`bundle_adjust` 放空殼時全紅（`step13-evidence/01`）；擾動還原、固定幀不動（對 BA 前的位姿比）、有雜訊時的位姿精度、Huber 擋住外點、壞輸入丟例外。
 - `Tracker.SixtyFramesOnAPlaneStayOnTheRightPose`：修正前 ORB 1.37 m、KLT 1.50 m（`02`）。
-- `Tracker.LocalBaRunsAtKeyframesAndKeepsTheTrackAccurate`、`Tracker.BaOffIsTheStep11Tracker`：寫的時候實作已經有了，沒有先紅。
+- `Tracker.LocalBaRunsAtKeyframesAndKeepsTheTrackAccurate`、`Tracker.BaIsOffByDefault`：寫的時候實作已經有了，沒有先紅。
 - `BaFrameSubset.*` 3 個：空殼時全紅（`04`）。
 
 pytest：`tests/test_compare_vo.py` 5 個（工具還沒寫時 4 個紅，`03`；用法錯誤那個在檔案不存在時也拿到 exit 2，碰巧過了）；`tests/test_vo.py` 加了 BA 的批次腳本、`vo_run` 用法錯誤、MH_01 前 300 幀 BA 開關的測試。

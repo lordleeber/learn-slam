@@ -8,9 +8,10 @@ For each pair: ATE RMSE before and after and their ratio (after / before),
 RPE, lost frames, coverage, keyframes, ms per frame (median and mean: BA
 runs only at keyframes, so it shows in the mean far more than in the
 median). Per (sequence, front end): the medians, how many pairs improved
-(ratio < 1), runs without an ATE on either side, and whether the two
-batches' meta.json agree on everything but ba_window (same_settings; the
-keys that differ are listed in settings_differ).
+(ratio < 1; a base ATE of 0 gives no ratio), runs without an ATE on either
+side, and whether the two batches' meta.json agree on everything but the BA
+settings ba_window and ba_max_frames (same_settings; the keys that differ
+are listed in settings_differ).
 
 Usage: compare_vo.py --base DIR --test DIR --out-dir DIR
 Writes compare.json and compare.md there and prints the table. Exit 0 ok,
@@ -24,7 +25,8 @@ from pathlib import Path
 
 ORDER = ["orb", "klt", "mono"]
 HAS_ATE = ("ok", "lost")
-IGNORED_META = {"ba_window", "date_utc", "repo_commit", "repo_dirty"}
+BA_KEYS = ("ba_window", "ba_max_frames")  # what is compared; missing (a batch from before step-13) means 0
+IGNORED_META = {*BA_KEYS, "date_utc", "repo_commit", "repo_dirty"}
 
 
 def stat(values):
@@ -40,7 +42,10 @@ def load(d):
         r = json.loads(p.read_text())
         recs[(r["seq"], r["frontend"], r.get("seed", r["run"]))] = r
     meta = Path(d) / "meta.json"
-    return recs, (json.loads(meta.read_text()) if meta.exists() else {})
+    m = json.loads(meta.read_text()) if meta.exists() else {}
+    for k in BA_KEYS:
+        m.setdefault(k, 0)
+    return recs, m
 
 
 def main(argv=None):
@@ -70,7 +75,7 @@ def main(argv=None):
                 unpaired += 1
                 continue
             runs.append({"seed": s, "ate_base_m": b["ate_rmse_m"], "ate_test_m": t["ate_rmse_m"],
-                         "ate_ratio": t["ate_rmse_m"] / b["ate_rmse_m"],
+                         "ate_ratio": t["ate_rmse_m"] / b["ate_rmse_m"] if b["ate_rmse_m"] > 0 else None,
                          "rpe_base_m": b.get("rpe_rmse_m"), "rpe_test_m": t.get("rpe_rmse_m"),
                          "lost_base": b.get("lost"), "lost_test": t.get("lost"),
                          "keyframes_base": b.get("keyframes"), "keyframes_test": t.get("keyframes"),
@@ -82,7 +87,7 @@ def main(argv=None):
             "seq": seq, "frontend": fe, "pairs": len(runs), "unpaired": unpaired,
             "failed_base": sum(1 for k, r in base.items() if k[:2] == (seq, fe) and r["status"] not in HAS_ATE),
             "failed_test": sum(1 for k, r in test.items() if k[:2] == (seq, fe) and r["status"] not in HAS_ATE),
-            "improved": sum(r["ate_ratio"] < 1 for r in runs),
+            "improved": sum(r["ate_ratio"] is not None and r["ate_ratio"] < 1 for r in runs),
             "ate_base_m": stat(col("ate_base_m")), "ate_test_m": stat(col("ate_test_m")),
             "ate_ratio": stat(col("ate_ratio")),
             "rpe_base_m": stat(col("rpe_base_m")), "rpe_test_m": stat(col("rpe_test_m")),
@@ -92,7 +97,8 @@ def main(argv=None):
             "ms_mean_base": stat(col("ms_mean_base")), "ms_mean_test": stat(col("ms_mean_test")),
             "same_settings": not differ, "runs": runs})
     out = {"tool": "compare_vo", "base": str(a.base), "test": str(a.test),
-           "base_ba_window": bmeta.get("ba_window"), "test_ba_window": tmeta.get("ba_window"),
+           "base_ba_window": bmeta["ba_window"], "test_ba_window": tmeta["ba_window"],
+           "base_ba_max_frames": bmeta["ba_max_frames"], "test_ba_max_frames": tmeta["ba_max_frames"],
            "settings_differ": differ, "combos": combos}
     od = Path(a.out_dir)
     od.mkdir(parents=True, exist_ok=True)
@@ -101,7 +107,8 @@ def main(argv=None):
     def f(c, k, fmt="{median:.4f}"):
         return "—" if c[k] is None else fmt.format(**c[k])
 
-    lines = [f"base: {a.base} (ba_window {bmeta.get('ba_window')}); test: {a.test} (ba_window {tmeta.get('ba_window')})"
+    lines = [f"base: {a.base} (ba_window {bmeta['ba_window']}, ba_max_frames {bmeta['ba_max_frames']}); "
+             f"test: {a.test} (ba_window {tmeta['ba_window']}, ba_max_frames {tmeta['ba_max_frames']})"
              + ("" if not differ else f"; SETTINGS DIFFER: {', '.join(differ)}"), "",
              "| sequence | front end | pairs | improved | ATE base median [m] | ATE test median [m] "
              "| ratio median (min–max) | RPE base / test [m] | lost base / test | keyframes base / test "

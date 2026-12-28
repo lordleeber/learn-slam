@@ -52,7 +52,7 @@ def test_gtest_suite_passes(built, tmp_path):
     cases = list(ET.parse(xml).getroot().iter("testcase"))
     failed = [c.get("classname") + "." + c.get("name") for c in cases if c.find("failure") is not None]
     assert p.returncode == 0 and not failed, f"failed: {failed}\n{p.stdout[-3000:]}"
-    assert len(cases) == 23  # the exact count: a test that disappears is noticed
+    assert len(cases) == 26  # the exact count: a test that disappears is noticed
 
 
 @need_build
@@ -575,7 +575,9 @@ def test_harness_without_ba_records_window_0(bench):
 
 
 @pytest.mark.parametrize("args", [["--ba-window", "-1"], ["--ba-window", "x"], ["--ba-window", "2", "--frontends", "mono"],
-                                  ["--ba-window"], ["--ba-max-frames", "-3"], ["--ba-max-frames"]])
+                                  ["--ba-window"], ["--ba-max-frames", "-3"], ["--ba-max-frames"],
+                                  ["--ba-window", "08"], ["--ba-window", "101"], ["--ba-max-frames", "007"],
+                                  ["--ba-max-frames", "100001"]])
 def test_ba_window_usage_errors_exit_2(bench, args):
     p = go(bench, *args)
     assert p.returncode == 2, p.stdout + p.stderr
