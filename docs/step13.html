@@ -152,13 +152,13 @@ summary{cursor:pointer;font-weight:600}
 <tr><td>一對一配對比較</td><td>同一個種子跑兩次，只差要比的那一件事，看每一對的比值</td><td>§4：ORB 5 次之間差 5 倍，只看中位數會被組合騙</td></tr>
 </table></div></div>
 
-<div class="box"><b>這一章停在哪個版本</b>step-13 的合併 commit <code>MERGE7</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout MERGE7</code>。</div>
+<div class="box"><b>這一章停在哪個版本</b>step-13 的合併 commit <code>66efb06</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout 66efb06</code>。</div>
 
 <div class="box warn"><b>這一章的數字是在哪台機器量的</b>和前幾章同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、沒有 GPU），g++ 13.3.0、Eigen 3.4.0、OpenCV 4.6.0（apt），Ceres 2.2（step-7 已經裝在 <code>third_party/install</code>），單執行緒。沒有裝新東西。</div>
 
 <h2 id="s1">1. BA 問題：一個觀測一個殘差</h2>
 <p>參數有兩種：每一幀的位姿（存成 T<sub>c←w</sub>，四元數加平移），和每一個地標在世界座標的位置。每一個「某一幀看到某個地標」就是一個殘差：把地標用那一幀的位姿投到影像上，和實際看到的像素相減。地標在建立它的那個關鍵幀還有右影像的觀測，所以那一個殘差多一維：右影像的 u（雙目的深度就藏在這裡）。</p>
-<figure class="code" data-src="vo/src/ba.cpp" data-rev="WORKTREE"><figcaption><code>vo/src/ba.cpp:24–39</code>（工作目錄）— 重投影殘差：左影像 u、v，關鍵幀的雙目觀測再加右影像 u</figcaption><pre data-start="24" data-hl="32,34"><code>struct Reprojection {
+<figure class="code" data-src="vo/src/ba.cpp" data-rev="66efb061f79e434c30547f4611702801e6406d00"><figcaption><code>vo/src/ba.cpp:24–39</code>（66efb06）— 重投影殘差：左影像 u、v，關鍵幀的雙目觀測再加右影像 u</figcaption><pre data-start="24" data-hl="32,34"><code>struct Reprojection {
   Reprojection(const BaCamera&amp; c, double u, double v, double ur) : c(c), u(u), v(v), ur(ur) {}
   template &lt;class T&gt;
   bool operator()(const T* q, const T* t, const T* X, T* r) const {
@@ -176,7 +176,7 @@ summary{cursor:pointer;font-weight:600}
 };
 </code></pre></figure>
 <p>這個 functor 用樣板寫，Ceres 用自動微分（dual number）算 Jacobian，不用手推。剩下的設定都在 <code>bundle_adjust</code> 裡：</p>
-<figure class="code" data-src="vo/src/ba.cpp" data-rev="WORKTREE"><figcaption><code>vo/src/ba.cpp:57–105</code>（工作目錄）— 四元數流形、Huber 2.4477 px、固定幀、Schur 補</figcaption><pre data-start="57" data-hl="78,83,84,105"><code>BaSummary bundle_adjust(const BaCamera&amp; cam, BaProblem* p, const BaOptions&amp; o) {
+<figure class="code" data-src="vo/src/ba.cpp" data-rev="66efb061f79e434c30547f4611702801e6406d00"><figcaption><code>vo/src/ba.cpp:57–105</code>（66efb06）— 四元數流形、Huber 2.4477 px、固定幀、Schur 補</figcaption><pre data-start="57" data-hl="78,83,84,105"><code>BaSummary bundle_adjust(const BaCamera&amp; cam, BaProblem* p, const BaOptions&amp; o) {
   if (!(cam.f &gt; 0)) throw std::invalid_argument("bundle_adjust: the camera has no focal length");
   if (p-&gt;fixed.size() != p-&gt;T_w_c.size()) throw std::invalid_argument("bundle_adjust: fixed and T_w_c differ in size");
   const int nf = static_cast&lt;int&gt;(p-&gt;T_w_c.size()), np = static_cast&lt;int&gt;(p-&gt;points.size());
@@ -235,7 +235,7 @@ summary{cursor:pointer;font-weight:600}
 
 <h2 id="s2">2. 接進追蹤器：開關鍵幀時修最近 3 段</h2>
 <p>追蹤器每一幀都把「這一幀看到哪些地標、在哪個像素」（PnP 的內點）記進視窗。要開新關鍵幀時，先跑 BA，再用修過的位姿開關鍵幀：</p>
-<figure class="code" data-src="vo/src/vo.cpp" data-rev="WORKTREE"><figcaption><code>vo/src/vo.cpp:357–373</code>（工作目錄）— 視窗：最後 ba_window 個關鍵幀段；更舊的幀與它們建的地標移出</figcaption><pre data-start="357" data-hl="357,358,359,360,361,362,363,364,365,366,367,368,369,370,371,372,373"><code>Eigen::Isometry3d Tracker::local_ba(FrameResult* r) {
+<figure class="code" data-src="vo/src/vo.cpp" data-rev="66efb061f79e434c30547f4611702801e6406d00"><figcaption><code>vo/src/vo.cpp:357–373</code>（66efb06）— 視窗：最後 ba_window 個關鍵幀段；更舊的幀與它們建的地標移出</figcaption><pre data-start="357" data-hl="357,358,359,360,361,362,363,364,365,366,367,368,369,370,371,372,373"><code>Eigen::Isometry3d Tracker::local_ba(FrameResult* r) {
   // the window: from the ba_window-th last keyframe (the current frame is
   // about to become one) to now; that oldest keyframe is fixed (the gauge)
   int kfs = 1, start = static_cast&lt;int&gt;(win_.size()) - 1;
@@ -262,7 +262,7 @@ summary{cursor:pointer;font-weight:600}
 
 <h2 id="s3">3. 順便修的：平面上 PnP 落到另一個解</h2>
 <p>寫追蹤器的測試時，讓相機對著幾乎是一個平面的場景走 60 幀，step-11 的追蹤器（還沒有 BA）最後偏了 1.37 m（ORB）、1.50 m（KLT），而且 PnP 的內點數一直很多。平面的 PnP 有兩個相近的極小值（平面位姿歧義），RANSAC 的最小解落到另一個，LM 就收斂到那邊；換成那個解，大部分點的投影誤差也都在 2 px 內。修法是再從等速預測的位姿跑一次 LM，兩個解比重投影誤差：</p>
-<figure class="code" data-src="vo/src/vo.cpp" data-rev="WORKTREE"><figcaption><code>vo/src/vo.cpp:263–285</code>（工作目錄）— 從預測位姿也精修一次，取重投影誤差小的</figcaption><pre data-start="263" data-hl="270,277,285"><code>      // On a mostly planar scene PnP has two minima (the planar pose
+<figure class="code" data-src="vo/src/vo.cpp" data-rev="66efb061f79e434c30547f4611702801e6406d00"><figcaption><code>vo/src/vo.cpp:263–285</code>（66efb06）— 從預測位姿也精修一次，取重投影誤差小的</figcaption><pre data-start="263" data-hl="270,277,285"><code>      // On a mostly planar scene PnP has two minima (the planar pose
       // ambiguity), and RANSAC's minimal solutions can land in the wrong one
       // while still matching most points within ransac_px (step-13 found it
       // on a 60-frame rendered sequence: 1.5 m off with 259 inliers). Refine
@@ -294,7 +294,7 @@ KLT   0.118 → 0.108 m          4/5    0.75（0.52～1.39）</pre></div>
 
 <h2 id="s4">4. MH_01：同前端、同種子，只差 BA</h2>
 <p>兩批都是 <code>scripts/run_vo_euroc.sh --runs 5 --frontends "orb klt"</code>，第二批多 <code>--ba-window 3</code>。<code>tools/compare_vo.py</code> 依（序列、前端、種子）配對，並檢查兩批的 <code>meta.json</code> 除了 BA 之外完全一樣：</p>
-<figure class="code" data-src="tools/compare_vo.py" data-rev="WORKTREE"><figcaption><code>tools/compare_vo.py:63–64</code>（工作目錄）— BA 以外的設定不同就列出來（這裡是空的）</figcaption><pre data-start="63" data-hl="64"><code>    differ = sorted(k for k in set(bmeta) | set(tmeta)
+<figure class="code" data-src="tools/compare_vo.py" data-rev="66efb061f79e434c30547f4611702801e6406d00"><figcaption><code>tools/compare_vo.py:63–64</code>（66efb06）— BA 以外的設定不同就列出來（這裡是空的）</figcaption><pre data-start="63" data-hl="64"><code>    differ = sorted(k for k in set(bmeta) | set(tmeta)
                     if k not in IGNORED_META and bmeta.get(k) != tmeta.get(k))
 </code></pre></figure>
 <figure>
@@ -817,7 +817,7 @@ KLT   0.108 → 0.067 m    0.068～0.142 → 0.038～0.087    4/5    0/0        
 </figure>
 <p>大部分 BA 在 10～200 ms；但第 906～924 幀的幾次，視窗有 518～530 幀，ORB 一次 18～21 s、KLT 7～9 s，ORB 那 3 次就佔了全部 BA 時間的六成。原因在 §2 的選擇：視窗是「最後 3 段裡的<em>每一幀</em>」，而機體停著時 PnP 的內點一直夠，很久才開一個關鍵幀，停著的幾百幀全進了同一個視窗。</p>
 <p>要讓一次 BA 有上限，<code>--ba-max-frames N</code> 只放 N 個位姿：關鍵幀和當下這一幀一定放，剩下的名額平均分給中間的幀：</p>
-<figure class="code" data-src="vo/src/vo.cpp" data-rev="WORKTREE"><figcaption><code>vo/src/vo.cpp:342–355</code>（工作目錄）— 關鍵幀與當下這一幀一定放，其餘平均抽</figcaption><pre data-start="342" data-hl="345,351"><code>std::vector&lt;int&gt; ba_frame_subset(const std::vector&lt;bool&gt;&amp; is_keyframe, int max_frames) {
+<figure class="code" data-src="vo/src/vo.cpp" data-rev="66efb061f79e434c30547f4611702801e6406d00"><figcaption><code>vo/src/vo.cpp:342–355</code>（66efb06）— 關鍵幀與當下這一幀一定放，其餘平均抽</figcaption><pre data-start="342" data-hl="345,351"><code>std::vector&lt;int&gt; ba_frame_subset(const std::vector&lt;bool&gt;&amp; is_keyframe, int max_frames) {
   const int n = static_cast&lt;int&gt;(is_keyframe.size());
   std::vector&lt;int&gt; keep, rest;
   for (int i = 0; i &lt; n; ++i) (is_keyframe[i] || i == n - 1 ? keep : rest).push_back(i);
@@ -848,7 +848,7 @@ BA 關                       0.108 m                              0.108 m       
 
 <h2 id="s7">7. 測試與驗收</h2>
 <p>BA 的 5 個 GoogleTest 先寫，<code>bundle_adjust</code> 放空殼時全紅。觀測是自己造的：已知的位姿與點投影出來，再擾動初值或加雜訊、外點：</p>
-<figure class="code" data-src="vo/tests/test_ba.cpp" data-rev="WORKTREE"><figcaption><code>vo/tests/test_ba.cpp:117–133</code>（工作目錄）— 外點：沒有 Huber 時位姿被拉走，有 Huber 時還在原處</figcaption><pre data-start="117" data-hl="127,131"><code>TEST(Ba, HuberLossKeepsOutliersFromPullingThePoses) {
+<figure class="code" data-src="vo/tests/test_ba.cpp" data-rev="66efb061f79e434c30547f4611702801e6406d00"><figcaption><code>vo/tests/test_ba.cpp:117–133</code>（66efb06）— 外點：沒有 Huber 時位姿被拉走，有 Huber 時還在原處</figcaption><pre data-start="117" data-hl="127,131"><code>TEST(Ba, HuberLossKeepsOutliersFromPullingThePoses) {
   std::vector&lt;Vec3&gt; pts;
   std::vector&lt;Eigen::Isometry3d&gt; T;
   BaProblem clean = make(6, 300, 0.5, 7, &amp;pts, &amp;T);
