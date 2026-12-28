@@ -57,7 +57,18 @@ struct Options {
   // of the last ba_window keyframe spans (ba.hpp); 0: off, the step-11 VO
   int ba_window = 0;
   int ba_iterations = 10;
+  // at most this many poses in the problem (0: every frame of the window);
+  // the window's keyframes and the current frame always go in, the rest of
+  // the budget goes to frames between them, evenly spread
+  int ba_max_frames = 0;
 };
+
+// step-13: which frames of a BA window go into the problem. is_keyframe[i]
+// says whether frame i of the window is a keyframe (the last one is the
+// current frame, about to become one); returns increasing indices: every
+// keyframe, the last frame, and up to max_frames in all, the frames in
+// between spread evenly; max_frames <= 0 keeps every frame.
+std::vector<int> ba_frame_subset(const std::vector<bool>& is_keyframe, int max_frames);
 
 struct StereoPoint {
   cv::Point2f left;  // rectified left pixel

@@ -4,6 +4,8 @@
 // case. Written first.
 #include <gtest/gtest.h>
 
+#include <algorithm>
+
 #include <Eigen/Geometry>
 #include <opencv2/calib3d.hpp>
 #include <opencv2/core/eigen.hpp>
@@ -290,4 +292,32 @@ TEST(Tracker, BaOffIsTheStep11Tracker) {
     EXPECT_EQ((x.T_w_c.matrix() - y.T_w_c.matrix()).norm(), 0.0) << k;
     EXPECT_FALSE(x.ba || y.ba);
   }
+}
+
+TEST(BaFrameSubset, KeepsEveryFrameWithoutACap) {
+  const std::vector<bool> kf{true, false, false, true, false, true};
+  EXPECT_EQ(ba_frame_subset(kf, 0), (std::vector<int>{0, 1, 2, 3, 4, 5}));
+  EXPECT_EQ(ba_frame_subset(kf, 6), (std::vector<int>{0, 1, 2, 3, 4, 5}));
+  EXPECT_EQ(ba_frame_subset(kf, 99), (std::vector<int>{0, 1, 2, 3, 4, 5}));
+}
+
+TEST(BaFrameSubset, AlwaysKeepsTheKeyframesAndTheLastFrame) {
+  const std::vector<bool> kf{true, false, false, false, true, false, false, false};
+  EXPECT_EQ(ba_frame_subset(kf, 1), (std::vector<int>{0, 4, 7}));
+  EXPECT_EQ(ba_frame_subset(kf, 3), (std::vector<int>{0, 4, 7}));
+}
+
+TEST(BaFrameSubset, SpreadsTheRestOfTheBudgetEvenly) {
+  std::vector<bool> kf(501, false);
+  kf[0] = kf[400] = true;  // a long hover: 399 frames between two keyframes, then 100 to now
+  const std::vector<int> s = ba_frame_subset(kf, 13);
+  ASSERT_EQ(s.size(), 13u);
+  EXPECT_EQ(s.front(), 0);
+  EXPECT_EQ(s.back(), 500);
+  EXPECT_TRUE(std::is_sorted(s.begin(), s.end()));
+  EXPECT_EQ(std::adjacent_find(s.begin(), s.end()), s.end());  // no frame twice
+  EXPECT_NE(std::find(s.begin(), s.end(), 400), s.end());
+  int gap = 0;
+  for (size_t i = 1; i < s.size(); ++i) gap = std::max(gap, s[i] - s[i - 1]);
+  EXPECT_LE(gap, 60);  // 10 frames spread over 500: no hole of 100+ left
 }

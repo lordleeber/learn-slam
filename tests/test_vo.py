@@ -111,7 +111,7 @@ seq= fe= seed= out=
 me=$(basename "$0")
 ba=0
 while (($#)); do
-  case $1 in --seq) seq=$2;; --frontend) fe=$2;; --seed) seed=$2;; --out) out=$2;; --ba-window) ba=$2;;
+  case $1 in --seq) seq=$2;; --frontend) fe=$2;; --seed) seed=$2;; --out) out=$2;; --ba-window) ba=$2;; --ba-max-frames) echo "$2" > "$(dirname "$out")/maxf";;
     *) echo "fake: $1" >&2; exit 64;; esac
   shift 2
 done
@@ -561,6 +561,13 @@ def test_harness_passes_the_ba_window_and_records_it(bench):
         assert r["ba_window"] == 3 and r["ba_runs"] == 6
 
 
+def test_harness_passes_the_ba_frame_cap(bench):
+    p = go(bench, "--runs", "1", "--frontends", "klt", "--ba-window", "3", "--ba-max-frames", "20")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert json.loads((bench["out"] / "meta.json").read_text())["ba_max_frames"] == 20
+    assert (bench["out"] / "MH_01_easy" / "klt" / "run1" / "maxf").read_text().strip() == "20"
+
+
 def test_harness_without_ba_records_window_0(bench):
     assert go(bench, "--runs", "1", "--frontends", "klt").returncode == 0
     c = row(summary(bench), "klt")
@@ -568,7 +575,7 @@ def test_harness_without_ba_records_window_0(bench):
 
 
 @pytest.mark.parametrize("args", [["--ba-window", "-1"], ["--ba-window", "x"], ["--ba-window", "2", "--frontends", "mono"],
-                                  ["--ba-window"]])
+                                  ["--ba-window"], ["--ba-max-frames", "-3"], ["--ba-max-frames"]])
 def test_ba_window_usage_errors_exit_2(bench, args):
     p = go(bench, *args)
     assert p.returncode == 2, p.stdout + p.stderr
@@ -576,7 +583,8 @@ def test_ba_window_usage_errors_exit_2(bench, args):
 
 @need_build
 @pytest.mark.parametrize("args", [["--seq", "x", "--frontend", "klt", "--out", "y", "--ba-window", "-1"],
-                                  ["--seq", "x", "--frontend", "klt", "--out", "y", "--ba-window", "101"]])
+                                  ["--seq", "x", "--frontend", "klt", "--out", "y", "--ba-window", "101"],
+                                  ["--seq", "x", "--frontend", "klt", "--out", "y", "--ba-max-frames", "-1"]])
 def test_vo_run_ba_window_usage_errors_exit_2(built, args):
     p = run([built / "vo_run", *args])
     assert p.returncode == 2 and "usage:" in p.stderr, p.stderr

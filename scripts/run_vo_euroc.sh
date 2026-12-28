@@ -29,9 +29,11 @@
 # Then tools/summarize_vo.py writes summary.json and summary.md.
 #
 # Usage: scripts/run_vo_euroc.sh [--runs N] [--seqs "SEQ ..."]
-#            [--frontends "orb klt mono"] [--ba-window W] [--timeout SECONDS] [--out DIR]
+#            [--frontends "orb klt mono"] [--ba-window W] [--ba-max-frames N]
+#            [--timeout SECONDS] [--out DIR]
 #   --ba-window W: step-13 local BA in vo_run (orb, klt) over the last W
 #   keyframe spans (default 0: off); mono has no BA and refuses W > 0.
+#   --ba-max-frames N: at most N poses per BA (vo_run's flag; default 0, all).
 #   --out must not hold an earlier batch: use a new one.
 #   defaults: --runs 5 --seqs MH_01_easy --frontends "orb klt"
 #             --timeout 900 --out out/vo_euroc
@@ -51,6 +53,7 @@ RUNS=5
 SEQS="MH_01_easy"
 FRONTENDS="orb klt"
 BA_WINDOW=0
+BA_MAX_FRAMES=0
 TIMEOUT=900
 OUT=$REPO/out/vo_euroc
 
@@ -63,6 +66,7 @@ while (($#)); do
         --seqs)      [[ $# -ge 2 ]] || usage "$1 needs a value"; SEQS=$2; shift 2 ;;
         --frontends) [[ $# -ge 2 ]] || usage "$1 needs a value"; FRONTENDS=$2; shift 2 ;;
         --ba-window) [[ $# -ge 2 ]] || usage "$1 needs a value"; BA_WINDOW=$2; shift 2 ;;
+        --ba-max-frames) [[ $# -ge 2 ]] || usage "$1 needs a value"; BA_MAX_FRAMES=$2; shift 2 ;;
         --timeout)   [[ $# -ge 2 ]] || usage "$1 needs a value"; TIMEOUT=$2; shift 2 ;;
         --out)       [[ $# -ge 2 ]] || usage "$1 needs a value"; OUT=$2; shift 2 ;;
         *) usage "unknown argument '$1'" ;;
@@ -71,6 +75,7 @@ done
 [[ $RUNS =~ ^[1-9][0-9]*$ ]] || usage "--runs must be a positive integer, got '$RUNS'"
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || usage "--timeout must be a positive integer, got '$TIMEOUT'"
 [[ $BA_WINDOW =~ ^[0-9]+$ ]] || usage "--ba-window must be a non-negative integer, got '$BA_WINDOW'"
+[[ $BA_MAX_FRAMES =~ ^[0-9]+$ ]] || usage "--ba-max-frames must be a non-negative integer, got '$BA_MAX_FRAMES'"
 [[ -n ${SEQS// /} ]] || usage "--seqs is empty"
 [[ -n ${FRONTENDS// /} ]] || usage "--frontends is empty"
 for f in $FRONTENDS; do [[ $f == orb || $f == klt || $f == mono ]] || usage "unknown front end '$f' (known: orb klt mono)"; done
@@ -126,7 +131,7 @@ OUT=$(cd "$OUT" && pwd)
     echo "  \"repo_dirty\": $(if git -C "$REPO" diff --quiet HEAD -- vo vision 2>/dev/null; then printf false; else printf true; fi),"
     echo "  \"nproc\": $(nproc),"
     echo "  \"runs\": $RUNS, \"timeout_s\": $TIMEOUT,"
-    echo "  \"seqs\": \"$SEQS\", \"frontends\": \"$FRONTENDS\", \"ba_window\": $BA_WINDOW"
+    echo "  \"seqs\": \"$SEQS\", \"frontends\": \"$FRONTENDS\", \"ba_window\": $BA_WINDOW, \"ba_max_frames\": $BA_MAX_FRAMES"
     echo "}"
 } > "$OUT/meta.json"
 
@@ -141,6 +146,7 @@ run_one() {  # seq frontend i
     local args=(--seq "$EUROC/$seq" --seed "$i" --out "$d/traj.tum")
     [[ $fe == mono ]] || args+=(--frontend "$fe")
     [[ $BA_WINDOW -eq 0 ]] || args+=(--ba-window "$BA_WINDOW")
+    [[ $BA_MAX_FRAMES -eq 0 || $fe == mono ]] || args+=(--ba-max-frames "$BA_MAX_FRAMES")
     ( exec setsid timeout -k 10 "$TIMEOUT" "$(exe_of "$fe")" "${args[@]}" > "$d/vo.json" 2> "$d/vo.log" ) &
     PGID=$!
     wait "$PGID" || rc=$?

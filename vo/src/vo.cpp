@@ -327,6 +327,21 @@ FrameResult Tracker::process(std::int64_t t, const cv::Mat& left, const cv::Mat&
   return r;
 }
 
+std::vector<int> ba_frame_subset(const std::vector<bool>& is_keyframe, int max_frames) {
+  const int n = static_cast<int>(is_keyframe.size());
+  std::vector<int> keep, rest;
+  for (int i = 0; i < n; ++i) (is_keyframe[i] || i == n - 1 ? keep : rest).push_back(i);
+  if (max_frames <= 0 || max_frames >= n) {
+    keep.insert(keep.end(), rest.begin(), rest.end());
+  } else {
+    const int budget = std::max(0, max_frames - static_cast<int>(keep.size()));
+    const int m = static_cast<int>(rest.size());
+    for (int j = 0; j < budget; ++j) keep.push_back(rest[static_cast<int>((j + 0.5) * m / budget)]);
+  }
+  std::sort(keep.begin(), keep.end());
+  return keep;
+}
+
 Eigen::Isometry3d Tracker::local_ba(FrameResult* r) {
   // the window: from the ba_window-th last keyframe (the current frame is
   // about to become one) to now; that oldest keyframe is fixed (the gauge)
@@ -341,11 +356,14 @@ Eigen::Isometry3d Tracker::local_ba(FrameResult* r) {
   const int first = win_.front().frame;
   info_.erase(std::remove_if(info_.begin(), info_.end(), [&](const auto& p) { return p.second.kf_frame < first; }),
               info_.end());
+  std::vector<bool> is_kf;
+  for (const auto& w : win_) is_kf.push_back(w.keyframe);
+  const std::vector<int> used = ba_frame_subset(is_kf, opt_.ba_max_frames);  // used[0] = 0, the fixed keyframe
   BaProblem pb;
   std::map<int, int> slot_of_frame;
-  for (size_t k = 0; k < win_.size(); ++k) {
-    pb.T_w_c.push_back(win_[k].T_w_c), pb.fixed.push_back(k == 0);
-    slot_of_frame[win_[k].frame] = static_cast<int>(k);
+  for (size_t k = 0; k < used.size(); ++k) {
+    pb.T_w_c.push_back(win_[used[k]].T_w_c), pb.fixed.push_back(k == 0);
+    slot_of_frame[win_[used[k]].frame] = static_cast<int>(k);
   }
   std::map<int, int> point_of_id;
   for (const auto& [id, li] : info_) {
@@ -358,8 +376,8 @@ Eigen::Isometry3d Tracker::local_ba(FrameResult* r) {
     o.u = li.left.x, o.v = li.left.y, o.u_right = li.u_right;
     pb.obs.push_back(o);
   }
-  for (size_t k = 0; k < win_.size(); ++k)
-    for (const auto& [id, px] : win_[k].obs) {
+  for (size_t k = 0; k < used.size(); ++k)
+    for (const auto& [id, px] : win_[used[k]].obs) {
       const auto it = point_of_id.find(id);
       if (it == point_of_id.end()) continue;
       BaObservation o;
@@ -372,7 +390,7 @@ Eigen::Isometry3d Tracker::local_ba(FrameResult* r) {
   const Eigen::Isometry3d before = win_.back().T_w_c;
   r->T_w_c_pnp = before;
   const BaSummary s = bundle_adjust(cam, &pb, bo);
-  for (size_t k = 0; k < win_.size(); ++k) win_[k].T_w_c = pb.T_w_c[k];
+  for (size_t k = 0; k < used.size(); ++k) win_[used[k]].T_w_c = pb.T_w_c[k];
   for (auto& [id, li] : info_) li.Xw = pb.points[point_of_id[id]];
   // the landmarks still tracked take the refined positions
   for (auto& l : landmarks_) {
@@ -380,7 +398,7 @@ Eigen::Isometry3d Tracker::local_ba(FrameResult* r) {
     if (it != point_of_id.end()) l.Xw = pb.points[it->second];
   }
   r->ba = true;
-  r->ba_frames = static_cast<int>(win_.size()), r->ba_points = static_cast<int>(pb.points.size());
+  r->ba_frames = static_cast<int>(used.size()), r->ba_points = static_cast<int>(pb.points.size());
   r->ba_iterations = s.iterations, r->ba_outliers = s.outliers, r->ba_ms = s.ms;
   r->ba_rms_before_px = s.initial_rms_px, r->ba_rms_after_px = s.final_rms_px;
   r->ba_moved_m = (win_.back().T_w_c.translation() - before.translation()).norm();
