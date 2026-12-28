@@ -1497,8 +1497,8 @@ pytest `tests/test_vo.py`：44 個全過（兩個是 MH_01 全程的驗收，各
 
 | sequence | front end | align | runs | failed | lost frames | ATE RMSE median [m] | ATE RMSE min–max [m] | per-frame ATE median [m] | RPE 1 m median [m] | keyframes median | inliers median | fewest inliers | ms/frame median | statuses |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| MH_01_easy | klt | se3 | 5 | 0 | 0 | 0.1181 | 0.0908–0.1725 | 0.1037 | 0.0288 | 154 | 193 | 66 | 5.2 | ok 5 |
-| MH_01_easy | mono | sim3 | 5 | 0 | 0 | 0.6958 | 0.3261–1.2698 | 0.5914 | 0.1031 | 732 | 284 | 22 | 10.7 | ok 5 |
+| MH_01_easy | klt | se3 | 5 | 0 | 0 | 0.1181 | 0.0908–0.1725 | 0.1037 | 0.0288 | 154 | 193 | 66 | 4.7 | ok 5 |
+| MH_01_easy | mono | sim3 | 5 | 0 | 0 | 0.6958 | 0.3261–1.2698 | 0.5914 | 0.1031 | 732 | 284 | 22 | 9.2 | ok 5 |
 
 Scale drift (estimated / true distance every 10 m of true path, tools/scale_drift.py):
 
@@ -1548,13 +1548,26 @@ Scale drift (estimated / true distance every 10 m of true path, tools/scale_drif
 
 ### 5. 測試
 
-GoogleTest（`build/vo/vo_tests`）：11 個全過（step-11 的 7 個、單目的 4 個）。先紅：介面先寫好、實作放空殼時單目的 3 個全紅（`step12-evidence/01`）；第 4 個（純旋轉不初始化）是後加的，一寫上就過了，沒有先紅（`02`）。單目的測試場景是自己算圖做的：遠近兩個有紋理的平面（8 m 與 3 m），已知運動：
+GoogleTest（`build/vo/vo_tests`）：12 個全過（step-11 的 7 個、單目的 5 個；第 5 個是自審加的）。先紅：介面先寫好、實作放空殼時單目的 3 個全紅（`step12-evidence/01`）；第 4 個（純旋轉不初始化）是後加的，一寫上就過了，沒有先紅（`02`）。單目的測試場景是自己算圖做的：遠近兩個有紋理的平面（8 m 與 3 m），已知運動：
 - 靜止不初始化；有運動後 20 幀內初始化；
 - 用一個最小平方擬合的尺度把估測和真值對齊後，位置誤差 < 路徑長的 3%、旋轉誤差 < 0.5°，0 幀丟失；
 - 全黑一幀 → 丟失、沒有位姿，之後重新初始化成第 2 段；
 - 純旋轉（每幀 0.34°、0.17°）25 幀都不初始化。
 
-pytest：`tests/test_scale_drift.py` 9 個（工具還沒寫時 5 個紅，`03`；另外 4 個用法錯誤的測試在檔案不存在時也拿到 exit 2，碰巧過了）；`tests/test_vo.py` 56 個（step-11 的 44 個＋單目 12 個，含 MH_01 全程的單目驗收）。單目的批次欄位是實跑 MH_01 才發現漏的：真的 `mono_run` 沒有 `longest_lost_run` 欄位，腳本讀 JSON 時整段跳過，`run.json` 少了幀數、耗時等 → 假的 `mono_run` 改成和真的一樣後先紅（`04`），腳本改成選讀。
+pytest：`tests/test_scale_drift.py` 10 個（工具還沒寫時 5 個紅，`03`；另外 4 個用法錯誤的測試在檔案不存在時也拿到 exit 2，碰巧過了；第 10 個是自審加的）；`tests/test_vo.py` 58 個（step-11 的 44 個＋單目 14 個，含 MH_01 全程的單目驗收；2 個是自審加的）。單目的批次欄位是實跑 MH_01 才發現漏的：真的 `mono_run` 沒有 `longest_lost_run` 欄位，腳本讀 JSON 時整段跳過，`run.json` 少了幀數、耗時等 → 假的 `mono_run` 改成和真的一樣後先紅（`04`），腳本改成選讀。
+
+### 自審（`/code-review medium`，8 條全修）
+
+1. （重要）`scale_drift.py` 失敗時，整次被算成 `eval_failed`、ATE 也丟掉；路徑不到 10 m（單目早早丟失、或用 `--max-frames`）就會這樣，連 step-11 的雙目也會 → 尺度漂移有自己的 `scale_status`，ATE 照留（pytest 先紅，`step12-evidence/09`）。
+2. （重要）`mono_run` 的 `lost` 數的是「丟失的次數」，重新初始化那段沒有位姿的幀沒算；`vo_run` 數的是幀，兩個加在同一欄 → 丟失後到重新初始化前的每一幀都算丟失（GoogleTest 先紅）。
+3. `scale_drift.py` 第一段估測沒動時 `last_over_first` 除以 0 → 回傳 null（pytest 先紅）。
+4. `mono_run` 的內點統計只算有位姿的幀，最少內點永遠 ≥ 20 → 丟失的幀也算（MH_01 沒有丟失，沒寫測試）。
+5. `mono_run` 用右相機的查表多校正一次左影像再丟掉，而且算在每幀耗時裡；也沒檢查 cam0、cam1 大小相同 → 只校正左影像、加檢查（大小那條 pytest 先紅）。
+6. `min_init_tracks` 設成 0 或 1 時，初始化會對空陣列取中位數 → 建構時檢查選項（GoogleTest 先紅）。
+7. `summarize_vo.py` 讀 step-11 的舊批次會因為少 `written_poses` 而 KeyError → 選讀（pytest 先紅）。
+8. `mono.cpp` 維護了上一幀、上上幀的位姿卻沒用到，讀的人會以為有運動模型 → 刪掉。
+
+修完重跑整批（第 5 條改了耗時，第 2、4 條在 MH_01 上沒有丟失，不影響）：10 條軌跡和修正前逐位元組相同，ATE、尺度比都不變；單目的每幀耗時中位數 10.7 → 9.2 ms（拿掉多的那次校正；同一批的雙目 KLT 沒改程式也從 5.2 變成 4.7 ms，所以有一部分是機器負載）。上表是修正後的這一批。
 
 ### 踩坑（原本以為 → 實際）
 

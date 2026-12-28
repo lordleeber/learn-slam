@@ -130,7 +130,7 @@ summary{cursor:pointer;font-weight:600}
 <tr><td><a href="#s1">§1</a>～<a href="#s3">§3</a></td><td class="new">vo/include/learn_slam/mono.hpp、vo/src/mono.cpp、vo/tools/mono_run.cpp</td><td>初始化、三角化、PnP、重新初始化；跑一段序列</td></tr>
 <tr><td><a href="#s4">§4</a></td><td class="new">tools/scale_drift.py</td><td>每 10 m 的估測距離／真值距離</td></tr>
 <tr><td><a href="#s4">§4</a>、<a href="#s5">§5</a></td><td>scripts/run_vo_euroc.sh、tools/summarize_vo.py</td><td>加上 <code>--frontends mono</code>（Sim(3) 對齊）與每次的尺度漂移</td></tr>
-<tr><td><a href="#s7">§7</a></td><td class="new">vo/tests/test_mono.cpp、tests/test_scale_drift.py</td><td>GoogleTest 4 個（算圖的合成場景）；pytest 9＋12 個</td></tr>
+<tr><td><a href="#s7">§7</a></td><td class="new">vo/tests/test_mono.cpp、tests/test_scale_drift.py</td><td>GoogleTest 5 個（算圖的合成場景）；pytest 10＋14 個</td></tr>
 <tr><td>—</td><td>ROADMAP.md、docs/baseline.md、README.md、CLAUDE.md</td><td>打勾、基線與踩坑、進度、慣例</td></tr>
 </table></div>
 
@@ -156,7 +156,7 @@ summary{cursor:pointer;font-weight:600}
 
 <h2 id="s1">1. 起步：只靠兩張影像</h2>
 <p>雙目一開始就有深度；單目沒有，只能等相機動了，從兩張影像之間的運動推。做法和 step-9 一樣：第一張當參考幀，角點用 KLT 一路追下去，每來一幀就試著用本質矩陣算相對位姿，再把點三角化。</p>
-<figure class="code" data-src="vo/src/mono.cpp" data-rev="WORKTREE"><figcaption><code>vo/src/mono.cpp:134–157</code>（工作目錄）— 初始化：本質矩陣 → 三角化 → 視差夠大才接受；尺度用中位數深度 = 1 定下來</figcaption><pre data-start="134" data-hl="134,137,155,157"><code>  const cv::Mat E = cv::findEssentialMat(a, b, K_, cv::RANSAC, 0.999, 1.0, inl);
+<figure class="code" data-src="vo/src/mono.cpp" data-rev="WORKTREE"><figcaption><code>vo/src/mono.cpp:137–161</code>（工作目錄）— 初始化：本質矩陣 → 三角化 → 視差夠大才接受；尺度用中位數深度 = 1 定下來</figcaption><pre data-start="137" data-hl="137,140,158,161"><code>  const cv::Mat E = cv::findEssentialMat(a, b, K_, cv::RANSAC, 0.999, 1.0, inl);
   if (E.rows != 3 || E.cols != 3) return false;  // several solutions or none
   cv::Mat R, t;
   if (cv::recoverPose(E, a, b, K_, R, t, inl) &lt; opt_.min_init_tracks / 2) return false;
@@ -177,7 +177,8 @@ summary{cursor:pointer;font-weight:600}
     good.push_back(static_cast&lt;int&gt;(i)), X.push_back(P);
     par.push_back(parallax_deg(P, Vec3::Zero(), T21.inverse().translation())), depth.push_back(P.z());
   }
-  if (static_cast&lt;int&gt;(good.size()) &lt; opt_.min_init_tracks / 2 || median(par) &lt; opt_.init_parallax_deg) return false;
+  if (good.empty() || static_cast&lt;int&gt;(good.size()) &lt; opt_.min_init_tracks / 2 || median(par) &lt; opt_.init_parallax_deg)
+    return false;
   // the scale: median depth of the first points = 1
   const double s = 1.0 / median(depth);
 </code></pre></figure>
@@ -185,7 +186,7 @@ summary{cursor:pointer;font-weight:600}
 
 <h2 id="s2">2. 走下去：一邊追蹤、一邊加新點</h2>
 <p>初始化之後就和雙目一樣：有地標的角點做 PnP。差別在新地標從哪裡來。雙目每個關鍵幀都可以左右配對、馬上有深度；單目只能等：每個新角點記住它第一次被看到時的位置和相機位姿，等到之後某個關鍵幀，和第一次那一幀之間的視差夠大（≥ 1°），才三角化成地標：</p>
-<figure class="code" data-src="vo/src/mono.cpp" data-rev="WORKTREE"><figcaption><code>vo/src/mono.cpp:104–124</code>（工作目錄）— 新地標：和第一次看到它那一幀三角化，視差 ≥ 1°、重投影 &lt; 2 px</figcaption><pre data-start="104" data-hl="109,114"><code>int MonoTracker::triangulate_candidates(const Eigen::Isometry3d&amp; T_w_c) {
+<figure class="code" data-src="vo/src/mono.cpp" data-rev="WORKTREE"><figcaption><code>vo/src/mono.cpp:107–127</code>（工作目錄）— 新地標：和第一次看到它那一幀三角化，視差 ≥ 1°、重投影 &lt; 2 px</figcaption><pre data-start="107" data-hl="112,117"><code>int MonoTracker::triangulate_candidates(const Eigen::Isometry3d&amp; T_w_c) {
   const Eigen::Isometry3d T2 = T_w_c.inverse();
   int added = 0;
   for (Track&amp; k : tracks_) {
@@ -497,8 +498,9 @@ summary{cursor:pointer;font-weight:600}
 [       OK ] Mono.WaitsForParallaxThenFollowsTheMotionUpToScale
 [       OK ] Mono.ABlankFrameIsLostAndAnotherSegmentStarts
 [       OK ] Mono.PureRotationNeverInitialises
-[  PASSED  ] 4 tests.</pre></div>
-<p>第 4 個測試（純旋轉不初始化）是後來加的，一寫上就過了，沒有先紅。<code>scale_drift.py</code> 的 9 個 pytest 先寫：照一個已知的 Sim(3) 變換過的軌跡，比值要是 1；步長每秒變長 2% 的軌跡，曲線要照著上升；1 cm 的白雜訊不能把比值灌大。實跑 MH_01 才發現一個測試沒抓到的問題：假的 <code>mono_run</code> 比真的多一個欄位，批次腳本讀真的輸出時整段跳過了。假的改成和真的一樣後先紅，再修腳本。</p>
+[       OK ] Mono.OptionsThatCannotWorkAreRefused
+[  PASSED  ] 5 tests.</pre></div>
+<p>第 4 個測試（純旋轉不初始化）是後來加的，一寫上就過了，沒有先紅；第 5 個（不合理的選項直接拒絕）是自審加的。<code>scale_drift.py</code> 的 9 個 pytest 先寫：照一個已知的 Sim(3) 變換過的軌跡，比值要是 1；步長每秒變長 2% 的軌跡，曲線要照著上升；1 cm 的白雜訊不能把比值灌大。實跑 MH_01 才發現一個測試沒抓到的問題：假的 <code>mono_run</code> 比真的多一個欄位，批次腳本讀真的輸出時整段跳過了。假的改成和真的一樣後先紅，再修腳本。開 PR 後自審找到 8 條，都修了，其中 6 條先寫了會紅的測試；最重要的兩條是：尺度漂移算不出來（路徑不到 10 m）時，原本連 ATE 都丟掉；單目的「丟失」原本數的是次數，雙目數的是幀數。修完重跑，10 條軌跡逐位元組相同。</p>
 <div class="box"><b>對照 ROADMAP 的驗收標準</b>① Sim(3) 對齊 ATE 與「每 10 m 估測距離／真值距離」曲線記入基線：單目 5 次 ATE 中位數 0.696 m，7 段 × 5 次的比值和圖 12.2 都記了，過。② 參考 DSO 寫一段特徵法與直接法的取捨：§6，依據是論文頁的摘要，取捨是推論，過。</div>
 
 <h2 id="s8">8. 常見錯誤</h2>
