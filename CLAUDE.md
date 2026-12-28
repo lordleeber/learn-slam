@@ -51,6 +51,8 @@ scripts/fetch_euroc_calib.sh [cam_checkerboard|cam_april]   # step-9：EuRoC 標
 scripts/build_imu.sh                 # step-10：imu/（IMU 純積分、預積分）建到 build/imu；imu_tests（GoogleTest，對 GTSAM）、imu_integrate_run、preint_run（JSON）
 scripts/build_vo.sh                  # step-11：vo/（雙目 VO）建到 build/vo；vo_tests（GoogleTest，算圖做的合成場景）、vo_run（EuRoC 序列 → TUM 軌跡＋JSON）
 scripts/run_vo_euroc.sh              # step-11/12：vo_run（orb、klt，SE(3)）或 mono_run（mono，Sim(3)）跑 N 次，對校正後 cam0 真值評估＋tools/scale_drift.py，tools/summarize_vo.py 彙整
+scripts/build_loop.sh                # step-14：loop/（詞袋迴環、位姿圖、重定位）建到 build/loop；loop_tests（GoogleTest）、loop_run、reloc_run
+scripts/run_loop_euroc.sh            # step-14：MH_01 loop_run（迴環前後軌跡）→ eval_traj、tools/loop_eval.py → MH_02 reloc_run → tools/reloc_eval.py，跑 N 次彙整
 scripts/build_vision.sh              # step-9：vision/（相機模型、標定、兩視圖）建到 build/vision；vision_tests（GoogleTest，對 OpenCV）、calib_run、two_view_run、degeneracy_run（JSON）
 ```
 
@@ -71,6 +73,7 @@ scripts/build_vision.sh              # step-9：vision/（相機模型、標定�
 - step-11 的 `vo/` 把 step-9 的 `vision/src/camera.cpp`、`euroc.cpp` 直接編進自己的函式庫。軌跡存的是校正後的左相機（`cv::stereoRectify` 的 R1，和 ORB-SLAM3 雙目同一個座標），要比 `tools/euroc_cam_gt.py --rectify-with cam1` 的真值。OpenCV 的 RANSAC 亂數在一個程序裡是固定的，種子只打亂 PnP 對應點順序；同一個種子重跑結果一樣。`#include <opencv2/core/eigen.hpp>` 之前要先 include Eigen。
 - step-12 的單目 VO（`vo/src/mono.cpp`）尺度任意（第一批點的中位數深度 = 1），評估一定要 Sim(3)；丟失後重新初始化是新的一段，`mono_run` 只寫最長的一段。`mono_run` 的 JSON 沒有 `longest_lost_run`；改輸出欄位時，`tests/test_vo.py` 的假程式要跟著改，否則批次腳本的測試會綠、實跑卻漏欄位。
 - step-13 的局部 BA（`vo/src/ba.cpp`）連結 `third_party/install` 的 Ceres 2.2（`build_vo.sh` 設 `CMAKE_PREFIX_PATH`）。`ba_window` 預設 0（BA 關；但 PnP 已經是 step-13 的，不等於 step-11）；視窗用「最後 W 個關鍵幀段裡的每一幀」，懸停時關鍵幀稀疏，一次 BA 可能吃進 500 多幀、跑 20 s，要有上限就用 `--ba-max-frames`。地標每開一個關鍵幀就整批換新，只放關鍵幀的 BA 幾乎沒有約束。step-13 起 PnP 也從等速預測跑一次 LM（平面上的另一個解），所以 step-11 的 MH_01 數字已經不是現在的程式；比 BA 要用 `tools/compare_vo.py` 對同一份程式、同種子、BA 關的那一批。
+- step-14 的 `loop/` 把 ORB-SLAM3 附的 DBoW2（`third_party/src/orbslam3/Thirdparty/DBoW2`，BSD）編成靜態庫、用 SYSTEM include（它的標頭在 `-Werror` 下會報 overloaded-virtual），另外把 `vo/src/vo.cpp`、`ba.cpp`、`camera.cpp`、`euroc.cpp` 重編一份；`ORBvoc.txt` 執行時讀（約 4 s）。PnP 只用 8 m 內的點、還要雙向一致，少了任一個都會有 0.4～1.4 m 的錯迴環。MH 序列真值的姿態是估的，長時間的迴環和真值差約 4°、都在航向（ORB-SLAM3 也一樣），所以 `loop_eval.py` 位置、傾斜、航向分開判。MH_01 與 MH_02 的真值同一座標。
 - `setup_third_party.sh` 缺系統套件時會停下並印出 `sudo apt-get install ...`，不會自己裝。
   目前需要：`python3-venv libeigen3-dev libgoogle-glog-dev libgflags-dev libsuitesparse-dev liblapack-dev libblas-dev`，
   Pangolin 與 ORB-SLAM3 另外要 `libgl1-mesa-dev libegl1-mesa-dev libwayland-dev libxkbcommon-dev wayland-protocols

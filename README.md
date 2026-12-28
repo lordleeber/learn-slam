@@ -22,7 +22,8 @@
 | 11 | 雙目 VO | 完成。MH_01 全程 3682 幀，ORB、KLT 兩種前端各 5 次都沒有丟追蹤；ATE（SE(3)）中位數 ORB 0.140 m、KLT 0.118 m（ORB-SLAM3 雙目 0.030 m），是 step-13 的對照組 |
 | 12 | 單目 VO 與尺度漂移特性化 | 完成。MH_01 單目 5 次全程追到，Sim(3) ATE 中位數 0.70 m（雙目 0.12 m）；每 10 m 的估測／真值距離比 0.88～1.11，有一次中途掉到 1/7（0.64～5.10）；雙目 KLT 不調尺度也在 0.978～0.998。特徵法與直接法的取捨寫在基線 |
 | 13 | 滑動視窗局部 BA | 完成。MH_01 同前端、同種子只差 BA：ATE 中位數 ORB 0.108 → 0.083 m（5 對都變小）、KLT 0.108 → 0.067 m（5 對裡 4 對）；追蹤率不變；每幀耗時平均 ORB 16.5 → 40.3 ms、KLT 6.3 → 26.1 ms（懸停時視窗累積到 500 多幀）。順便修了 step-11 PnP 在平面上的另一個解，對照組改成修正後的追蹤器 |
-| 14–20 | 見 ROADMAP §6 | 未開始 |
+| 14 | 詞袋迴環與重定位 | 完成，合併前等 poyi 決定迴環「對」的條件。MH_01 ORB、KLT 各 5 次：迴環 ATE 中位數 ORB 0.129 → 0.046 m、KLT 0.072 → 0.046 m（10 次都變小）；迴環位置、傾斜、航向分開判時 ORB 49/49、KLT 25/25 正確，recall 0.32、0.26（整個旋轉 < 3° 時 19/49、10/25，差在 MH 真值的航向約 4°）；MH_01 的地圖在 MH_02 第 0 幀就重定位，啟動到成功 4～7 s。ORB-SLAM3 的 `mnFullBAIdx`：舊的全域 BA 結果會被套用，加延遲可重現；要不要修另外決定 |
+| 15–20 | 見 ROADMAP §6 | 未開始 |
 
 step-1 已驗證與未驗證的部分：
 
@@ -143,6 +144,16 @@ step-13 已驗證與未驗證的部分：
 | step-11 PnP 在平面上的另一個解 | 修了（合成 60 幀 1.5 m → < 5 cm）；MH_01 的 step-11 數字跟著變 |
 | 其他序列、變差的兩對與合成場景上 BA 變差的原因、和 ORB-SLAM3 的差距 | 還沒做 |
 
+step-14 已驗證與未驗證的部分：
+
+| 項目 | 狀態 |
+|---|---|
+| `loop/`（DBoW2＋ORBvoc 詞袋、PnP 雙向驗證、GTSAM 位姿圖、地圖存讀、重定位） | GoogleTest 10 個全過：算圖場景上找到回到起點的迴環且位姿正確、不回頭的路徑沒有迴環、要連續兩次、迴環邊消掉漂移、地圖存讀後重定位 |
+| MH_01 迴環（ORB、KLT 各 5 次，`scripts/run_loop_euroc.sh`） | precision、recall、修正前後 ATE 記在 `docs/baseline.md` step-14 段；正確的條件看過結果才改（航向另外判），兩種條件的數字都記了 |
+| MH_01 地圖在 MH_02 重定位 | 10 張地圖都在第 0 幀成功，時間、誤差、錯的次數記在基線 |
+| ORB-SLAM3 舊的全域 BA 結果被套用 | 在不進 repo 的副本加印訊息與延遲重現；沒有改 patch |
+| 其他序列、邊走邊修、重定位接回丟失的追蹤、真值航向漂移的推論（沒排除相機標定）、step-2 V1_02 單目 0.84 m 的原因 | 還沒做 |
+
 ## 快速開始
 
 在 repo 根目錄：
@@ -182,6 +193,9 @@ scripts/build_vo.sh && build/vo/vo_tests   # step-11：雙目 VO
 scripts/run_vo_euroc.sh                    # step-11：MH_01 上 ORB、KLT 各 5 次，約 10 分鐘
 scripts/run_vo_euroc.sh --frontends "klt mono" --out out/vo_mono   # step-12：加上單目（Sim(3)、每 10 m 尺度比），約 8 分鐘
 scripts/run_vo_euroc.sh --ba-window 3 --out out/vo_ba3              # step-13：局部 BA，約 25 分鐘（--ba-max-frames 30 約 11 分鐘）
+scripts/build_loop.sh && build/loop/loop_tests   # step-14：迴環與重定位（要先有 step-2 的 ORB-SLAM3 原始碼與 ORBvoc.txt、step-7 的 Ceres、step-8 的 GTSAM）
+scripts/fetch_euroc.sh MH_02_easy        # step-14：重定位用的 MH_02（和 MH_01 同一個壓縮檔）
+scripts/run_loop_euroc.sh                # step-14：MH_01 建圖＋迴環、MH_02 重定位，ORB、KLT 各 5 次，約 16 分鐘
 .venv/bin/python tools/compare_vo.py --base out/vo_euroc --test out/vo_ba3 --out-dir out/vo_ba3_compare   # 同種子一對一比
 ```
 
@@ -200,7 +214,7 @@ scripts/run_vo_euroc.sh --ba-window 3 --out out/vo_ba3              # step-13：
 | `ROADMAP.md` | 規劃：目標、選型、工作流程規則、20 個 step |
 | `CLAUDE.md` | build／測試指令、PR 流程、repo 慣例 |
 | `scripts/` | 環境盤點、第三方重建、資料下載、基線編排（含 `run_orbslam3_euroc.sh`） |
-| `tools/` | `eval_traj.py`（evo 包裝）、`perturb_traj.py`、`euroc_cam_gt.py`（cam0 真值）、`summarize_orbslam3.py`、`inspect_euroc_bag.py`、`odom_recorder.py`、`odom_stats.py`、`summarize_ros2_euroc.py`、`px4_square_mission.py`／`px4_square_flight.py`（自動飛方形）、`gps_truth_error.py`、`sitl_gps_report.py`、`time_lag.py`、`px4_hold_mission.py`／`px4_hold_flight.py`（Position 模式定點）、`sitl_ev_report.py`、`summarize_vo.py`、`relative_motion.py`（指定幀對的相對運動對真值）、`scale_drift.py`（每 10 m 估測／真值距離） |
+| `tools/` | `eval_traj.py`（evo 包裝）、`perturb_traj.py`、`euroc_cam_gt.py`（cam0 真值）、`summarize_orbslam3.py`、`inspect_euroc_bag.py`、`odom_recorder.py`、`odom_stats.py`、`summarize_ros2_euroc.py`、`px4_square_mission.py`／`px4_square_flight.py`（自動飛方形）、`gps_truth_error.py`、`sitl_gps_report.py`、`time_lag.py`、`px4_hold_mission.py`／`px4_hold_flight.py`（Position 模式定點）、`sitl_ev_report.py`、`summarize_vo.py`、`relative_motion.py`（指定幀對的相對運動對真值）、`scale_drift.py`（每 10 m 估測／真值距離）、`compare_vo.py`、`loop_eval.py`（迴環對真值、recall）、`reloc_eval.py`（重定位對真值） |
 | `tests/` | pytest |
 | `patches/` | 對第三方原始碼的本地修改：`orbslam3/0001～0005`（GPLv3）、`px4/0001`（airframe 4090，BSD-3） |
 | `lie/` | step-6 的 SO(3)/SE(3) 手刻（C++17）：`include/learn_slam/lie.hpp`、`src/lie.cpp`、GoogleTest 測試、`lie_check`、`lie_naive` |
@@ -208,6 +222,7 @@ scripts/run_vo_euroc.sh --ba-window 3 --out out/vo_ba3              # step-13：
 | `graph/` | step-8：GTSAM 2D 位姿圖（`pose_graph`）與手刻 Schur 補（`schur`），C++17；GoogleTest 測試、`pose_graph_run`、`schur_check` |
 | `vision/` | step-9：相機模型（`camera`）、EuRoC 讀檔（`euroc`）、三角化與 8 點法與 Sampson 精修（`geometry`）、標定（`calib`）、兩影格與退化場景（`two_view`），C++17；GoogleTest 測試、`calib_run`、`two_view_run`、`degeneracy_run` |
 | `imu/` | step-10：EuRoC IMU 與真值讀檔、純積分、預積分（Manifold、Tangent 兩種寫法）與零偏一階修正，C++17；GoogleTest 測試、`imu_integrate_run`、`preint_run` |
+| `loop/` | step-14：詞袋迴環（DBoW2，編自 ORB-SLAM3 附的那份）、PnP 雙向驗證、GTSAM 位姿圖修正、地圖存讀與重定位，C++17；GoogleTest 測試、`loop_run`、`reloc_run` |
 | `vo/` | step-11：雙目 VO（校正、ORB 或 KLT 雙目配對與追蹤、PnP、關鍵幀）；step-12：單目 VO（本質矩陣初始化、三角化、PnP）；step-13：局部 BA（Ceres），C++17；GoogleTest 測試、`vo_run`、`mono_run` |
 | `sim/` | Gazebo 模型：`models/x500_stereo`（x500＋雙目＋自己的 IMU） |
 | `ros2/` | ROS 2 package：`learn_slam_orbslam3`（ORB-SLAM3 薄 wrapper，影像＋IMU 進、odometry 出） |
