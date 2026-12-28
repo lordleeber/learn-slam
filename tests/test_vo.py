@@ -109,10 +109,13 @@ set -u
 args=("$@")
 seq= fe= seed= out=
 me=$(basename "$0")
+ba=0
 while (($#)); do
-  case $1 in --seq) seq=$2;; --frontend) fe=$2;; --seed) seed=$2;; --out) out=$2;; *) echo "fake: $1" >&2; exit 64;; esac
+  case $1 in --seq) seq=$2;; --frontend) fe=$2;; --seed) seed=$2;; --out) out=$2;; --ba-window) ba=$2;;
+    *) echo "fake: $1" >&2; exit 64;; esac
   shift 2
 done
+[[ $me == vo_run || $ba == 0 ]] || { echo "fake: mono_run has no --ba-window" >&2; exit 64; }
 if [[ $me == mono_run ]]; then
   [[ -z $fe ]] || { echo "fake: mono_run takes no --frontend" >&2; exit 64; }
   fe=mono
@@ -138,7 +141,9 @@ extra=
 # the real mono_run has no longest_lost_run (a lost frame starts a new segment)
 llr=", \"longest_lost_run\": $lost"
 [[ $me == mono_run ]] && llr=
-echo "{\"frames\": $n, \"lost\": $lost$llr, \"keyframes\": 7, \"inliers\": {\"median\": 150}, \"inliers_min\": 42, \"ms_per_frame\": {\"median\": 5.5}$extra}"
+bajson=
+[[ $me == vo_run ]] && bajson=", \"ba_window\": $ba, \"ba\": {\"runs\": $((ba > 0 ? 6 : 0)), \"ms\": {\"mean\": 12.5}}"
+echo "{\"frames\": $n, \"lost\": $lost$llr, \"keyframes\": 7, \"inliers\": {\"median\": 150}, \"inliers_min\": 42, \"ms_per_frame\": {\"median\": 5.5, \"mean\": 6.5}$bajson$extra}"
 """
 
 
@@ -540,3 +545,54 @@ def test_acceptance_mh01_mono_sim3_ate_and_scale_drift(built, tmp_path):
     assert math.isfinite(c["ate_rmse_m"]["median"])
     ratios = c["scale_ratios_all"][0]
     assert len(ratios) >= 7 and all(math.isfinite(x) and x > 0 for x in ratios)  # ~78 m of path
+
+
+# ---- step-13: local BA ------------------------------------------------------------
+def test_harness_passes_the_ba_window_and_records_it(bench):
+    p = go(bench, "--runs", "2", "--frontends", "orb klt", "--ba-window", "3")
+    assert p.returncode == 0, p.stdout + p.stderr
+    meta = json.loads((bench["out"] / "meta.json").read_text())
+    assert meta["ba_window"] == 3
+    for fe in ("orb", "klt"):
+        c = row(summary(bench), fe)
+        assert c["ba_window"] == 3 and c["ba_runs"]["median"] == 6 and c["ba_ms_mean"]["median"] == 12.5
+        assert c["ms_per_frame_mean"]["median"] == 6.5
+        r = json.loads((bench["out"] / "MH_01_easy" / fe / "run1" / "run.json").read_text())
+        assert r["ba_window"] == 3 and r["ba_runs"] == 6
+
+
+def test_harness_without_ba_records_window_0(bench):
+    assert go(bench, "--runs", "1", "--frontends", "klt").returncode == 0
+    c = row(summary(bench), "klt")
+    assert c["ba_window"] == 0 and c["ba_runs"]["median"] == 0 and c["ba_ms_mean"] is None
+
+
+@pytest.mark.parametrize("args", [["--ba-window", "-1"], ["--ba-window", "x"], ["--ba-window", "2", "--frontends", "mono"],
+                                  ["--ba-window"]])
+def test_ba_window_usage_errors_exit_2(bench, args):
+    p = go(bench, *args)
+    assert p.returncode == 2, p.stdout + p.stderr
+
+
+@need_build
+@pytest.mark.parametrize("args", [["--seq", "x", "--frontend", "klt", "--out", "y", "--ba-window", "-1"],
+                                  ["--seq", "x", "--frontend", "klt", "--out", "y", "--ba-window", "101"]])
+def test_vo_run_ba_window_usage_errors_exit_2(built, args):
+    p = run([built / "vo_run", *args])
+    assert p.returncode == 2 and "usage:" in p.stderr, p.stderr
+
+
+@need_build
+@need_mh01
+def test_vo_run_with_ba_on_the_first_frames_of_mh01(built, tmp_path):
+    out = {}
+    for w in (0, 3):
+        p = run([built / "vo_run", "--seq", MH01, "--frontend", "klt", "--out", tmp_path / f"t{w}.tum",
+                 "--max-frames", "300", "--seed", "1", "--ba-window", str(w)], timeout=600)
+        assert p.returncode == 0, p.stderr
+        out[w] = json.loads(p.stdout)
+    assert out[0]["ba_window"] == 0 and out[0]["ba"]["runs"] == 0
+    b = out[3]["ba"]
+    assert out[3]["ba_window"] == 3 and b["runs"] == out[3]["keyframes"] - 1  # every keyframe but the first
+    assert b["rms_after_px"]["max"] <= b["rms_before_px"]["max"] and b["ms"]["mean"] > 0
+    assert out[3]["lost"] == 0 and out[3]["frames"] == 300

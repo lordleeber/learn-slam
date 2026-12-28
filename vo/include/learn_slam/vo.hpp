@@ -53,6 +53,10 @@ struct Options {
   double ransac_px = 2.0;          // PnP RANSAC threshold (rectified pixels)
   double min_disparity = 2.0;      // px: depth up to f b / 2 (about 24 m on EuRoC)
   unsigned seed = 0;               // shuffles the PnP correspondences: run-to-run variation
+  // step-13: local bundle adjustment when a keyframe is made, over the frames
+  // of the last ba_window keyframe spans (ba.hpp); 0: off, the step-11 VO
+  int ba_window = 0;
+  int ba_iterations = 10;
 };
 
 struct StereoPoint {
@@ -72,6 +76,12 @@ struct FrameResult {
   Eigen::Isometry3d T_w_c = Eigen::Isometry3d::Identity();  // rectified left camera in the world
   int tracked = 0, inliers = 0, landmarks = 0;
   bool keyframe = false, lost = false;
+  // step-13: the local BA run at this frame (only when a keyframe is made and ba_window > 0)
+  bool ba = false;
+  int ba_frames = 0, ba_points = 0, ba_iterations = 0, ba_outliers = 0;
+  double ba_ms = 0, ba_rms_before_px = 0, ba_rms_after_px = 0;
+  double ba_moved_m = 0;  // how far BA moved this frame's pose
+  Eigen::Isometry3d T_w_c_pnp = Eigen::Isometry3d::Identity();  // this frame's pose from PnP, before BA
 };
 
 class Tracker {
@@ -85,8 +95,30 @@ class Tracker {
   struct Landmark {
     Vec3 Xw;
     cv::Point2f px;  // KLT: where it was in the previous left image
+    int id = -1;     // step-13: key into the BA bookkeeping
   };
   void make_keyframe(const cv::Mat& left, const cv::Mat& right, const Eigen::Isometry3d& T_w_c);
+  // step-13: refine the window's poses and points; returns the current frame's refined pose
+  Eigen::Isometry3d local_ba(FrameResult* r);
+
+  // step-13 bookkeeping for the local BA: every frame since the oldest
+  // keyframe of the window, with the landmarks it saw (PnP inliers), and
+  // each landmark's stereo observation in the keyframe that made it
+  struct WinFrame {
+    int frame = 0;
+    Eigen::Isometry3d T_w_c = Eigen::Isometry3d::Identity();
+    bool keyframe = false;
+    std::vector<std::pair<int, cv::Point2f>> obs;  // landmark id, left pixel
+  };
+  struct LandmarkInfo {
+    Vec3 Xw;
+    int kf_frame = 0;
+    cv::Point2f left;
+    float u_right = 0;
+  };
+  std::vector<WinFrame> win_;
+  std::vector<std::pair<int, LandmarkInfo>> info_;  // id -> info, ids increasing
+  int next_id_ = 0;
 
   Frontend frontend_;
   StereoRig rig_;

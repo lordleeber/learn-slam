@@ -222,3 +222,72 @@ TEST(Vo, OneLandmarkPerKeypointKeepsTheClosest) {
                                                {cv::DMatch(1, 3, 51.f)}};
   EXPECT_TRUE(unique_matches(amb, 4, 50.f, 0.8f).empty());
 }
+
+TEST(Tracker, LocalBaRunsAtKeyframesAndKeepsTheTrackAccurate) {
+  const Scene s;
+  const StereoRig rig = rectified_rig(kF, kCx, kCy, kB, kW, kH);
+  for (Frontend f : {Frontend::Orb, Frontend::Klt}) {
+    Options o;
+    o.ba_window = 3;
+    o.keyframe_min_inliers = 300;  // keyframes more often, so BA runs a few times
+    Tracker tr(f, rig, o);
+    FrameResult last;
+    int lost = 0, ba = 0;
+    for (int k = 0; k <= 60; ++k) {
+      cv::Mat l, r;
+      stereo(s, motion(k), &l, &r);
+      last = tr.process(1000LL * k, l, r);
+      lost += last.lost;
+      if (last.ba) {
+        ++ba;
+        EXPECT_TRUE(last.keyframe) << frontend_name(f) << " " << k;  // BA only where a keyframe is made
+        EXPECT_GE(last.ba_frames, 2);
+        EXPECT_GT(last.ba_points, 20);
+        EXPECT_LE(last.ba_rms_after_px, last.ba_rms_before_px + 1e-9);
+      }
+    }
+    EXPECT_EQ(lost, 0) << frontend_name(f);
+    EXPECT_GT(ba, 0) << frontend_name(f);
+    // a noise-free render: BA has little to win here and must not lose the
+    // track (ORB ends about 2 cm off, KLT a few mm; without BA both are at
+    // most about 1 cm); MH_01 is where BA has to show what it is for
+    const Eigen::Isometry3d T = motion(60);
+    EXPECT_LT((last.T_w_c.translation() - T.translation()).norm(), 0.03) << frontend_name(f);
+    EXPECT_LT(rotation_error_deg(last.T_w_c.rotation(), T.rotation()), 0.5) << frontend_name(f);
+  }
+}
+
+TEST(Tracker, SixtyFramesOnAPlaneStayOnTheRightPose) {
+  // found by step-13: on this one plane, RANSAC + LM on its own lands in the
+  // other planar PnP minimum (KLT at frame 60: 1.5 m off with 259 inliers;
+  // ORB at frame 54: 1.3 m); refining from the prediction too fixes it
+  const Scene s;
+  const StereoRig rig = rectified_rig(kF, kCx, kCy, kB, kW, kH);
+  for (Frontend f : {Frontend::Orb, Frontend::Klt}) {
+    Tracker tr(f, rig);
+    double worst = 0;
+    for (int k = 0; k <= 60; ++k) {
+      cv::Mat l, r;
+      stereo(s, motion(k), &l, &r);
+      const FrameResult x = tr.process(1000LL * k, l, r);
+      worst = std::max(worst, (x.T_w_c.translation() - motion(k).translation()).norm());
+    }
+    EXPECT_LT(worst, 0.05) << frontend_name(f);
+  }
+}
+
+TEST(Tracker, BaOffIsTheStep11Tracker) {
+  // ba_window = 0 (the default) must not change a single pose
+  const Scene s;
+  const StereoRig rig = rectified_rig(kF, kCx, kCy, kB, kW, kH);
+  Options off;
+  off.ba_window = 0;
+  Tracker a(Frontend::Klt, rig), b(Frontend::Klt, rig, off);
+  for (int k = 0; k <= 30; ++k) {
+    cv::Mat l, r;
+    stereo(s, motion(k), &l, &r);
+    const FrameResult x = a.process(k, l, r), y = b.process(k, l, r);
+    EXPECT_EQ((x.T_w_c.matrix() - y.T_w_c.matrix()).norm(), 0.0) << k;
+    EXPECT_FALSE(x.ba || y.ba);
+  }
+}

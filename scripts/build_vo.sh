@@ -11,6 +11,7 @@
 set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 BUILD=${VO_BUILD:-$REPO/build/vo}
+PREFIX=$REPO/third_party/install  # Ceres (step-13)
 die() { echo "ERROR: $*" >&2; exit 1; }
 case ${1:-} in
     "") ;;
@@ -20,10 +21,11 @@ esac
 [[ -f /usr/include/eigen3/Eigen/Core ]] || die "Eigen 3 not found; sudo apt-get install libeigen3-dev"
 [[ -f /usr/include/gtest/gtest.h ]] || die "GoogleTest not found; sudo apt-get install libgtest-dev"
 [[ -f /usr/include/opencv4/opencv2/calib3d.hpp ]] || die "OpenCV 4 not found; sudo apt-get install libopencv-dev"
+[[ -f $PREFIX/include/ceres/ceres.h ]] || die "Ceres not found in $PREFIX; run scripts/setup_third_party.sh ceres"
 command -v ninja >/dev/null 2>&1 || die "ninja not found; sudo apt-get install ninja-build"
 mkdir -p "$BUILD"
-cmake -S "$REPO/vo" -B "$BUILD" -G Ninja \
+cmake -S "$REPO/vo" -B "$BUILD" -G Ninja -DCMAKE_PREFIX_PATH="$PREFIX" \
     > "$BUILD/configure.log" 2>&1 || { cat "$BUILD/configure.log" >&2; die "cmake configure failed"; }
 cmake --build "$BUILD" 2>&1 | tail -20
-for b in vo_tests vo_run; do [[ -x $BUILD/$b ]] || die "$b was not built"; done
-echo "built: $BUILD/vo_tests $BUILD/vo_run"
+for b in vo_tests vo_run mono_run; do [[ -x $BUILD/$b ]] || die "$b was not built"; done
+echo "built: $BUILD/vo_tests $BUILD/vo_run $BUILD/mono_run"

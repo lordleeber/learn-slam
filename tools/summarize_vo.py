@@ -80,6 +80,10 @@ def main(argv=None):
             "inliers_median": stat([r.get("inliers_median") for r in good]),
             "inliers_min": stat([r.get("inliers_min") for r in good]),
             "ms_per_frame_median": stat([r.get("ms_per_frame_median") for r in good]),
+            "ms_per_frame_mean": stat([r.get("ms_per_frame_mean") for r in good]),
+            "ba_window": rs[0].get("ba_window", 0),
+            "ba_runs": stat([r.get("ba_runs") for r in good]),
+            "ba_ms_mean": stat([r.get("ba_ms_mean") for r in good if r.get("ba_runs")]),
             "wall_s": stat([r["wall_s"] for r in rs]),
         })
     (out / "summary.json").write_text(json.dumps({"combos": combos}, indent=2) + "\n")

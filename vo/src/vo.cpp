@@ -1,6 +1,10 @@
 // vo.cpp — a stereo visual odometry front end (step-11); the pipeline is in vo.hpp.
 #include "learn_slam/vo.hpp"
 
+#include <map>
+
+#include "learn_slam/ba.hpp"
+
 #include <algorithm>
 #include <opencv2/calib3d.hpp>
 #include <opencv2/core/eigen.hpp>
@@ -174,7 +178,12 @@ void Tracker::make_keyframe(const cv::Mat& left, const cv::Mat& right, const Eig
   // a frame with too few stereo points (blank, blurred) keeps the old keyframe
   if (static_cast<int>(sf.points.size()) < opt_.min_inliers && !landmarks_.empty()) return;
   landmarks_.clear();
-  for (const StereoPoint& p : sf.points) landmarks_.push_back({T_w_c * p.X, p.left});
+  for (const StereoPoint& p : sf.points) {
+    const int id = next_id_++;
+    landmarks_.push_back({T_w_c * p.X, p.left, id});
+    if (opt_.ba_window > 0) info_.push_back({id, {T_w_c * p.X, frames_, p.left, p.left.x - p.disparity}});
+  }
+  if (opt_.ba_window > 0 && !win_.empty() && win_.back().frame == frames_) win_.back().keyframe = true;
   descriptors_ = sf.descriptors;
   prev_left_ = left.clone();
   ++keyframes_;
@@ -184,6 +193,7 @@ FrameResult Tracker::process(std::int64_t t, const cv::Mat& left, const cv::Mat&
   FrameResult r;
   r.t = t;
   if (frames_ == 0) {
+    if (opt_.ba_window > 0) win_.push_back(WinFrame{0, Eigen::Isometry3d::Identity(), false, {}});
     make_keyframe(left, right, Eigen::Isometry3d::Identity());
     r.keyframe = true;
     prev_ = prev2_ = Eigen::Isometry3d::Identity();
@@ -246,6 +256,30 @@ FrameResult Tracker::process(std::int64_t t, const cv::Mat& left, const cv::Mat&
       std::vector<cv::Point2f> ii;
       for (int k : inl) oi.push_back(obj[k]), ii.push_back(img[k]);
       cv::solvePnPRefineLM(oi, ii, K, cv::noArray(), rvec, tvec);
+      // On a mostly planar scene PnP has two minima (the planar pose
+      // ambiguity), and RANSAC's minimal solutions can land in the wrong one
+      // while still matching most points within ransac_px (step-13 found it
+      // on a 60-frame rendered sequence: 1.5 m off with 259 inliers). Refine
+      // from the constant-velocity prediction too and keep the pose with the
+      // smaller reprojection error over the same inliers.
+      {
+        const Eigen::Isometry3d P = pred.inverse();
+        cv::Mat Rp, rp, tp;
+        const Mat3 Re = P.rotation();
+        const Vec3 te = P.translation();
+        cv::eigen2cv(Re, Rp);
+        cv::eigen2cv(te, tp);
+        cv::Rodrigues(Rp, rp);
+        cv::solvePnPRefineLM(oi, ii, K, cv::noArray(), rp, tp);
+        auto sq = [&](const cv::Mat& rv, const cv::Mat& tv) {
+          std::vector<cv::Point2f> pr;
+          cv::projectPoints(oi, rv, tv, K, cv::noArray(), pr);
+          double e = 0;
+          for (size_t i = 0; i < pr.size(); ++i) e += cv::norm(pr[i] - ii[i]) * cv::norm(pr[i] - ii[i]);
+          return e;
+        };
+        if (sq(rp, tp) < sq(rvec, tvec)) rvec = rp, tvec = tp;
+      }
       cv::Mat Rm;
       cv::Rodrigues(rvec, Rm);
       Eigen::Isometry3d T_c_w = Eigen::Isometry3d::Identity();
@@ -262,6 +296,13 @@ FrameResult Tracker::process(std::int64_t t, const cv::Mat& left, const cv::Mat&
   r.inliers = static_cast<int>(inl.size());
   r.lost = r.inliers < opt_.min_inliers;
   r.T_w_c = T;
+  if (opt_.ba_window > 0) {
+    WinFrame w;
+    w.frame = frames_, w.T_w_c = T;
+    if (!r.lost)
+      for (int k : inl) w.obs.push_back({landmarks_[idx[order[k]]].id, img[k]});
+    win_.push_back(std::move(w));
+  }
   if (!r.lost && frontend_ == Frontend::Klt) {
     // keep the inlier landmarks, at their new pixels
     std::vector<Landmark> keep;
@@ -276,6 +317,7 @@ FrameResult Tracker::process(std::int64_t t, const cv::Mat& left, const cv::Mat&
   // 3. a new keyframe when tracking gets thin (or was lost)
   if (r.lost || r.inliers < opt_.keyframe_min_inliers) {
     const int before = keyframes_;
+    if (opt_.ba_window > 0 && !r.lost) T = r.T_w_c = local_ba(&r);  // the new keyframe starts from the refined pose
     make_keyframe(left, right, T);
     r.keyframe = keyframes_ > before;
   }
@@ -283,6 +325,66 @@ FrameResult Tracker::process(std::int64_t t, const cv::Mat& left, const cv::Mat&
   prev2_ = prev_, prev_ = T;
   ++frames_;
   return r;
+}
+
+Eigen::Isometry3d Tracker::local_ba(FrameResult* r) {
+  // the window: from the ba_window-th last keyframe (the current frame is
+  // about to become one) to now; that oldest keyframe is fixed (the gauge)
+  int kfs = 1, start = static_cast<int>(win_.size()) - 1;
+  for (int i = static_cast<int>(win_.size()) - 2; i >= 0; --i) {
+    start = i;
+    if (win_[i].keyframe && ++kfs > opt_.ba_window) break;
+  }
+  while (start > 0 && !win_[start].keyframe) --start;
+  win_.erase(win_.begin(), win_.begin() + start);
+  // landmarks whose keyframe left the window go too: they lose their stereo anchor
+  const int first = win_.front().frame;
+  info_.erase(std::remove_if(info_.begin(), info_.end(), [&](const auto& p) { return p.second.kf_frame < first; }),
+              info_.end());
+  BaProblem pb;
+  std::map<int, int> slot_of_frame;
+  for (size_t k = 0; k < win_.size(); ++k) {
+    pb.T_w_c.push_back(win_[k].T_w_c), pb.fixed.push_back(k == 0);
+    slot_of_frame[win_[k].frame] = static_cast<int>(k);
+  }
+  std::map<int, int> point_of_id;
+  for (const auto& [id, li] : info_) {
+    point_of_id[id] = static_cast<int>(pb.points.size());
+    pb.points.push_back(li.Xw);
+    const auto it = slot_of_frame.find(li.kf_frame);
+    if (it == slot_of_frame.end()) continue;
+    BaObservation o;
+    o.frame = it->second, o.point = point_of_id[id];
+    o.u = li.left.x, o.v = li.left.y, o.u_right = li.u_right;
+    pb.obs.push_back(o);
+  }
+  for (size_t k = 0; k < win_.size(); ++k)
+    for (const auto& [id, px] : win_[k].obs) {
+      const auto it = point_of_id.find(id);
+      if (it == point_of_id.end()) continue;
+      BaObservation o;
+      o.frame = static_cast<int>(k), o.point = it->second, o.u = px.x, o.v = px.y;
+      pb.obs.push_back(o);
+    }
+  BaCamera cam{rig_.f, rig_.cx, rig_.cy, rig_.baseline};
+  BaOptions bo;
+  bo.max_iterations = opt_.ba_iterations;
+  const Eigen::Isometry3d before = win_.back().T_w_c;
+  r->T_w_c_pnp = before;
+  const BaSummary s = bundle_adjust(cam, &pb, bo);
+  for (size_t k = 0; k < win_.size(); ++k) win_[k].T_w_c = pb.T_w_c[k];
+  for (auto& [id, li] : info_) li.Xw = pb.points[point_of_id[id]];
+  // the landmarks still tracked take the refined positions
+  for (auto& l : landmarks_) {
+    const auto it = point_of_id.find(l.id);
+    if (it != point_of_id.end()) l.Xw = pb.points[it->second];
+  }
+  r->ba = true;
+  r->ba_frames = static_cast<int>(win_.size()), r->ba_points = static_cast<int>(pb.points.size());
+  r->ba_iterations = s.iterations, r->ba_outliers = s.outliers, r->ba_ms = s.ms;
+  r->ba_rms_before_px = s.initial_rms_px, r->ba_rms_after_px = s.final_rms_px;
+  r->ba_moved_m = (win_.back().T_w_c.translation() - before.translation()).norm();
+  return win_.back().T_w_c;
 }
 
 double rotation_error_deg(const Mat3& R, const Mat3& R_true) {
