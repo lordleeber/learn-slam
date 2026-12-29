@@ -1850,3 +1850,89 @@ pytest：`tests/test_loop_eval.py` 6 個（工具還沒寫時紅，`02`）、`te
 - ORB-SLAM3 舊全域 BA 被套用對精度的影響、step-2 V1_02 單目 0.84 m 的原因。
 - ORB-SLAM2 只讀了論文摘要頁，沒有讀 ORB-SLAM2 的原始碼（對照用的是 ORB-SLAM3 的）。
 - `docs/step14.html` 的渲染沒有人眼看過（只過了 `scripts/check_book.py`）。
+
+## step-15：VIO 對照基線：OpenVINS（2026-12-29）
+
+**機器**：和 step-11～14 同一個雲端 Ubuntu 24.04 容器（4 個邏輯核心、15.7 GiB RAM、沒有 GPU）；只用 CPU。g++ 13.3.0、Eigen 3.4.0、OpenCV 4.6.0（apt）、Boost 1.83（apt），Ceres 2.2（step-7 的 `third_party/install`）。本段數字都在 `step-15` 分支上量。證據在 `/mnt/project-files/learn-slam/step15-evidence/`（不進 repo）。
+
+**範圍**：ROADMAP 原本是 OpenVINS 與 VINS-Fusion。VINS-Fusion 上游只支援 ROS 1（Ubuntu 24.04 沒有），還用了 Ceres 2.2 拿掉的 `LocalParameterization`（6 個檔）與 OpenCV 4 不認得的舊常數（9 處）；poyi 2026-12-29 決定只跑 OpenVINS，VINS-Fusion 跳過。
+
+**新裝的系統套件**（poyi 同意）：`libboost-filesystem-dev`、`libboost-program-options-dev`（後者原本給 VINS-Fusion，OpenVINS 用不到，沒有列進鎖定檔）。資料：`V1_01_easy` 從 step-1 已下載的 Vicon Room 1 壓縮檔解出；`V2_03_difficult` 從 ETH Research Collection 下載 Vicon Room 2 壓縮檔（5.7 GB，白名單內；中途斷一次，續傳完成），sha256 `6daf2cbc…977cfc`（新釘進 `scripts/euroc.sha256`），MD5 和 ETH 的 DSpace API 列的 `c6347f4e…3c49c5` 相符。為了騰出磁碟空間，刪掉了 step-9 用過的 `calibration_datasets.zip`（已解出，可重下）。
+
+### 1. 怎麼建、怎麼跑
+
+- **OpenVINS 的版本**：釘在 master `69488123`（2025-11-30），不是最新的 tag v2.7（`93adc241`，2023-06）。v2.7 先試過：`ov_init/src/ceres/State_JPLQuatLocal.h` 繼承 `ceres::LocalParameterization`，Ceres 2.2 沒有這個類別，編不過；上游 `676042f`（2025-08）改成 `ceres::Manifold`。
+- **不用 ROS 建**：`-DENABLE_ROS=OFF`、`-DENABLE_ARUCO_TAGS=OFF`，從 `ov_msckf/` 設定（它會把 `../ov_core`、`../ov_init` 的原始碼一起編進 `libov_msckf_lib.so`），裝到 `third_party/opt/openvins`。`setup_third_party.sh` 的 kind=cmake 為此多了 `subdir=`（相對路徑、不准 `..`；改 subdir 會重建）。建一次約 2.5 分鐘。
+- **讀檔程式** `vio/tools/openvins_euroc`：照 OpenVINS 自己的 `ros1_serial_msckf` 的順序：IMU 依時間一筆一筆餵；一幀雙目等到有一筆比它晚的 IMU（`t_cam < t_imu − dt`，dt 是當下線上估的時間偏移）才餵。cam0、cam1 時間戳相同才算一對（這兩個序列全部成對）。訂閱、發布都不用多執行緒。輸出 IMU 在世界中的位姿，時間是 OpenVINS 狀態自己的時間（IMU 時鐘），直接對 EuRoC 的 `state_groundtruth_estimate0/data.csv`（也是 IMU 的位姿）比，不用換相機座標。設定是 OpenVINS 附的 `config/euroc_mav`（雙目、線上標定外參、內參、時間偏移都開著，靜止初始化）。
+- **每幀耗時**：一次 `feed_measurement_camera`（追蹤＋更新）的時間，不含讀 PNG。
+- **對齊**：ATE 一律用 SE(3)（`tools/eval_traj.py --align se3`），沒有做 4-DoF（evo 沒有，這裡也沒有自己寫）。
+
+### 2. 照原標定，各 5 次（`scripts/run_openvins_euroc.sh`，`out/ov_step15`）
+
+| 序列 | 成功 | ATE SE(3) [m] | 最大誤差 [m] | RPE 1 m [m] | 每幀中位數 / 平均 / 最長 [ms] | 第一個位姿在第一幀後 [s] | 一次跑完 [s] |
+|---|---|---|---|---|---|---|---|
+| V1_01_easy（2912 幀，145 s） | 5/5 | 0.0650 | 0.123 | 0.085 | 10.1 / 11.1 / 45 | 5.6 | 41～44 |
+| V2_03_difficult（1921 幀，117 s） | 5/5 | 0.1169 | 0.227 | 0.050 | 8.1 / 8.5 / 25 | 5.7 | 21～23 |
+
+- **5 次逐次相同**（到 1e-4 m 都一樣）：資料依序餵、單執行緒訂閱，OpenVINS 沒有亂數。step-11～14 的 5 次是不同種子，這裡沒有種子可換，5 次只證明它是確定的；要看變異得換資料或設定。
+- **比即時快**：V1_01 3.4 倍、V2_03 5.2 倍（單一程序；OpenCV 4 執行緒）。
+- **初始化**：靜止初始化要看到加速度的「跳動」才開始，兩個序列都在第一幀後約 5.6 s 才有第一個位姿；之前的 112、115 幀沒有輸出。
+- 對照：ORB-SLAM3 雙目＋IMU 在 V1_02 是 1.73 cm（step-2），序列不同，不能直接比。
+
+### 3. 時間偏移 +20 ms、外參旋轉 +2°
+
+`tools/perturb_openvins_config.py` 寫一份設定副本：`timeshift_cam_imu: 0.02` 寫進兩台相機；旋轉是整組雙目繞 cam0 中心、繞 IMU 的 x 軸轉 2°（cam0 位置不變，兩台相機的相對位姿不變）。誤差是「給 OpenVINS 的標定」錯了，資料不動。「結束時」的標定誤差是對 OpenVINS 設定裡原本的 Kalibr 值算（那不是真值：不擾動時它也會移動 0.2～0.5°）。
+
+| 設定 | 線上標定 | V1_01 ATE [m] | V2_03 ATE [m] | 結束時時間偏移誤差 [ms] | 結束時旋轉誤差 [°] |
+|---|---|---|---|---|---|
+| 照原標定 | 開（預設） | 0.0650 | 0.1169 | 0.08 / 0.12 | 0.23 / 0.48 |
+| +20 ms | 開 | 0.0621 | 0.1124 | 0.05 / 0.14 | 0.26 / 0.44 |
+| +2° | 開 | 0.0704 | 0.1049 | 0.11 / 0.15 | 0.18 / 0.52 |
+| 照原標定 | 關 | 0.0522 | 0.1202 | 0 | 0 |
+| +20 ms | 關 | 0.1772 | **5.4847**（最大 12.3 m） | 20 | 0 |
+| +2° | 關 | 0.0681 | 0.1700 | 0 | 2.00 |
+
+（每格 5 次，5 次都相同；「/」前後是 V1_01、V2_03。`out/ov_step15_dt20`、`_rot2`、`_nocalib_nom`、`_nocalib_dt20`、`_nocalib_rot2`。）
+
+- **線上標定開著時兩種都撐住**：ATE 和照原標定差不到 10%（有的還略好），時間偏移在序列結束時估回到 0.15 ms 以內，旋轉回到和不擾動時同樣的 0.2～0.5°。
+- **撐住靠的是線上標定**：關掉之後，+20 ms 讓 V1_01 變成 2.7 倍、V2_03 發散（5.5 m）；V2_03 動得快（「difficult」），20 ms 的時間差就是好幾公分、好幾度的位姿差。+2° 在 V1_01 幾乎沒差、在 V2_03 變成 1.4 倍。
+- **關掉線上標定、照原標定時 V1_01 反而更好**（0.052 對 0.065 m）：Kalibr 的標定本來就準，線上估計會讓外參移動 0.1～0.2°、位置 2～3 cm，在 V1_01 上是多出來的誤差。只有兩個序列、每個設定 5 次相同的結果，不能推廣。
+- 「+2°」是繞 IMU x 軸；別的軸沒試。
+
+### 4. 和 MSCKF、VINS-Mono 的關係
+
+讀了 MSCKF（Mourikis & Roumeliotis, ICRA 2007）的摘要與方法，以及 VINS-Mono（arXiv 1708.03852）的摘要：
+- **MSCKF**：EKF，狀態裡只放最近幾個相機位姿（「clones」），特徵點不進狀態；一個特徵被多個位姿看到時，先用最小平方三角化，再把殘差投影到特徵位置 Jacobian 的左零空間，消掉特徵、只留下位姿之間的約束去更新。計算量隨特徵數線性成長。OpenVINS 的 `UpdaterMSCKF` 就是這個（設定裡 `max_clones: 11`、`max_msckf_in_update: 40`），另外有一部分特徵當 SLAM 特徵留在狀態裡（`max_slam: 50`）。
+- **VINS-Mono**：最佳化式（非線性最小平方）的緊耦合 VIO，用預積分的 IMU（step-10）和視覺特徵，有初始化與失敗恢復、詞袋迴環與 4-DoF 位姿圖。VINS-Fusion 是它的雙目／多感測器版本，這一步沒有跑。
+
+### 5. 測試
+
+GoogleTest（`build/vio/vio_tests`）：4 個全過。先紅（`step15-evidence/02`，空殼時 3 個紅）：
+- `ReadEuroc.PairsStereoByTimestampAndReadsImu`、`FrameReady.*`、`ImuInWorld.IsTheTransposeOfOpenVinsRotation`（對 OpenVINS 自己的 `quat_2_Rot` 比，100 組隨機四元數到 1e-12）。
+- `ReadEuroc.RefusesMissingFilesAndBadRows` 空殼也過（空殼一律丟例外），沒有先紅。
+
+pytest：`tests/test_setup_third_party.py` 加了 subdir 的 8 個與鎖定檔 1 個（先紅，`01`）；`tests/test_vio.py` 29 個：設定擾動（旋轉角、軸、cam0 不動、雙目相對位姿不變、時間偏移、關線上標定）、批次腳本（假的讀檔程式：SE(3) 評估、擾動批次、當掉與沒初始化、拒絕舊批次與缺輸入、用法錯誤）都先寫、先紅（`03`、`04`）；用法錯誤的 4 個在工具還不存在時碰巧拿到 exit 2。讀檔程式的用法、缺輸入與 V1_01 前 25 秒的實跑測試是讀檔程式寫好之後才寫的。
+
+### 踩坑（原本以為 → 實際）
+
+- **最新的 tag 就能用** → v2.7 和 Ceres 2.2 不相容，修正只在 master 上。
+- **ofstream 設 precision(9) 就是 9 位小數** → 沒設 `std::fixed` 時是 9 位有效數字，1.4e9 秒的時間戳被捨到 10 秒一格，ATE 變成 0.66 m（V1_01 前 30 秒；修正後 3.4 cm）。手動對真值時發現；之後 pytest 檢查每個位姿的時間都對得上一幀。
+- **OpenVINS 的輸出可以從 stdout 拿 JSON** → 它自己的訊息也印在 stdout；讀檔程式的結果改寫成 `openvins.json`。
+- **批次在跑時可以改批次腳本** → bash 是邊跑邊讀腳本，改了之後正在跑的 +2° 那批在最後幾行語法錯誤；那時 10 次都跑完了，彙整用 `tools/summarize_vio.py` 重做（`out/ov_step15_rot2/NOTE.txt`）。
+- **外參旋轉 +2° 只要轉旋轉部分** → 兩台相機各自只轉旋轉、位置不動的話，雙目之間的相對位姿也跟著變了；改成整組繞 cam0 轉。
+
+### 驗收（ROADMAP step-15，範圍由 poyi 改成只跑 OpenVINS）
+
+| 標準 | 結果 |
+|---|---|
+| ATE（寫明 4-DoF 或 SE(3) 對齊）與每幀耗時表格入基線 | SE(3)：V1_01 0.065 m、V2_03 0.117 m，各 5 次逐次相同；每幀中位數 10.1、8.1 ms（§2） |
+| 時間偏移 +20 ms、外參旋轉 +2° 各一組，記錄撐不撐得住 | 線上標定開著時兩種都撐住（ATE 0.062～0.112 m，標定估回來）；關掉時 +20 ms 讓 V2_03 發散到 5.5 m（§3） |
+
+### 沒驗到的
+
+- VINS-Fusion（poyi 決定跳過）。
+- 只有 V1_01、V2_03；4-DoF 對齊；別的軸的外參旋轉、別的大小的時間偏移。
+- 5 次逐次相同，沒有量到變異；換多執行緒訂閱或真的即時播放時結果會不會變，沒試。
+- 每幀耗時是單一程序在雲端容器上量的；沒有在機上電腦（Jetson）上量。
+- OpenVINS 的 ROS 2 版本（step-20 可能用）沒有建。
+- `docs/step15.html` 的渲染沒有人眼看過（只過了 `scripts/check_book.py`）。

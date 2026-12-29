@@ -539,12 +539,22 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 **範圍變更（2026-12-29，poyi 決定）**：原本是 OpenVINS 與 VINS-Fusion 兩個。VINS-Fusion 上游（`HKUST-Aerial-Robotics/VINS-Fusion`）只支援 ROS 1，Ubuntu 24.04 沒有 ROS 1；它還用了 Ceres 2.2 已拿掉的 `LocalParameterization`（6 個檔）與 OpenCV 4 不認得的舊常數（9 處）。要跑得打 GPLv3 patch 拿掉 ROS、另建一份 Ceres 2.1。poyi 選「只跑 OpenVINS」，VINS-Fusion 先跳過。
 
 **內容**
-- [ ] 加進 `setup_third_party.sh`；參考 [MSCKF](https://intra.ece.ucr.edu/~mourikis/papers/MourikisRoumeliotis-ICRA07.pdf)、[VINS-Mono](https://arxiv.org/abs/1708.03852)
-- [ ] `V1_01_easy`、`V2_03_difficult` 各跑 5 次
+- [x] 加進 `setup_third_party.sh`；參考 [MSCKF](https://intra.ece.ucr.edu/~mourikis/papers/MourikisRoumeliotis-ICRA07.pdf)、[VINS-Mono](https://arxiv.org/abs/1708.03852)
+- [x] `V1_01_easy`、`V2_03_difficult` 各跑 5 次
 
 **驗收標準**
 - ATE（寫明 4-DoF 或 SE(3) 對齊）與每幀耗時表格入基線。
 - 時間偏移 +20 ms、外參旋轉 +2° 各一組，記錄 OpenVINS 撐不撐得住。
+
+**實作筆記（2026-12-29）**
+- OpenVINS 釘在 master `6948812`（2025-11-30），不是最新的 tag v2.7（2023-06）：v2.7 的 `ov_init` 用 Ceres 2.2 已拿掉的 `LocalParameterization`，編不過；`676042f`（2025-08）改成 `ceres::Manifold`。不用 ROS 建（`-DENABLE_ROS=OFF`，`ov_msckf/` 會連 `ov_core`、`ov_init` 一起編成 `libov_msckf_lib.so`），裝在 `third_party/opt/openvins`。為此 `setup_third_party.sh` 的 kind=cmake 多了 `subdir=`。系統套件多了 `libboost-filesystem-dev`（poyi 同意；同時裝的 `libboost-program-options-dev` 原本是給 VINS-Fusion 的，OpenVINS 用不到）。
+- `vio/`：`openvins_euroc` 照 OpenVINS 自己的 `ros1_serial_msckf` 的順序餵資料：IMU 一筆一筆餵，雙目影像等到有一筆比它晚的 IMU（在 IMU 時鐘裡，扣掉線上估的時間偏移）才餵；訂閱與發布都關掉多執行緒。軌跡存 IMU 在世界中的位姿、時間用 OpenVINS 狀態自己的時間（IMU 時鐘），直接對 EuRoC 的 `state_groundtruth_estimate0`（也是 IMU）比。設定用 OpenVINS 附的 `config/euroc_mav`。
+- 擾動：`tools/perturb_openvins_config.py` 寫一份設定副本：`--dt-s` 把 `timeshift_cam_imu` 寫進每台相機；`--rot-deg` 把整組雙目繞 cam0 的中心、繞 IMU 的軸轉（預設 x 軸），cam0 位置不變、兩台相機的相對位姿不變；`--online-calib off` 關掉外參與時間偏移的線上估計。`scripts/run_openvins_euroc.sh` 批次、`tools/summarize_vio.py` 彙整。
+- 對齊：ATE 一律 SE(3)（`eval_traj.py --align se3`），沒有做 4-DoF。
+
+**驗收狀態（2026-12-29，雲端容器，詳見 `docs/baseline.md` step-15 段）**
+- [x] ATE 與每幀耗時：SE(3) 對齊，5 次逐次相同（同一份資料、依序餵，結果是確定的）。`V1_01_easy` 0.065 m、`V2_03_difficult` 0.117 m；每幀（`feed_measurement_camera` 一次，不含讀圖）中位數 10.1、8.1 ms，平均 11.1、8.5 ms，最長 45、25 ms。
+- [x] +20 ms、+2° 各一組：線上標定開著（OpenVINS 預設）時兩種都撐住，ATE V1_01 0.062、0.070 m，V2_03 0.112、0.105 m；序列結束時時間偏移只差 0.05～0.15 ms，外參旋轉和 Kalibr 的值差 0.18～0.52°（不擾動時也差 0.23～0.48°）。另做了關掉線上標定的對照：+20 ms 時 V1_01 0.177 m、V2_03 發散到 5.48 m（最大 12 m）；+2° 時 0.068、0.170 m。撐住靠的是線上標定。
 
 ### step-16：Gazebo 影像餵 ORB-SLAM3（匯流，不進飛控）
 

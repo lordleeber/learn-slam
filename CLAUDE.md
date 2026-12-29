@@ -53,6 +53,8 @@ scripts/build_vo.sh                  # step-11：vo/（雙目 VO）建到 build/
 scripts/run_vo_euroc.sh              # step-11/12：vo_run（orb、klt，SE(3)）或 mono_run（mono，Sim(3)）跑 N 次，對校正後 cam0 真值評估＋tools/scale_drift.py，tools/summarize_vo.py 彙整
 scripts/build_loop.sh                # step-14：loop/（詞袋迴環、位姿圖、重定位）建到 build/loop；loop_tests（GoogleTest）、loop_run、reloc_run
 scripts/run_loop_euroc.sh            # step-14：MH_01 loop_run（迴環前後軌跡）→ eval_traj、tools/loop_eval.py → MH_02 reloc_run → tools/reloc_eval.py，跑 N 次彙整
+scripts/build_vio.sh                 # step-15：vio/（OpenVINS 的 EuRoC 讀檔程式）建到 build/vio；vio_tests（GoogleTest）、openvins_euroc（GPLv3，連 OpenVINS）
+scripts/run_openvins_euroc.sh        # step-15：openvins_euroc 跑 N 次 → eval_traj（SE(3)，對 IMU 真值）→ tools/summarize_vio.py；--dt-s、--rot-deg、--online-calib off 先用 tools/perturb_openvins_config.py 寫設定副本
 scripts/build_vision.sh              # step-9：vision/（相機模型、標定、兩視圖）建到 build/vision；vision_tests（GoogleTest，對 OpenCV）、calib_run、two_view_run、degeneracy_run（JSON）
 ```
 
@@ -74,6 +76,7 @@ scripts/build_vision.sh              # step-9：vision/（相機模型、標定�
 - step-12 的單目 VO（`vo/src/mono.cpp`）尺度任意（第一批點的中位數深度 = 1），評估一定要 Sim(3)；丟失後重新初始化是新的一段，`mono_run` 只寫最長的一段。`mono_run` 的 JSON 沒有 `longest_lost_run`；改輸出欄位時，`tests/test_vo.py` 的假程式要跟著改，否則批次腳本的測試會綠、實跑卻漏欄位。
 - step-13 的局部 BA（`vo/src/ba.cpp`）連結 `third_party/install` 的 Ceres 2.2（`build_vo.sh` 設 `CMAKE_PREFIX_PATH`）。`ba_window` 預設 0（BA 關；但 PnP 已經是 step-13 的，不等於 step-11）；視窗用「最後 W 個關鍵幀段裡的每一幀」，懸停時關鍵幀稀疏，一次 BA 可能吃進 500 多幀、跑 20 s，要有上限就用 `--ba-max-frames`。地標每開一個關鍵幀就整批換新，只放關鍵幀的 BA 幾乎沒有約束。step-13 起 PnP 也從等速預測跑一次 LM（平面上的另一個解），所以 step-11 的 MH_01 數字已經不是現在的程式；比 BA 要用 `tools/compare_vo.py` 對同一份程式、同種子、BA 關的那一批。
 - step-14 的 `loop/` 把 ORB-SLAM3 附的 DBoW2（`third_party/src/orbslam3/Thirdparty/DBoW2`，BSD）編成靜態庫、用 SYSTEM include（它的標頭在 `-Werror` 下會報 overloaded-virtual），另外把 `vo/src/vo.cpp`、`ba.cpp`、`camera.cpp`、`euroc.cpp` 重編一份；`ORBvoc.txt` 執行時讀（約 4 s）。PnP 只用 8 m 內的點、還要雙向一致，少了任一個都會有 0.4～1.4 m 的錯迴環。MH 序列真值的姿態是估的，長時間的迴環和真值差約 4°、都在航向（ORB-SLAM3 也一樣），所以 `loop_eval.py` 位置、傾斜、航向分開判。MH_01 與 MH_02 的真值同一座標。
+- step-15 的 OpenVINS 釘 master（v2.7 和 Ceres 2.2 不相容），不用 ROS 從 `ov_msckf/` 建（鎖定檔 `subdir=`），裝在 `third_party/opt/openvins`。`openvins_euroc` 的軌跡是 IMU 的位姿、OpenVINS 狀態的時間（IMU 時鐘），直接比 EuRoC 的 `state_groundtruth_estimate0`；時間戳要 `std::fixed`，否則 1.4e9 秒被捨到 10 秒。OpenVINS 在 stdout 印訊息，結果讀 `openvins.json`。依序餵、單執行緒訂閱時 5 次結果逐次相同。VINS-Fusion 由 poyi 決定跳過（上游只有 ROS 1）。批次在跑時不要改批次腳本：bash 邊跑邊讀腳本。
 - `setup_third_party.sh` 缺系統套件時會停下並印出 `sudo apt-get install ...`，不會自己裝。
   目前需要：`python3-venv libeigen3-dev libgoogle-glog-dev libgflags-dev libsuitesparse-dev liblapack-dev libblas-dev`，
   Pangolin 與 ORB-SLAM3 另外要 `libgl1-mesa-dev libegl1-mesa-dev libwayland-dev libxkbcommon-dev wayland-protocols
