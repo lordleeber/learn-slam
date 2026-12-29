@@ -153,7 +153,7 @@ summary{cursor:pointer;font-weight:600}
 <tr><td>QoS</td><td>DDS 的傳輸約定（可靠或盡力、保留幾筆）；兩邊不相容就靜默收不到（G5）</td><td>§7：bridge 與節點的 QoS</td></tr>
 </table></div></div>
 
-<div class="box"><b>這一章停在哪個版本</b>step-16 的合併 commit <code>MERGE7</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout MERGE7</code>。</div>
+<div class="box"><b>這一章停在哪個版本</b>step-16 的合併 commit <code>70ee160</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout 70ee160</code>。</div>
 
 <div class="box warn"><b>這一章的數字是在哪台機器量的</b>和前幾章同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、沒有 GPU）。Gazebo 用軟體算圖，錄 bag 時即時倍率 0.46，邊飛邊跑 SLAM 時 0.40～0.43。沒有裝新的套件。</div>
 
@@ -207,7 +207,7 @@ summary{cursor:pointer;font-weight:600}
 </figure>
 <p>為什麼柱子要離航線只有 4～11 m：雙目基線 0.12 m、fx = 320，10 m 外的視差只剩 3.8 像素，ORB-SLAM3 把 7.2 m（60 個基線）以外的點當「遠點」，深度不太可信。牆在 18 m 外、地面從 6.7 m 開始才看得到，所以近的結構要另外放。</p>
 <p>紋理不放圖檔進 git，而是用程式畫：隨機灰階形狀、尺寸對數均勻（從幾公分到幾公尺都有角點），每張紋理一個種子：</p>
-<figure class="code" data-src="tools/make_arena_textures.py" data-rev="WORKTREE"><figcaption><code>tools/make_arena_textures.py:54–84</code>（工作目錄）— 大的先畫、小的後畫；矩形、斜四邊形、圓三種；固定種子，PNG 逐位元組可重現</figcaption><pre data-start="54" data-hl="65,69,81"><code>def draw(w, h, density, smin, smax, seed):
+<figure class="code" data-src="tools/make_arena_textures.py" data-rev="70ee160c5f7fa112f0e304591e33633355a9cab5"><figcaption><code>tools/make_arena_textures.py:54–84</code>（70ee160）— 大的先畫、小的後畫；矩形、斜四邊形、圓三種；固定種子，PNG 逐位元組可重現</figcaption><pre data-start="54" data-hl="65,69,81"><code>def draw(w, h, density, smin, smax, seed):
     rng = np.random.default_rng(seed)
     # background: bilinear upsampling of a coarse random grid, grey 90..170
     gx, gy = 9, max(3, int(9 * h / w))
@@ -243,7 +243,7 @@ summary{cursor:pointer;font-weight:600}
 
 <h2 id="s3">3. 設定檔：每個數字從模型推</h2>
 <p>相機是 640×480、水平視角 90°，所以 fx = 320 / tan 45° = 320，主點在正中央；Gazebo 發的 <code>camera_info</code> 也是這個 K。兩台相機朝向一樣、在同一條水平線上，本來就是校正好的雙目：</p>
-<figure class="code" data-src="sim/orbslam3/x500_stereo.yaml" data-rev="WORKTREE"><figcaption><code>sim/orbslam3/x500_stereo.yaml:26–59</code>（工作目錄）— 兩台相機、無畸變；右相機在左相機的 x 方向 0.12 m</figcaption><pre data-start="26" data-hl="26,49"><code>Camera.type: "PinHole"
+<figure class="code" data-src="sim/orbslam3/x500_stereo.yaml" data-rev="70ee160c5f7fa112f0e304591e33633355a9cab5"><figcaption><code>sim/orbslam3/x500_stereo.yaml:26–59</code>（70ee160）— 兩台相機、無畸變；右相機在左相機的 x 方向 0.12 m</figcaption><pre data-start="26" data-hl="26,49"><code>Camera.type: "PinHole"
 Camera1.fx: 320.0
 Camera1.fy: 320.0
 Camera1.cx: 320.0
@@ -280,7 +280,7 @@ Stereo.ThDepth: 60.0
 </code></pre></figure>
 <p>這裡用 <code>"PinHole"</code> 加兩台相機，而不是看起來更直接的 <code>"Rectified"</code>：ORB-SLAM3 v1.0 印設定時會去讀第二台相機，<code>Rectified</code> 根本不建它，節點一啟動就 segmentation fault。對這組理想相機，ORB-SLAM3 自己的校正是恆等，輸出的就是左相機。</p>
 <p>相機和 IMU 的外參最容易寫反。IMU 裝在 <code>stereo_link</code> 上，左相機在它的 +y 0.06 m；Gazebo 的相機看 link 的 +x，ORB-SLAM3 用光學座標（z 向前、x 向右、y 向下）：</p>
-<figure class="code" data-src="sim/orbslam3/x500_stereo.yaml" data-rev="WORKTREE"><figcaption><code>sim/orbslam3/x500_stereo.yaml:61–73</code>（工作目錄）— 光學 z（向前）＝機體 x、光學 x（向右）＝機體 −y、光學 y（向下）＝機體 −z</figcaption><pre data-start="61" data-hl="65,66,67,68"><code>IMU.T_b_c1: !!opencv-matrix
+<figure class="code" data-src="sim/orbslam3/x500_stereo.yaml" data-rev="70ee160c5f7fa112f0e304591e33633355a9cab5"><figcaption><code>sim/orbslam3/x500_stereo.yaml:61–73</code>（70ee160）— 光學 z（向前）＝機體 x、光學 x（向右）＝機體 −y、光學 y（向下）＝機體 −z</figcaption><pre data-start="61" data-hl="65,66,67,68"><code>IMU.T_b_c1: !!opencv-matrix
   rows: 4
   cols: 4
   dt: f
@@ -299,7 +299,7 @@ IMU.Frequency: 200.0
 <h2 id="s4">4. IMU 雜訊設錯了 22 倍</h2>
 <p>第一個試飛的 bag：雙目 ATE 0.119 m，雙目＋IMU 0.293 m（本節的 ATE 都是 §5 修正真值座標之前量的）。加了 IMU 反而變差，八成是 IMU 的問題。拿真值算出 IMU 應該量到什麼，和 bag 裡的比：陀螺在時間差 0 時相關係數 0.9999，時間沒問題；加速度計每秒平均差 0.3～0.5 m/s²，起飛前在地上是 (0.03, 0.01, 9.94)，降落後是 (−0.35, −0.46, 10.11)，偏差 30 秒漂了半個 m/s²。</p>
 <p>step-4 的模型用 EuRoC 的 IMU 雜訊，偏差的隨機漫步密度 σ<sub>rw</sub>（加速度計 3.0e-3 m/s³/√Hz），填進 Gazebo 的 <code>dynamic_bias_stddev</code> 時，以為那是一階馬可夫過程的<em>穩態</em>標準差，所以乘了 √(τ/2)。讀 gz-sensors 8 的 <code>GaussianNoiseModel.cc</code>：每一步偏差加上 N(0, σ<sub>b</sub>²·τ/2·(1 − e<sup>−2dt/τ</sup>))，dt ≪ τ 時就是 N(0, σ<sub>b</sub>²·dt)。也就是說 σ<sub>b</sub> 本身就是隨機漫步的密度，乘了 √(τ/2) = 22.4 倍。測試直接照 Gazebo 的公式檢查：</p>
-<figure class="code" data-src="tests/test_sim_models.py" data-rev="WORKTREE"><figcaption><code>tests/test_sim_models.py:66–89</code>（工作目錄）— 一個取樣的偏差步長，要等於密度 σ_rw 的隨機漫步在 dt 內走的距離</figcaption><pre data-start="66" data-hl="86,88"><code>def test_imu_noise_follows_gazebos_own_formulas():
+<figure class="code" data-src="tests/test_sim_models.py" data-rev="70ee160c5f7fa112f0e304591e33633355a9cab5"><figcaption><code>tests/test_sim_models.py:66–89</code>（70ee160）— 一個取樣的偏差步長，要等於密度 σ_rw 的隨機漫步在 dt 內走的距離</figcaption><pre data-start="66" data-hl="86,88"><code>def test_imu_noise_follows_gazebos_own_formulas():
     # step-16: gz-sensors 8 (src/GaussianNoiseModel.cc, ApplyImpl) adds
     #   white noise N(0, stddev) per sample, and a bias that evolves as
     #   b &lt;- exp(-dt/tau) b + N(0, sigma_b_d),
@@ -328,7 +328,7 @@ IMU.Frequency: 200.0
 
 <h2 id="s5">5. 真值要換到對的座標、對的時間</h2>
 <p>Gazebo 發的真值是<em>模型座標</em>的位姿，不是 base_link。這裡第一版就弄錯了：我們的模型合併引入 PX4 的 <code>x500</code>，<code>x500</code> 再合併引入 <code>x500_base</code>，而 <code>x500_base</code> 自己有一行 <code>&lt;pose&gt;0 0 .24 0 0 0&lt;/pose&gt;</code>。所以 base_link 在模型座標上方 0.24 m，相機真值低了 0.24 m。這不是整條軌跡平移：0.24 m 是機體座標裡的槓桿臂，飛機一傾斜（這條航線急停急轉時傾斜二三十度）就變成幾公分到十幾公分的位置誤差，SE(3) 對齊消不掉。自審抓到之後，<code>sim_truth.py</code> 改成照合併的 include 一層層讀出 base_link 的位置：</p>
-<figure class="code" data-src="tools/sim_truth.py" data-rev="WORKTREE"><figcaption><code>tools/sim_truth.py:114–142</code>（工作目錄）— include 有給 &lt;pose&gt; 就用它，沒給就用被引入模型自己的 &lt;pose&gt;</figcaption><pre data-start="114" data-hl="116,126,132,134,142"><code>def base_link_in_model(model_sdf, search, depth=0):
+<figure class="code" data-src="tools/sim_truth.py" data-rev="70ee160c5f7fa112f0e304591e33633355a9cab5"><figcaption><code>tools/sim_truth.py:114–142</code>（70ee160）— include 有給 &lt;pose&gt; 就用它，沒給就用被引入模型自己的 &lt;pose&gt;</figcaption><pre data-start="114" data-hl="116,126,132,134,142"><code>def base_link_in_model(model_sdf, search, depth=0):
     """(R, t) of base_link in the frame of the model in model_sdf, following
     merged includes: a merged model's frame sits at its &lt;include&gt;&lt;pose&gt;, or
     at the included model's own &lt;pose&gt; when the include gives none."""
@@ -359,7 +359,7 @@ IMU.Frequency: 200.0
     raise Fail(f"{model_sdf}: no base_link in it or its merged includes")
 </code></pre></figure>
 <p>修正後全部 40 次重新評估（不重跑 SLAM），ATE 中位數雙目 0.109 → 0.068 m、雙目＋IMU 0.139 → 0.103 m，小了三分之一。ORB-SLAM3 雙目回報的是左相機（光學座標），雙目＋IMU 回報的是 IMU，再從 base_link 往上接，偏移都從模型檔讀，不在程式裡抄數字：</p>
-<figure class="code" data-src="tools/sim_truth.py" data-rev="WORKTREE"><figcaption><code>tools/sim_truth.py:145–154</code>（工作目錄）— T_model_imu 與 T_model_cam0：base_link、stereo_link、左相機 link、感測器自己的 pose 依序接起來</figcaption><pre data-start="145" data-hl="149,154"><code>def frame_offset(sdf_text, frame, base=IDENTITY):
+<figure class="code" data-src="tools/sim_truth.py" data-rev="70ee160c5f7fa112f0e304591e33633355a9cab5"><figcaption><code>tools/sim_truth.py:145–154</code>（70ee160）— T_model_imu 與 T_model_cam0：base_link、stereo_link、左相機 link、感測器自己的 pose 依序接起來</figcaption><pre data-start="145" data-hl="149,154"><code>def frame_offset(sdf_text, frame, base=IDENTITY):
     """T_model_frame as (R, t); base = T_model_base_link."""
     if frame == "body":
         return base
@@ -371,7 +371,7 @@ IMU.Frequency: 200.0
     return T[0] @ R_LINK_OPTICAL, T[1]
 </code></pre></figure>
 <p>時間也要對：真值每 12 ms 一筆，影像在 4 ms 格點上、每 48 或 52 ms 一張。用最近的真值，最多差 6 ms，以 10 m/s 飛就是 6 cm。所以把真值內插到 4 ms 格點，每張影像都有一筆同時刻的真值，評估時配對窗只給 1 ms：</p>
-<figure class="code" data-src="tools/sim_truth.py" data-rev="WORKTREE"><figcaption><code>tools/sim_truth.py:162–187</code>（工作目錄）— 只在兩筆相隔不超過 max_gap 的真值之間內插；位置線性、旋轉 slerp</figcaption><pre data-start="162" data-hl="175,181,185"><code>def resample(t_ns, p, q_xyzw, grid_ns, max_gap_ns):
+<figure class="code" data-src="tools/sim_truth.py" data-rev="70ee160c5f7fa112f0e304591e33633355a9cab5"><figcaption><code>tools/sim_truth.py:162–187</code>（70ee160）— 只在兩筆相隔不超過 max_gap 的真值之間內插；位置線性、旋轉 slerp</figcaption><pre data-start="162" data-hl="175,181,185"><code>def resample(t_ns, p, q_xyzw, grid_ns, max_gap_ns):
     """Interpolate onto multiples of grid_ns lying between two poses at most
     max_gap_ns apart (and the poses that already lie on the grid)."""
     order = np.argsort(t_ns, kind="stable")
@@ -513,7 +513,7 @@ IMU.Frequency: 200.0
 
 <h2 id="s7">7. 即時：邊飛邊跑</h2>
 <p><code>run_sitl_gps_square.sh --slam MODE</code>：節點和 recorder 在 bridge 上直接收影像。順序有講究：試跑時先起模擬器、後起節點，節點載完詞彙表（約 7 秒）之前 bridge 已經發了 31 幀。所以改成先起節點：</p>
-<figure class="code" data-src="scripts/run_sitl_gps_square.sh" data-rev="WORKTREE"><figcaption><code>scripts/run_sitl_gps_square.sh:293–304</code>（工作目錄）— 節點與 recorder 都 ready 了才起 Gazebo、PX4 與 bridge</figcaption><pre data-start="293" data-hl="295,304"><code>    # live SLAM first: the node takes seconds to load its vocabulary, and a
+<figure class="code" data-src="scripts/run_sitl_gps_square.sh" data-rev="70ee160c5f7fa112f0e304591e33633355a9cab5"><figcaption><code>scripts/run_sitl_gps_square.sh:293–304</code>（70ee160）— 節點與 recorder 都 ready 了才起 Gazebo、PX4 與 bridge</figcaption><pre data-start="293" data-hl="295,304"><code>    # live SLAM first: the node takes seconds to load its vocabulary, and a
     # frame bridged before it subscribes is never seen (step-16: 31 frames)
     if [[ -n $SLAM ]] &amp;&amp; ! start_slam "$d" "$dom"; then
         started=no
