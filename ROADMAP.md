@@ -549,7 +549,7 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 **實作筆記（2026-12-29）**
 - OpenVINS 釘在 master `6948812`（2025-11-30），不是最新的 tag v2.7（2023-06）：v2.7 的 `ov_init` 用 Ceres 2.2 已拿掉的 `LocalParameterization`，編不過；`676042f`（2025-08）改成 `ceres::Manifold`。不用 ROS 建（`-DENABLE_ROS=OFF`，`ov_msckf/` 會連 `ov_core`、`ov_init` 一起編成 `libov_msckf_lib.so`），裝在 `third_party/opt/openvins`。為此 `setup_third_party.sh` 的 kind=cmake 多了 `subdir=`。系統套件多了 `libboost-filesystem-dev`（poyi 同意；同時裝的 `libboost-program-options-dev` 原本是給 VINS-Fusion 的，OpenVINS 用不到）。
 - `vio/`：`openvins_euroc` 照 OpenVINS 自己的 `ros1_serial_msckf` 的順序餵資料：IMU 一筆一筆餵，雙目影像等到有一筆比它晚的 IMU（在 IMU 時鐘裡，扣掉線上估的時間偏移）才餵；訂閱與發布都關掉多執行緒。軌跡存 IMU 在世界中的位姿、時間用 OpenVINS 狀態自己的時間（IMU 時鐘），直接對 EuRoC 的 `state_groundtruth_estimate0`（也是 IMU）比。設定用 OpenVINS 附的 `config/euroc_mav`。
-- 擾動：`tools/perturb_openvins_config.py` 寫一份設定副本：`--dt-s` 把 `timeshift_cam_imu` 寫進每台相機；`--rot-deg` 把整組雙目繞 cam0 的中心、繞 IMU 的軸轉（預設 x 軸），cam0 位置不變、兩台相機的相對位姿不變；`--online-calib off` 關掉外參與時間偏移的線上估計。`scripts/run_openvins_euroc.sh` 批次、`tools/summarize_vio.py` 彙整。
+- 擾動：`tools/perturb_openvins_config.py` 寫一份設定副本：`--dt-s` 把每台相機的 `timeshift_cam_imu` 加上這個誤差（設定沒寫時當 0；不給 `--dt-s` 就不動它）；`--rot-deg` 把整組雙目繞 cam0 的中心、繞 IMU 的軸轉（預設 x 軸），cam0 位置不變、兩台相機的相對位姿不變；`--online-calib off` 關掉外參與時間偏移的線上估計。`scripts/run_openvins_euroc.sh` 批次、`tools/summarize_vio.py` 彙整。
 - 對齊：ATE 一律 SE(3)（`eval_traj.py --align se3`），沒有做 4-DoF。
 
 **驗收狀態（2026-12-29，雲端容器，詳見 `docs/baseline.md` step-15 段）**

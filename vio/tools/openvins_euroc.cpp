@@ -12,11 +12,14 @@
 // with --true-config also how far that is from the calibration in that file).
 // The GPLv3 of OpenVINS applies to this binary.
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <optional>
+#include <sstream>
 
 #include <opencv2/imgcodecs.hpp>
 
@@ -96,6 +99,11 @@ int main(int argc, char** argv) {
   const auto t_start = std::chrono::steady_clock::now();
 
   ov_msckf::VioManagerOptions params = load(config, verbosity);
+  // the true config is parsed now, not after the run: a bad one must not
+  // cost a whole sequence (review)
+  std::optional<ov_msckf::VioManagerOptions> truth;
+  if (!true_config.empty()) truth = load(true_config, "SILENT");
+  ov_core::Printer::setPrintLevel(verbosity);
   if (params.state_options.num_cameras != 2) {
     std::cerr << "openvins_euroc: the config must be stereo (max_cameras: 2), got " << params.state_options.num_cameras << "\n";
     return 1;
@@ -111,7 +119,7 @@ int main(int argc, char** argv) {
   traj.precision(9);
   std::vector<double> ms_all, ms_init;
   int fed = 0, written = 0, unreadable = 0;
-  double t_first_pose = -1;
+  double t_first_pose = -1, dt_at_first_pose = 0;
   const double t0 = data.frames.front().t_ns * 1e-9;
   size_t j = 0;
   for (const vio::ImuSample& m : data.imu) {
@@ -143,7 +151,7 @@ int main(int argc, char** argv) {
       const auto st = sys->get_state();
       const Eigen::Quaterniond q = vio::imu_in_world(st->_imu->quat());
       const Eigen::Vector3d p = st->_imu->pos();
-      if (t_first_pose < 0) t_first_pose = st->_timestamp;
+      if (t_first_pose < 0) t_first_pose = st->_timestamp, dt_at_first_pose = st->_calib_dt_CAMtoIMU->value()(0);
       traj << st->_timestamp << " " << p.x() << " " << p.y() << " " << p.z() << " " << q.x() << " " << q.y() << " " << q.z()
            << " " << q.w() << "\n";
       ++written;
@@ -158,15 +166,15 @@ int main(int argc, char** argv) {
   js << "{\"tool\": \"openvins_euroc\", \"config\": " << json::str(config) << ", \"seq\": " << json::str(seq)
      << ", \"frames\": " << data.frames.size() << ", \"unpaired\": " << data.unpaired << ", \"unreadable\": " << unreadable
      << ", \"fed\": " << fed << ", \"poses\": " << written << ", \"initialized\": " << (written > 0 ? "true" : "false")
-     << ", \"init_after_s\": " << json::num(t_first_pose < 0 ? NAN : t_first_pose - t0 - dt_end)
+     << ", \"init_after_s\": " << json::num(t_first_pose < 0 ? NAN : t_first_pose - t0 - dt_at_first_pose)
      << ", \"ms_per_frame\": " << tool::stats_json(tool::stats(ms_all))
      << ", \"ms_per_frame_initialized\": " << tool::stats_json(tool::stats(ms_init))
      << ", \"calib\": {\"dt_config_s\": " << json::num(dt_cfg) << ", \"dt_end_s\": " << json::num(dt_end)
      << ", \"cam0_rot_moved_deg\": " << json::num(angle_deg(ext0.head<4>(), ext0_cfg.head<4>()))
      << ", \"cam1_rot_moved_deg\": " << json::num(angle_deg(ext1.head<4>(), ext1_cfg.head<4>()))
      << ", \"cam0_pos_moved_m\": " << json::num((ext0.tail<3>() - ext0_cfg.tail<3>()).norm()) << "}";
-  if (!true_config.empty()) {
-    const ov_msckf::VioManagerOptions t = load(true_config, "SILENT");
+  if (truth) {
+    const ov_msckf::VioManagerOptions& t = *truth;
     const Eigen::VectorXd e0 = t.camera_extrinsics.at(0), e1 = t.camera_extrinsics.at(1);
     js << ", \"vs_true\": {\"dt_config_err_s\": " << json::num(dt_cfg - t.calib_camimu_dt)
        << ", \"dt_end_err_s\": " << json::num(dt_end - t.calib_camimu_dt)

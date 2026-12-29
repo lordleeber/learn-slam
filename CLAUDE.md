@@ -79,6 +79,7 @@ scripts/build_vision.sh              # step-9：vision/（相機模型、標定�
 - step-15 的 OpenVINS 釘 master（v2.7 和 Ceres 2.2 不相容），不用 ROS 從 `ov_msckf/` 建（鎖定檔 `subdir=`），裝在 `third_party/opt/openvins`。`openvins_euroc` 的軌跡是 IMU 的位姿、OpenVINS 狀態的時間（IMU 時鐘），直接比 EuRoC 的 `state_groundtruth_estimate0`；時間戳要 `std::fixed`，否則 1.4e9 秒被捨到 10 秒。OpenVINS 在 stdout 印訊息，結果讀 `openvins.json`。依序餵、單執行緒訂閱時 5 次結果逐次相同。VINS-Fusion 由 poyi 決定跳過（上游只有 ROS 1）。批次在跑時不要改批次腳本：bash 邊跑邊讀腳本。
 - `setup_third_party.sh` 缺系統套件時會停下並印出 `sudo apt-get install ...`，不會自己裝。
   目前需要：`python3-venv libeigen3-dev libgoogle-glog-dev libgflags-dev libsuitesparse-dev liblapack-dev libblas-dev`，
+  OpenVINS（step-15）另外要 `libboost-filesystem-dev libboost-thread-dev`（後者帶進 system、date_time），
   Pangolin 與 ORB-SLAM3 另外要 `libgl1-mesa-dev libegl1-mesa-dev libwayland-dev libxkbcommon-dev wayland-protocols
   libepoxy-dev libglew-dev libopencv-dev libboost-serialization-dev libssl-dev`，另外 `git cmake build-essential curl unzip`。
 - ORB-SLAM3 沒有安裝步驟：`kind=orbslam3` 照上游 build.sh 在 `third_party/src/orbslam3/` 裡建，成品（`lib/`、

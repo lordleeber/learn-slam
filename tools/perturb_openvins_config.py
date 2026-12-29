@@ -2,8 +2,9 @@
 """Copy an OpenVINS config directory with a deliberate camera-IMU calibration
 error (ROADMAP step-15: "time offset +20 ms, extrinsic rotation +2 deg").
 
---dt-s DT: every camera in the imu-camera chain gets timeshift_cam_imu: DT
-  (OpenVINS: t_imu = t_cam + dt), replacing one that is there.
+--dt-s DT: every camera's timeshift_cam_imu (OpenVINS: t_imu = t_cam + dt) is
+  made DT larger than the config has it (0 when it has none). Without --dt-s
+  the offset is left exactly as it is.
 --rot-deg A --rot-axis x|y|z: the camera rig turns by A degrees about that
   axis of the IMU frame, through cam0's centre: R_CtoI' = D R_CtoI and
   p_CinI' = p_cam0 + D (p_CinI - p_cam0), D = R(axis, A). cam0 keeps its
@@ -72,7 +73,9 @@ def edit(text, dt, D):
             body.append(lines[i])
             i += 1
         indent = next((re.match(r"^(\s+)", b).group(1) for b in body if b.strip()), "  ")
-        body = [b for b in body if not re.match(r"^\s+timeshift_cam_imu\s*:", b)]
+        ts = [n for n, b in enumerate(body) if re.match(r"^\s+timeshift_cam_imu\s*:", b)]
+        if len(ts) > 1:
+            raise Fail(f"{m.group(1)} has more than one timeshift_cam_imu")
         k = next((n for n, b in enumerate(body) if re.match(r"^\s+T_imu_cam\s*:", b)), None)
         if k is None:
             raise Fail(f"{m.group(1)} has no T_imu_cam")
@@ -93,12 +96,21 @@ def edit(text, dt, D):
             for n in range(3):
                 mm = ms[n]
                 body[k + 1 + n] = f"{mm.group(1)}[{', '.join(repr(float(x)) for x in T[n])}]{mm.group(3)}\n"
-        if dt is not None:
-            # trailing blank lines of the block stay after the new key
-            end = len(body)
-            while end > 0 and not body[end - 1].strip():
-                end -= 1
-            body.insert(end, f"{indent}timeshift_cam_imu: {dt!r}\n")
+        if dt is not None:  # the error adds to the offset the config has (0 if none)
+            if ts:
+                old = body[ts[0]].split(":", 1)[1].split("#")[0].strip()
+                try:
+                    v = float(old) + dt
+                except ValueError:
+                    raise Fail(f"{m.group(1)}: timeshift_cam_imu '{old}' is not a number")
+                body[ts[0]] = re.sub(r"(:\s*)[^#\n]*", lambda mm: f"{mm.group(1)}{v!r}" + (" " if "#" in body[ts[0]] else ""),
+                                     body[ts[0]], count=1)
+            else:
+                # trailing blank lines of the block stay after the new key
+                end = len(body)
+                while end > 0 and not body[end - 1].strip():
+                    end -= 1
+                body.insert(end, f"{indent}timeshift_cam_imu: {dt!r}\n")
         out.extend(body)
     if cams == 0:
         raise Fail("no cam<N>: block")

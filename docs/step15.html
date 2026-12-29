@@ -131,7 +131,7 @@ summary{cursor:pointer;font-weight:600}
 <tr><td><a href="#s2">§2</a></td><td class="new">vio/include/learn_slam/vio_euroc.hpp、vio/src/vio_euroc.cpp、vio/tools/openvins_euroc.cpp</td><td>不用 ROS，從硬碟讀 EuRoC 餵給 OpenVINS</td></tr>
 <tr><td><a href="#s4">§4</a></td><td class="new">tools/perturb_openvins_config.py</td><td>寫一份標定有誤差的設定副本</td></tr>
 <tr><td><a href="#s3">§3</a>、<a href="#s4">§4</a></td><td class="new">scripts/run_openvins_euroc.sh、tools/summarize_vio.py、scripts/build_vio.sh</td><td>批次、評估（SE(3)）、彙整</td></tr>
-<tr><td><a href="#s6">§6</a></td><td class="new">vio/tests/test_vio.cpp、tests/test_vio.py</td><td>GoogleTest 4 個；pytest 29 個</td></tr>
+<tr><td><a href="#s6">§6</a></td><td class="new">vio/tests/test_vio.cpp、tests/test_vio.py</td><td>GoogleTest 4 個；pytest 34 個</td></tr>
 <tr><td>—</td><td>ROADMAP.md、docs/baseline.md、README.md、CLAUDE.md、scripts/euroc.sha256</td><td>範圍變更與打勾、基線與踩坑、進度、慣例、V2 房間壓縮檔的 sha256</td></tr>
 </table></div>
 
@@ -159,7 +159,7 @@ summary{cursor:pointer;font-weight:600}
 
 <h2 id="s1">1. 建 OpenVINS：最新的 tag 編不過</h2>
 <p>照慣例先釘最新的 release，v2.7（2023-06）。編到 <code>ov_init</code> 就停了：它的四元數參數化繼承 <code>ceres::LocalParameterization</code>，而 Ceres 2.2 已經把這個類別拿掉（step-7 的 Ceres 就是 2.2）。上游在 2025-08 的 commit 改成 <code>ceres::Manifold</code>，只在 master 上，所以釘 master 的一個 commit：</p>
-<figure class="code" data-src="scripts/third_party.lock" data-rev="WORKTREE"><figcaption><code>scripts/third_party.lock:99–99</code>（工作目錄）— 釘 master；從 ov_msckf/ 建、不用 ROS；裝到 third_party/opt/openvins</figcaption><pre data-start="99" data-hl="99"><code>openvins kind=cmake url=https://github.com/rpng/open_vins commit=69488123ed9362dd44b6f28e7f4680abbff1442b subdir=ov_msckf deps=ceres prefix=openvins apt=libopencv-dev,libeigen3-dev,libboost-filesystem-dev,libboost-thread-dev,libboost-system1.83-dev,libboost-date-time1.83-dev cmake=-DENABLE_ROS=OFF,-DENABLE_ARUCO_TAGS=OFF,-DCMAKE_INSTALL_RPATH=$ORIGIN
+<figure class="code" data-src="scripts/third_party.lock" data-rev="WORKTREE"><figcaption><code>scripts/third_party.lock:99–99</code>（工作目錄）— 釘 master；從 ov_msckf/ 建、不用 ROS；裝到 third_party/opt/openvins</figcaption><pre data-start="99" data-hl="99"><code>openvins kind=cmake url=https://github.com/rpng/open_vins commit=69488123ed9362dd44b6f28e7f4680abbff1442b subdir=ov_msckf deps=ceres prefix=openvins apt=libopencv-dev,libeigen3-dev,libboost-filesystem-dev,libboost-thread-dev cmake=-DENABLE_ROS=OFF,-DENABLE_ARUCO_TAGS=OFF,-DCMAKE_INSTALL_RPATH=$ORIGIN
 </code></pre></figure>
 <p>OpenVINS 是三個 CMake 專案（<code>ov_core</code>、<code>ov_init</code>、<code>ov_msckf</code>），沒有 ROS 時 <code>ov_msckf</code> 會自己把另外兩個的原始碼一起編進 <code>libov_msckf_lib.so</code>。所以只要從子目錄設定，<code>setup_third_party.sh</code> 為此多了 <code>subdir=</code>：</p>
 <figure class="code" data-src="scripts/setup_third_party.sh" data-rev="WORKTREE"><figcaption><code>scripts/setup_third_party.sh:293–300</code>（工作目錄）— 從 subdir 設定；沒有 CMakeLists.txt 就停</figcaption><pre data-start="293" data-hl="295,300"><code>    local cmsrc=$src
@@ -179,7 +179,7 @@ summary{cursor:pointer;font-weight:600}
   return static_cast&lt;double&gt;(t_imu_ns - t_frame_ns) * 1e-9 - dt_cam_to_imu_s &gt; 0;
 }
 </code></pre></figure>
-<figure class="code" data-src="vio/tools/openvins_euroc.cpp" data-rev="WORKTREE"><figcaption><code>vio/tools/openvins_euroc.cpp:117–137</code>（工作目錄）— IMU 一筆一筆餵，影像等到 IMU 超過它才餵</figcaption><pre data-start="117" data-hl="122,124,137"><code>  for (const vio::ImuSample&amp; m : data.imu) {
+<figure class="code" data-src="vio/tools/openvins_euroc.cpp" data-rev="WORKTREE"><figcaption><code>vio/tools/openvins_euroc.cpp:125–145</code>（工作目錄）— IMU 一筆一筆餵，影像等到 IMU 超過它才餵</figcaption><pre data-start="125" data-hl="130,132,145"><code>  for (const vio::ImuSample&amp; m : data.imu) {
     if (max_seconds &gt; 0 &amp;&amp; m.t_ns * 1e-9 &gt; t0 + static_cast&lt;double&gt;(max_seconds)) break;
     ov_core::ImuData imu;
     imu.timestamp = m.t_ns * 1e-9;
@@ -249,7 +249,7 @@ V2_03_difficult   5/5    0.1169～0.1169 m          8.1 / 8.5 / 25              
 
 <h2 id="s4">4. 故意給錯的標定：+20 ms、+2°</h2>
 <p><code>tools/perturb_openvins_config.py</code> 寫一份設定副本，資料不動，只讓「給 OpenVINS 的標定」錯：時間偏移寫成 0.02 s；外參旋轉則是<em>整組雙目</em>繞 cam0 的中心、繞 IMU 的 x 軸轉 2°：</p>
-<figure class="code" data-src="tools/perturb_openvins_config.py" data-rev="WORKTREE"><figcaption><code>tools/perturb_openvins_config.py:86–92</code>（工作目錄）— R' = D R、p' = p0 + D (p − p0)：cam0 不動，兩台相機的相對位姿不變</figcaption><pre data-start="86" data-hl="91,92"><code>        if p0 is None:
+<figure class="code" data-src="tools/perturb_openvins_config.py" data-rev="WORKTREE"><figcaption><code>tools/perturb_openvins_config.py:89–95</code>（工作目錄）— R' = D R、p' = p0 + D (p − p0)：cam0 不動，兩台相機的相對位姿不變</figcaption><pre data-start="89" data-hl="94,95"><code>        if p0 is None:
             if m.group(1) != "cam0":
                 raise Fail(f"the first camera block is {m.group(1)}, not cam0")
             p0 = T[:3, 3].copy()

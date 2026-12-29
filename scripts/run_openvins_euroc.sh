@@ -128,22 +128,28 @@ TRUE_CFG=$CONFIG/estimator_config.yaml
 USE_CFG=$TRUE_CFG
 if [[ $DT != 0 || $ROT != 0 || $CALIB == off ]]; then
     rm -rf -- "${OUT:?}/config_perturbed"
-    "$PY" "$REPO/tools/perturb_openvins_config.py" --src "$CONFIG" --out "$OUT/config_perturbed" \
-        --dt-s "$DT" --rot-deg "$ROT" --rot-axis "$AXIS" --online-calib "$CALIB" > /dev/null \
-        || die "could not write the perturbed config"
+    args=(--src "$CONFIG" --out "$OUT/config_perturbed" --online-calib "$CALIB")
+    # only the errors asked for: --dt-s 0 would still rewrite the time offset
+    if [[ $DT != 0 ]]; then args+=(--dt-s "$DT"); fi
+    if [[ $ROT != 0 ]]; then args+=(--rot-deg "$ROT" --rot-axis "$AXIS"); fi
+    "$PY" "$REPO/tools/perturb_openvins_config.py" "${args[@]}" > /dev/null || die "could not write the perturbed config"
     USE_CFG=$OUT/config_perturbed/estimator_config.yaml
 fi
-{
-    echo "{"
-    echo "  \"date_utc\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\","
-    echo "  \"repo_commit\": \"$(git -C "$REPO" rev-parse HEAD 2>/dev/null || printf unknown)\","
-    echo "  \"repo_dirty\": $(if git -C "$REPO" diff --quiet HEAD -- vio scripts tools 2>/dev/null; then printf false; else printf true; fi),"
-    echo "  \"openvins_commit\": \"$(git -C "$REPO/third_party/src/openvins" rev-parse HEAD 2>/dev/null || printf unknown)\","
-    echo "  \"nproc\": $(nproc), \"runs\": $RUNS, \"timeout_s\": $TIMEOUT, \"seqs\": \"$SEQS\","
-    echo "  \"config\": \"$USE_CFG\", \"true_config\": \"$TRUE_CFG\","
-    echo "  \"dt_s\": $DT, \"rot_deg\": $ROT, \"rot_axis\": \"$AXIS\", \"online_calib\": \"$CALIB\", \"align\": \"se3\""
-    echo "}"
-} > "$OUT/meta.json"
+REPO_COMMIT=$(git -C "$REPO" rev-parse HEAD 2>/dev/null || printf unknown)
+REPO_DIRTY=$(if git -C "$REPO" diff --quiet HEAD -- vio scripts tools 2>/dev/null; then printf false; else printf true; fi)
+OV_COMMIT=$(git -C "$REPO/third_party/src/openvins" rev-parse HEAD 2>/dev/null || printf unknown)
+# json.dumps, not echo: a path may hold any character
+"$PY" - "$OUT/meta.json" "$REPO_COMMIT" "$REPO_DIRTY" "$OV_COMMIT" "$(nproc)" "$RUNS" "$TIMEOUT" "$SEQS" \
+    "$USE_CFG" "$TRUE_CFG" "$DT" "$ROT" "$AXIS" "$CALIB" <<'PY'
+import datetime, json, sys
+(out, commit, dirty, ov, nproc, runs, timeout, seqs, cfg, true_cfg, dt, rot, axis, calib) = sys.argv[1:]
+num = lambda x: int(x) if float(x) == int(float(x)) else float(x)
+meta = {"date_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "repo_commit": commit, "repo_dirty": dirty == "true", "openvins_commit": ov, "nproc": int(nproc),
+        "runs": int(runs), "timeout_s": int(timeout), "seqs": seqs, "config": cfg, "true_config": true_cfg,
+        "dt_s": num(dt), "rot_deg": num(rot), "rot_axis": axis, "online_calib": calib, "align": "se3"}
+open(out, "w").write(json.dumps(meta, indent=2) + "\n")
+PY
 
 run_one() {  # seq i
     local seq=$1 i=$2 d=$OUT/$1/run$2 rc=0 status=ok t0 t1 wall
@@ -154,7 +160,11 @@ run_one() {  # seq i
         --out-dir "$d" > "$d/runner.log" 2>&1 || rc=$?
     t1=$(date +%s.%N)
     wall=$(awk -v a="$t0" -v b="$t1" 'BEGIN { printf "%.2f", b - a }')
-    if [[ $rc -eq 124 || $rc -eq 137 ]]; then status=timeout
+    # 124: timeout's own code; 137 (SIGKILL) only counts as a timeout when the
+    # run did last that long (timeout -k kills after TERM): the OOM killer or
+    # a kill -9 from outside is a crash
+    if [[ $rc -eq 124 ]] || [[ $rc -eq 137 && $(awk -v w="$wall" -v t="$TIMEOUT" 'BEGIN { print (w >= t) }') == 1 ]]; then
+        status=timeout
     elif [[ $rc -eq 3 ]]; then status=no_init
     elif [[ $rc -ne 0 ]]; then status=crash
     else
@@ -177,7 +187,9 @@ r, ev = load("openvins.json"), load("eval/metrics.json")
 if r and status in ("ok", "eval_failed"):
     rec.update(frames=r.get("frames"), fed=r.get("fed"), poses=r.get("poses"), init_after_s=r.get("init_after_s"),
                ms_per_frame_median=r["ms_per_frame"]["median"], ms_per_frame_mean=r["ms_per_frame"]["mean"],
-               ms_per_frame_max=r["ms_per_frame"]["max"], runner_total_s=r.get("total_s"))
+               ms_per_frame_max=r["ms_per_frame"]["max"], runner_total_s=r.get("total_s"),
+               ms_per_frame_initialized_median=(r.get("ms_per_frame_initialized") or {}).get("median"),
+               ms_per_frame_initialized_mean=(r.get("ms_per_frame_initialized") or {}).get("mean"))
     vt = r.get("vs_true") or {}
     rec.update(dt_config_err_s=vt.get("dt_config_err_s"), dt_end_err_s=vt.get("dt_end_err_s"),
                rot_config_err_deg=max((vt[k] for k in ("cam0_rot_config_err_deg", "cam1_rot_config_err_deg") if k in vt), default=None),

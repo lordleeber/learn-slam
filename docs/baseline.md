@@ -1864,7 +1864,7 @@ pytest：`tests/test_loop_eval.py` 6 個（工具還沒寫時紅，`02`）、`te
 - **OpenVINS 的版本**：釘在 master `69488123`（2025-11-30），不是最新的 tag v2.7（`93adc241`，2023-06）。v2.7 先試過：`ov_init/src/ceres/State_JPLQuatLocal.h` 繼承 `ceres::LocalParameterization`，Ceres 2.2 沒有這個類別，編不過；上游 `676042f`（2025-08）改成 `ceres::Manifold`。
 - **不用 ROS 建**：`-DENABLE_ROS=OFF`、`-DENABLE_ARUCO_TAGS=OFF`，從 `ov_msckf/` 設定（它會把 `../ov_core`、`../ov_init` 的原始碼一起編進 `libov_msckf_lib.so`），裝到 `third_party/opt/openvins`。`setup_third_party.sh` 的 kind=cmake 為此多了 `subdir=`（相對路徑、不准 `..`；改 subdir 會重建）。建一次約 2.5 分鐘。
 - **讀檔程式** `vio/tools/openvins_euroc`：照 OpenVINS 自己的 `ros1_serial_msckf` 的順序：IMU 依時間一筆一筆餵；一幀雙目等到有一筆比它晚的 IMU（`t_cam < t_imu − dt`，dt 是當下線上估的時間偏移）才餵。cam0、cam1 時間戳相同才算一對（這兩個序列全部成對）。訂閱、發布都不用多執行緒。輸出 IMU 在世界中的位姿，時間是 OpenVINS 狀態自己的時間（IMU 時鐘），直接對 EuRoC 的 `state_groundtruth_estimate0/data.csv`（也是 IMU 的位姿）比，不用換相機座標。設定是 OpenVINS 附的 `config/euroc_mav`（雙目、線上標定外參、內參、時間偏移都開著，靜止初始化）。
-- **每幀耗時**：一次 `feed_measurement_camera`（追蹤＋更新）的時間，不含讀 PNG。
+- **每幀耗時**：一次 `feed_measurement_camera`（追蹤＋更新）的時間，不含讀 PNG。表裡算全部幀；只算初始化之後的幀（自審補的）：V1_01 中位數 10.0～10.6 ms、平均 11.2～12.1 ms，V2_03 中位數 8.1～8.4 ms、平均 8.7～9.0 ms（5 次的範圍，從同一批 `openvins.json` 讀），比全部幀多不到 0.3 ms。
 - **對齊**：ATE 一律用 SE(3)（`tools/eval_traj.py --align se3`），沒有做 4-DoF（evo 沒有，這裡也沒有自己寫）。
 
 ### 2. 照原標定，各 5 次（`scripts/run_openvins_euroc.sh`，`out/ov_step15`）
@@ -1911,7 +1911,9 @@ GoogleTest（`build/vio/vio_tests`）：4 個全過。先紅（`step15-evidence/
 - `ReadEuroc.PairsStereoByTimestampAndReadsImu`、`FrameReady.*`、`ImuInWorld.IsTheTransposeOfOpenVinsRotation`（對 OpenVINS 自己的 `quat_2_Rot` 比，100 組隨機四元數到 1e-12）。
 - `ReadEuroc.RefusesMissingFilesAndBadRows` 空殼也過（空殼一律丟例外），沒有先紅。
 
-pytest：`tests/test_setup_third_party.py` 加了 subdir 的 8 個與鎖定檔 1 個（先紅，`01`）；`tests/test_vio.py` 29 個：設定擾動（旋轉角、軸、cam0 不動、雙目相對位姿不變、時間偏移、關線上標定）、批次腳本（假的讀檔程式：SE(3) 評估、擾動批次、當掉與沒初始化、拒絕舊批次與缺輸入、用法錯誤）都先寫、先紅（`03`、`04`）；用法錯誤的 4 個在工具還不存在時碰巧拿到 exit 2。讀檔程式的用法、缺輸入與 V1_01 前 25 秒的實跑測試是讀檔程式寫好之後才寫的。
+pytest：`tests/test_setup_third_party.py` 加了 subdir 的 8 個與鎖定檔 1 個（先紅，`01`）；`tests/test_vio.py` 原本 29 個：設定擾動（旋轉角、軸、cam0 不動、雙目相對位姿不變、時間偏移、關線上標定）、批次腳本（假的讀檔程式：SE(3) 評估、擾動批次、當掉與沒初始化、拒絕舊批次與缺輸入、用法錯誤）都先寫、先紅（`03`、`04`）；用法錯誤的 4 個在工具還不存在時碰巧拿到 exit 2。讀檔程式的用法、缺輸入與 V1_01 前 25 秒的實跑測試是讀檔程式寫好之後才寫的。
+
+自審（`/code-review medium`）8 條全修，每條先寫會失敗的測試（`05` 紅、`06` 綠），`tests/test_vio.py` 變 34 個：① 擾動工具不管有沒有要求時間偏移都刪掉原有的 `timeshift_cam_imu`，批次又一律傳 `--dt-s 0`，所以只轉外參或只關線上標定時，原本有時間偏移的設定會被改成 0；`--dt-s` 也是取代而不是加上去。改成只在要求時才動，而且是加在原值上。OpenVINS 的 `euroc_mav` 沒有這一行，本步的數字不受影響。② 被 SIGKILL（137）的一律算逾時，改成跑滿逾時才算，其他算當掉。③ 第一個位姿的時間扣的是結束時的時間偏移，改扣當時的（+20 ms 那組差約 20 ms，表內四捨五入後不變）。④ `meta.json` 用 echo 寫、路徑有引號就壞，改用 Python `json.dumps`。⑤ `--true-config` 跑完才讀，壞了就白跑整段，改成開始就讀。⑥ 每幀耗時另外給只算初始化之後的（見上）。⑦ 鎖定檔 apt 清單拿掉帶 1.83 版號的兩個套件（只有 24.04 有），CLAUDE.md 系統套件清單補上 Boost。⑧ 讀檔程式補 `<sstream>`、`<cmath>`。
 
 ### 踩坑（原本以為 → 實際）
 

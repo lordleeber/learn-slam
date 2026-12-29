@@ -62,6 +62,20 @@ def test_runner_missing_inputs_exit_1(built, tmp_path):
 
 @need_build
 @need_data
+def test_a_bad_true_config_fails_before_the_run(built, tmp_path):
+    # review: --true-config was parsed only after the whole sequence had run
+    bad = tmp_path / "bad"
+    shutil.copytree(OV_CONFIG, bad)
+    (bad / "kalibr_imucam_chain.yaml").write_text("%YAML:1.0\ncam0:\n  camera_model: pinhole\n")
+    out = tmp_path / "o"
+    p = run([built / "openvins_euroc", "--config", OV_CONFIG / "estimator_config.yaml", "--true-config",
+             bad / "estimator_config.yaml", "--seq", V101, "--out-dir", out, "--max-seconds", "20"], timeout=600)
+    assert p.returncode == 1, p.stderr[-2000:]
+    assert not (out / "traj.tum").exists()
+
+
+@need_build
+@need_data
 def test_a_short_run_on_v1_01_tracks_and_stamps_every_pose(built, tmp_path):
     out = tmp_path / "o"
     p = run([built / "openvins_euroc", "--config", OV_CONFIG / "estimator_config.yaml", "--true-config",
@@ -168,11 +182,11 @@ def test_time_offset_is_written_for_every_camera(cfg, tmp_path):
     assert read_dt(new, "cam0") == 0.02 and read_dt(new, "cam1") == 0.02
     for cam in ("cam0", "cam1"):
         assert np.array_equal(read_T(new, cam), read_T(IMUCAM, cam))
-    # an existing timeshift is replaced, not duplicated
+    # an existing timeshift gets the error added, not a second line
     out2 = tmp_path / "out2"
     assert perturb("--src", out, "--out", out2, "--dt-s", -0.01).returncode == 0
     t = (out2 / "kalibr_imucam_chain.yaml").read_text()
-    assert t.count("timeshift_cam_imu") == 2 and read_dt(t, "cam0") == -0.01
+    assert t.count("timeshift_cam_imu") == 2 and abs(read_dt(t, "cam0") - 0.01) < 1e-12
 
 
 def test_the_real_euroc_config_can_be_perturbed(tmp_path):
@@ -184,6 +198,28 @@ def test_the_real_euroc_config_can_be_perturbed(tmp_path):
     assert read_dt(t, "cam0") == 0.02
     D = read_T(t, "cam0")[:3, :3] @ read_T((OV_CONFIG / "kalibr_imucam_chain.yaml").read_text(), "cam0")[:3, :3].T
     assert abs(angle_deg(D) - 2.0) < 1e-6
+
+
+def test_a_rotation_keeps_the_time_offset_and_a_dt_adds_to_it(cfg, tmp_path):
+    # review: edit() dropped every timeshift_cam_imu even when no dt was asked
+    # for, and --dt-s replaced the offset instead of adding to it
+    t = IMUCAM.replace("  cam_overlaps: [1]\n", "  cam_overlaps: [1]\n  timeshift_cam_imu: 0.005\n").replace(
+        "  cam_overlaps: [0]\n", "  cam_overlaps: [0]\n  timeshift_cam_imu: 0.005\n")
+    (cfg / "kalibr_imucam_chain.yaml").write_text(t)
+    (cfg / "estimator_config.yaml").write_text((cfg / "estimator_config.yaml").read_text()
+                                              + "calib_cam_extrinsics: true\ncalib_cam_timeoffset: true\n")
+    assert perturb("--src", cfg, "--out", tmp_path / "r", "--rot-deg", 2).returncode == 0
+    r = (tmp_path / "r" / "kalibr_imucam_chain.yaml").read_text()
+    assert read_dt(r, "cam0") == 0.005 and read_dt(r, "cam1") == 0.005
+    assert perturb("--src", cfg, "--out", tmp_path / "o", "--online-calib", "off").returncode == 0
+    assert (tmp_path / "o" / "kalibr_imucam_chain.yaml").read_text() == t
+    assert perturb("--src", cfg, "--out", tmp_path / "d", "--dt-s", 0.02).returncode == 0
+    d = (tmp_path / "d" / "kalibr_imucam_chain.yaml").read_text()
+    assert abs(read_dt(d, "cam0") - 0.025) < 1e-12 and abs(read_dt(d, "cam1") - 0.025) < 1e-12
+    # without a timeshift line a rotation writes none
+    (cfg / "kalibr_imucam_chain.yaml").write_text(IMUCAM)
+    assert perturb("--src", cfg, "--out", tmp_path / "r2", "--rot-deg", 2).returncode == 0
+    assert "timeshift_cam_imu" not in (tmp_path / "r2" / "kalibr_imucam_chain.yaml").read_text()
 
 
 def test_online_calibration_can_be_switched_off(cfg, tmp_path):
@@ -230,6 +266,8 @@ mode = os.environ.get("FAKE_MODE", "")
 runs = pathlib.Path(os.environ["FAKE_COUNT"]); n = int(runs.read_text()) + 1 if runs.exists() else 1; runs.write_text(str(n))
 if mode == "crash1" and n == 1:
     sys.exit(139)
+if mode == "kill9":
+    os.kill(os.getpid(), 9)
 if mode == "noinit":
     print("never initialised", file=sys.stderr); sys.exit(3)
 perturbed = "perturbed" in a["--config"]
@@ -299,6 +337,8 @@ def test_batch_runs_evaluates_with_se3_and_summarises(bench):
     assert c["runs"] == 2 and c["ok"] == 2 and c["ate_m"]["max"] < 1e-6
     assert c["ms_per_frame_median"]["median"] == 10.0 and c["ms_per_frame_mean"]["median"] == 12.0
     assert c["init_after_s"]["median"] == 1.5
+    # review: the time of frames after initialisation is reported too
+    assert c["ms_per_frame_initialized_median"]["median"] == 11.0 and c["ms_per_frame_initialized_mean"]["median"] == 13.0
     r = json.loads((bench["out"] / "V1_01_easy" / "run2" / "run.json").read_text())
     assert r["status"] == "ok" and r["ate_m"] < 1e-6 and r["align"] == "se3"
     md = (bench["out"] / "summary.md").read_text()
@@ -337,6 +377,31 @@ def test_a_crash_and_a_run_that_never_initialises_are_counted_not_fatal(bench):
     assert p.returncode == 0, p.stdout + p.stderr
     [c] = json.loads((bench["tmp"] / "out2" / "summary.json").read_text())["combos"]
     assert c["ok"] == 0 and c["statuses"] == {"no_init": 1} and c["ate_m"]["median"] is None
+
+
+def test_a_killed_run_is_a_crash_not_a_timeout(bench):
+    # review: exit 137 (SIGKILL: the OOM killer, kill -9) was counted as timeout
+    p = go(bench, "--runs", "1", "--seqs", "V1_01_easy", mode="kill9")
+    assert p.returncode == 0, p.stdout + p.stderr
+    [c] = json.loads((bench["out"] / "summary.json").read_text())["combos"]
+    assert c["statuses"] == {"crash": 1}
+
+
+def test_a_rotation_batch_leaves_the_time_offset_alone(bench):
+    # review: the batch always passed --dt-s, so --rot-deg alone also wrote dt
+    assert go(bench, "--runs", "1", "--seqs", "V1_01_easy", "--rot-deg", "2").returncode == 0
+    assert "timeshift_cam_imu" not in (bench["out"] / "config_perturbed" / "kalibr_imucam_chain.yaml").read_text()
+
+
+def test_paths_that_need_json_escaping(bench):
+    # review: meta.json was written with echo, so a quote in a path broke it
+    odd = bench["tmp"] / 'cfg "v2"'
+    shutil.copytree(bench["env"]["OPENVINS_CONFIG"], odd)
+    env = dict(bench["env"], OPENVINS_CONFIG=str(odd))
+    p = run(["bash", SCRIPT, "--out", bench["tmp"] / 'out\\x', "--runs", "1", "--seqs", "V1_01_easy"], env=env)
+    assert p.returncode == 0, p.stdout + p.stderr
+    meta = json.loads((bench["tmp"] / 'out\\x' / "meta.json").read_text())
+    assert meta["true_config"] == str(odd / "estimator_config.yaml")
 
 
 def test_refuses_an_earlier_batch_and_missing_inputs(bench):

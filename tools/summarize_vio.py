@@ -44,6 +44,8 @@ def main(argv=None):
                        "ms_per_frame_median": stat(g("ms_per_frame_median")),
                        "ms_per_frame_mean": stat(g("ms_per_frame_mean")),
                        "ms_per_frame_max": stat(g("ms_per_frame_max")),
+                       "ms_per_frame_initialized_median": stat(g("ms_per_frame_initialized_median")),
+                       "ms_per_frame_initialized_mean": stat(g("ms_per_frame_initialized_mean")),
                        "init_after_s": stat(g("init_after_s")),
                        "dt_config_err_s": stat(g("dt_config_err_s")), "dt_end_err_s": stat(g("dt_end_err_s")),
                        "rot_config_err_deg": stat(g("rot_config_err_deg")), "rot_end_err_deg": stat(g("rot_end_err_deg"))})
@@ -56,12 +58,14 @@ def main(argv=None):
         if meta["dt_s"] or meta["rot_deg"] else "calibration as given"
     err += ", online calibration " + meta.get("online_calib", "on")
     lines = [f"OpenVINS stereo + IMU, {err}; ATE after SE(3) alignment", "",
-             "| sequence | runs ok | ATE median (min–max) [m] | ms/frame median | ms/frame mean | init after [s] "
-             "| dt error end [ms] | rotation error end [deg] |", "|---|---|---|---|---|---|---|---|"]
+             "| sequence | runs ok | ATE median (min–max) [m] | ms/frame median (all / initialised) "
+             "| ms/frame mean (all / initialised) | init after [s] | dt error end [ms] | rotation error end [deg] |",
+             "|---|---|---|---|---|---|---|---|"]
     for c in combos:
         dt = c["dt_end_err_s"]
         lines.append(f"| {c['seq']} | {c['ok']}/{c['runs']} | {f(c['ate_m'])} ({f(c['ate_m'], 'min')}–{f(c['ate_m'], 'max')}) "
-                     f"| {f(c['ms_per_frame_median'], fmt='{:.1f}')} | {f(c['ms_per_frame_mean'], fmt='{:.1f}')} "
+                     f"| {f(c['ms_per_frame_median'], fmt='{:.1f}')} / {f(c['ms_per_frame_initialized_median'], fmt='{:.1f}')} "
+                     f"| {f(c['ms_per_frame_mean'], fmt='{:.1f}')} / {f(c['ms_per_frame_initialized_mean'], fmt='{:.1f}')} "
                      f"| {f(c['init_after_s'], fmt='{:.1f}')} "
                      f"| {'—' if dt['median'] is None else '{:.2f}'.format(1000 * dt['median'])} "
                      f"| {f(c['rot_end_err_deg'], fmt='{:.2f}')} |")

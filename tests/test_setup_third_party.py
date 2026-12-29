@@ -930,3 +930,5 @@ def test_real_lock_pins_openvins_without_ros():
     assert "subdir=ov_msckf" in line and "-DENABLE_ROS=OFF" in line and "deps=ceres" in line
     for p in ("libboost-filesystem-dev", "libboost-thread-dev", "libopencv-dev"):
         assert p in line, p
+    # review: no version-suffixed package names (those exist on one Ubuntu release only)
+    assert "1.83" not in line
