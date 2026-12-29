@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  learn_slam_arena (learn-slam step-16): textured surroundings for the
+  step-4 square (ENU: take-off at the origin, square over x 0..20 m (east),
+  y 0..20 m (north), 5 m up; PX4 keeps the take-off heading, so the forward
+  stereo pair looks east (+x) the whole flight).
+  PX4's default world is a grey plane under a grey sky: ORB-SLAM3 finds no
+  corners there (step-16, the step-4 bags).
+  - ground: a 56 m x 56 m textured plane centred on the square (about 1.4 cm
+    per texel); outside it the old grey plane;
+  - four walls, 10 m high, 18 m outside the square (east wall at x = 38 m);
+  - eight pillars 2 m x 2 m, 3..8 m high, 4..11 m east of the square
+    (near structure: with the 0.12 m baseline, stereo depth is good only
+    to a few metres; ORB-SLAM3's close-point limit is 40 baselines, 4.8 m);
+  - three 1.5 m blocks inside the square, under the flight.
+  Every surface has its own texture (tools/make_arena_textures.py writes
+  them into materials/textures/, not in git), so nothing repeats.
+  Edit the numbers here directly.
+-->
+<sdf version="1.9">
+  <model name="learn_slam_arena">
+    <static>true</static>
+    <link name="link">
+      <collision name="ground_c"><geometry><plane><normal>0 0 1</normal><size>200 200</size></plane></geometry></collision>
+      <visual name="ground"><pose>10 10 0 0 0 0</pose><geometry><plane><normal>0 0 1</normal><size>56 56</size></plane></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.05 0.05 0.05 1</specular><pbr><metal><albedo_map>model://learn_slam_arena/materials/textures/ground.png</albedo_map><roughness>1.0</roughness><metalness>0.0</metalness></metal></pbr></material></visual>
+      <visual name="ground_outside"><pose>0 0 -0.01 0 0 0</pose><geometry><plane><normal>0 0 1</normal><size>500 500</size></plane></geometry><material><ambient>0.5 0.5 0.5 1</ambient><diffuse>0.5 0.5 0.5 1</diffuse></material></visual>
+      <collision name="wall_east_c"><pose>38.1 10 5.0 0 0 0</pose><geometry><box><size>0.2 56.4 10</size></box></geometry></collision>
+      <visual name="wall_east"><pose>38.1 10 5.0 0 0 0</pose><geometry><box><size>0.2 56.4 10</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.05 0.05 0.05 1</specular><pbr><metal><albedo_map>model://learn_slam_arena/materials/textures/wall_east.png</albedo_map><roughness>1.0</roughness><metalness>0.0</metalness></metal></pbr></material></visual>
+      <collision name="wall_west_c"><pose>-18.1 10 5.0 0 0 0</pose><geometry><box><size>0.2 56.4 10</size></box></geometry></collision>
+      <visual name="wall_west"><pose>-18.1 10 5.0 0 0 0</pose><geometry><box><size>0.2 56.4 10</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.05 0.05 0.05 1</specular><pbr><metal><albedo_map>model://learn_slam_arena/materials/textures/wall_west.png</albedo_map><roughness>1.0</roughness><metalness>0.0</metalness></metal></pbr></material></visual>
+      <collision name="wall_north_c"><pose>10 38.1 5.0 0 0 0</pose><geometry><box><size>56.4 0.2 10</size></box></geometry></collision>
+      <visual name="wall_north"><pose>10 38.1 5.0 0 0 0</pose><geometry><box><size>56.4 0.2 10</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.05 0.05 0.05 1</specular><pbr><metal><albedo_map>model://learn_slam_arena/materials/textures/wall_north.png</albedo_map><roughness>1.0</roughness><metalness>0.0</metalness></metal></pbr></material></visual>
+      <collision name="wall_south_c"><pose>10 -18.1 5.0 0 0 0</pose><geometry><box><size>56.4 0.2 10</size></box></geometry></collision>
+      <visual name="wall_south"><pose>10 -18.1 5.0 0 0 0</pose><geometry><box><size>56.4 0.2 10</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.05 0.05 0.05 1</specular><pbr><metal><albedo_map>model://learn_slam_arena/materials/textures/wall_south.png</albedo_map><roughness>1.0</roughness><metalness>0.0</metalness></metal></pbr></material></visual>
+      <collision name="pillar_0_c"><pose>25 -8 3.0 0 0 0</pose><geometry><box><size>2 2 6</size></box></geometry></collision>
+      <visual name="pillar_0"><pose>25 -8 3.0 0 0 0</pose><geometry><box><size>2 2 6</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.05 0.05 0.05 1</specular><pbr><metal><albedo_map>model://learn_slam_arena/materials/textures/box_a.png</albedo_map><roughness>1.0</roughness><metalness>0.0</metalness></metal></pbr></material></visual>
+      <collision name="pillar_1_c"><pose>27 0 2.0 0 0 0</pose><geometry><box><size>2 2 4</size></box></geometry></collision>
+      <visual name="pillar_1"><pose>27 0 2.0 0 0 0</pose><geometry><box><size>2 2 4</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.05 0.05 0.05 1</specular><pbr><metal><albedo_map>model://learn_slam_arena/materials/textures/box_b.png</albedo_map><roughness>1.0</roughness><metalness>0.0</metalness></metal></pbr></material></visual>
+      <collision name="pillar_2_c"><pose>24.5 6 3.5 0 0 0</pose><geometry><box><size>2 2 7</size></box></geometry></collision>
+      <visual name="pillar_2"><pose>24.5 6 3.5 0 0 0</pose><geometry><box><size>2 2 7</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.05 0.05 0.05 1</specular><pbr><metal><albedo_map>model://learn_slam_arena/materials/textures/box_c.png</albedo_map><roughness>1.0</roughness><metalness>0.0</metalness></metal></pbr></material></visual>
+      <collision name="pillar_3_c"><pose>28 12 2.5 0 0 0</pose><geometry><box><size>2 2 5</size></box></geometry></collision>
+      <visual name="pillar_3"><pose>28 12 2.5 0 0 0</pose><geometry><box><size>2 2 5</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.05 0.05 0.05 1</specular><pbr><metal><albedo_map>model://learn_slam_arena/materials/textures/box_a.png</albedo_map><roughness>1.0</roughness><metalness>0.0</metalness></metal></pbr></material></visual>
+      <collision name="pillar_4_c"><pose>25 18 1.5 0 0 0</pose><geometry><box><size>2 2 3</size></box></geometry></collision>
+      <visual name="pillar_4"><pose>25 18 1.5 0 0 0</pose><geometry><box><size>2 2 3</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.05 0.05 0.05 1</specular><pbr><metal><albedo_map>model://learn_slam_arena/materials/textures/box_b.png</albedo_map><roughness>1.0</roughness><metalness>0.0</metalness></metal></pbr></material></visual>
+      <collision name="pillar_5_c"><pose>27.5 25 3.0 0 0 0</pose><geometry><box><size>2 2 6</size></box></geometry></collision>
+      <visual name="pillar_5"><pose>27.5 25 3.0 0 0 0</pose><geometry><box><size>2 2 6</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.05 0.05 0.05 1</specular><pbr><metal><albedo_map>model://learn_slam_arena/materials/textures/box_c.png</albedo_map><roughness>1.0</roughness><metalness>0.0</metalness></metal></pbr></material></visual>
+      <collision name="pillar_6_c"><pose>31 4 4.0 0 0 0</pose><geometry><box><size>2 2 8</size></box></geometry></collision>
+      <visual name="pillar_6"><pose>31 4 4.0 0 0 0</pose><geometry><box><size>2 2 8</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.05 0.05 0.05 1</specular><pbr><metal><albedo_map>model://learn_slam_arena/materials/textures/box_b.png</albedo_map><roughness>1.0</roughness><metalness>0.0</metalness></metal></pbr></material></visual>
+      <collision name="pillar_7_c"><pose>31 20 4.0 0 0 0</pose><geometry><box><size>2 2 8</size></box></geometry></collision>
+      <visual name="pillar_7"><pose>31 20 4.0 0 0 0</pose><geometry><box><size>2 2 8</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.05 0.05 0.05 1</specular><pbr><metal><albedo_map>model://learn_slam_arena/materials/textures/box_a.png</albedo_map><roughness>1.0</roughness><metalness>0.0</metalness></metal></pbr></material></visual>
+      <collision name="block_0_c"><pose>10 5 0.75 0 0 0</pose><geometry><box><size>1.5 1.5 1.5</size></box></geometry></collision>
+      <visual name="block_0"><pose>10 5 0.75 0 0 0</pose><geometry><box><size>1.5 1.5 1.5</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.05 0.05 0.05 1</specular><pbr><metal><albedo_map>model://learn_slam_arena/materials/textures/box_c.png</albedo_map><roughness>1.0</roughness><metalness>0.0</metalness></metal></pbr></material></visual>
+      <collision name="block_1_c"><pose>12 14 0.75 0 0 0</pose><geometry><box><size>1.5 1.5 1.5</size></box></geometry></collision>
+      <visual name="block_1"><pose>12 14 0.75 0 0 0</pose><geometry><box><size>1.5 1.5 1.5</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.05 0.05 0.05 1</specular><pbr><metal><albedo_map>model://learn_slam_arena/materials/textures/box_a.png</albedo_map><roughness>1.0</roughness><metalness>0.0</metalness></metal></pbr></material></visual>
+      <collision name="block_2_c"><pose>5 11 0.75 0 0 0</pose><geometry><box><size>1.5 1.5 1.5</size></box></geometry></collision>
+      <visual name="block_2"><pose>5 11 0.75 0 0 0</pose><geometry><box><size>1.5 1.5 1.5</size></box></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><specular>0.05 0.05 0.05 1</specular><pbr><metal><albedo_map>model://learn_slam_arena/materials/textures/box_b.png</albedo_map><roughness>1.0</roughness><metalness>0.0</metalness></metal></pbr></material></visual>
+    </link>
+  </model>
+</sdf>

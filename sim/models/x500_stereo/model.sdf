@@ -14,11 +14,16 @@
   calibration (Kalibr imu config): gyro noise density 1.6968e-4 rad/s/sqrt(Hz),
   random walk 1.9393e-5 rad/s^2/sqrt(Hz); accel 2.0e-3 m/s^2/sqrt(Hz),
   3.0e-3 m/s^3/sqrt(Hz). Gazebo takes a per-sample stddev (density x
-  sqrt(rate)) and a Gauss-Markov bias (stddev, correlation time); a random
-  walk sigma_rw over tau = 1000 s is approximated by bias stddev
-  sigma_rw x sqrt(tau/2).
-  gyro: stddev 0.00239964 rad/s, bias stddev 0.000433641 rad/s
-  accel: stddev 0.0282843 m/s^2, bias stddev 0.067082 m/s^2
+  sqrt(rate)) and a Gauss-Markov bias (dynamic_bias_stddev sigma_b,
+  correlation time tau). gz-sensors 8 (GaussianNoiseModel.cc) steps the bias
+  by N(0, sigma_b^2 tau/2 (1 - exp(-2 dt/tau))) ~= N(0, sigma_b^2 dt): sigma_b
+  IS the random walk's density, so it is set to Kalibr's value, and tau =
+  1000 s makes the process a random walk over a flight.
+  gyro: stddev 0.00239964 rad/s, dynamic_bias_stddev 1.9393e-5
+  accel: stddev 0.0282843 m/s^2, dynamic_bias_stddev 3.0e-3
+  (step-4 set sigma_rw x sqrt(tau/2), reading sigma_b as the steady-state
+  stddev: a 22x faster random walk; fixed in step-16, after the
+  accelerometer bias was seen to wander 0.4 m/s^2 in 30 s.)
   PX4 itself keeps flying on x500_base's imu_sensor (250 Hz, IIM42653 white
   noise only, no bias), as in every x500 model.
 
@@ -45,8 +50,8 @@
         <always_on>1</always_on>
         <update_rate>200</update_rate>
         <imu>
-          <angular_velocity><x><noise type="gaussian"><mean>0</mean><stddev>0.00239964</stddev><dynamic_bias_stddev>0.000433641</dynamic_bias_stddev><dynamic_bias_correlation_time>1000.0</dynamic_bias_correlation_time></noise></x><y><noise type="gaussian"><mean>0</mean><stddev>0.00239964</stddev><dynamic_bias_stddev>0.000433641</dynamic_bias_stddev><dynamic_bias_correlation_time>1000.0</dynamic_bias_correlation_time></noise></y><z><noise type="gaussian"><mean>0</mean><stddev>0.00239964</stddev><dynamic_bias_stddev>0.000433641</dynamic_bias_stddev><dynamic_bias_correlation_time>1000.0</dynamic_bias_correlation_time></noise></z></angular_velocity>
-          <linear_acceleration><x><noise type="gaussian"><mean>0</mean><stddev>0.0282843</stddev><dynamic_bias_stddev>0.067082</dynamic_bias_stddev><dynamic_bias_correlation_time>1000.0</dynamic_bias_correlation_time></noise></x><y><noise type="gaussian"><mean>0</mean><stddev>0.0282843</stddev><dynamic_bias_stddev>0.067082</dynamic_bias_stddev><dynamic_bias_correlation_time>1000.0</dynamic_bias_correlation_time></noise></y><z><noise type="gaussian"><mean>0</mean><stddev>0.0282843</stddev><dynamic_bias_stddev>0.067082</dynamic_bias_stddev><dynamic_bias_correlation_time>1000.0</dynamic_bias_correlation_time></noise></z></linear_acceleration>
+          <angular_velocity><x><noise type="gaussian"><mean>0</mean><stddev>0.00239964</stddev><dynamic_bias_stddev>1.9393e-05</dynamic_bias_stddev><dynamic_bias_correlation_time>1000.0</dynamic_bias_correlation_time></noise></x><y><noise type="gaussian"><mean>0</mean><stddev>0.00239964</stddev><dynamic_bias_stddev>1.9393e-05</dynamic_bias_stddev><dynamic_bias_correlation_time>1000.0</dynamic_bias_correlation_time></noise></y><z><noise type="gaussian"><mean>0</mean><stddev>0.00239964</stddev><dynamic_bias_stddev>1.9393e-05</dynamic_bias_stddev><dynamic_bias_correlation_time>1000.0</dynamic_bias_correlation_time></noise></z></angular_velocity>
+          <linear_acceleration><x><noise type="gaussian"><mean>0</mean><stddev>0.0282843</stddev><dynamic_bias_stddev>0.003</dynamic_bias_stddev><dynamic_bias_correlation_time>1000.0</dynamic_bias_correlation_time></noise></x><y><noise type="gaussian"><mean>0</mean><stddev>0.0282843</stddev><dynamic_bias_stddev>0.003</dynamic_bias_stddev><dynamic_bias_correlation_time>1000.0</dynamic_bias_correlation_time></noise></y><z><noise type="gaussian"><mean>0</mean><stddev>0.0282843</stddev><dynamic_bias_stddev>0.003</dynamic_bias_stddev><dynamic_bias_correlation_time>1000.0</dynamic_bias_correlation_time></noise></z></linear_acceleration>
         </imu>
       </sensor>
     </link>

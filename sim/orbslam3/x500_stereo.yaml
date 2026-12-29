@@ -1,0 +1,92 @@
+%YAML:1.0
+# ORB-SLAM3 settings for sim/models/x500_stereo (learn-slam step-16).
+# Stereo and Stereo-Inertial; Stereo ignores the IMU block.
+# Every number comes from the model (sim/models/x500_stereo/model.sdf), and
+# the intrinsics were checked against the camera_info Gazebo publishes
+# (step-16 baseline):
+#   640 x 480, horizontal FOV 90 deg -> fx = fy = 320 / tan(45 deg) = 320,
+#   cx = 320, cy = 240; no distortion (Gazebo renders an ideal pinhole), and
+#   the two cameras have the same orientation and lie on one horizontal
+#   line, so the pair is already rectified (left at +0.06 m, right at
+#   -0.06 m along stereo_link's y: 0.12 m baseline). It is still given as
+#   "PinHole" with both cameras and Stereo.T_c1_c2 (right camera 0.12 m along
+#   the left camera's x), not as "Rectified": ORB-SLAM3 v1.0's settings
+#   printout dereferences the second camera, which "Rectified" never creates
+#   (segmentation fault at start-up, step-16). For this ideal pair
+#   ORB-SLAM3's own rectification (cv::stereoRectify) is the identity: the
+#   node's camera poses are the left camera's.
+#   Gazebo's camera looks along its link's +x (FLU), ORB-SLAM3's camera
+#   frame is optical (x right, y down, z forward), and the IMU (vio_imu) sits
+#   on stereo_link itself, so the left camera in the body (IMU) frame is
+#     R_b_c = [[0,0,1],[-1,0,0],[0,-1,0]],  t_b_c = (0, 0.06, 0).
+#   IMU noise: the model's noise is EuRoC's ADIS16448 (continuous-time
+#   densities, which is what ORB-SLAM3 expects), 200 Hz.
+File.version: "1.0"
+
+Camera.type: "PinHole"
+Camera1.fx: 320.0
+Camera1.fy: 320.0
+Camera1.cx: 320.0
+Camera1.cy: 240.0
+Camera1.k1: 0.0
+Camera1.k2: 0.0
+Camera1.p1: 0.0
+Camera1.p2: 0.0
+Camera2.fx: 320.0
+Camera2.fy: 320.0
+Camera2.cx: 320.0
+Camera2.cy: 240.0
+Camera2.k1: 0.0
+Camera2.k2: 0.0
+Camera2.p1: 0.0
+Camera2.p2: 0.0
+# right camera in the left camera's frame (T_c1_c2): 0.12 m along x
+Stereo.T_c1_c2: !!opencv-matrix
+  rows: 4
+  cols: 4
+  dt: f
+  data: [1.0, 0.0, 0.0, 0.12,
+         0.0, 1.0, 0.0, 0.0,
+         0.0, 0.0, 1.0, 0.0,
+         0.0, 0.0, 0.0, 1.0]
+
+Camera.width: 640
+Camera.height: 480
+Camera.fps: 20
+Camera.RGB: 1
+
+# Close/far threshold in baselines (as EuRoC's file): 60 x 0.12 m = 7.2 m
+Stereo.ThDepth: 60.0
+
+IMU.T_b_c1: !!opencv-matrix
+  rows: 4
+  cols: 4
+  dt: f
+  data: [0.0, 0.0, 1.0, 0.0,
+         -1.0, 0.0, 0.0, 0.06,
+         0.0, -1.0, 0.0, 0.0,
+         0.0, 0.0, 0.0, 1.0]
+IMU.NoiseGyro: 1.6968e-04
+IMU.NoiseAcc: 2.0e-03
+IMU.GyroWalk: 1.9393e-05
+IMU.AccWalk: 3.0e-03
+IMU.Frequency: 200.0
+
+# ORB extractor: as EuRoC's stereo files
+ORBextractor.nFeatures: 1200
+ORBextractor.scaleFactor: 1.2
+ORBextractor.nLevels: 8
+ORBextractor.iniThFAST: 20
+ORBextractor.minThFAST: 7
+
+Viewer.KeyFrameSize: 0.05
+Viewer.KeyFrameLineWidth: 1.0
+Viewer.GraphLineWidth: 0.9
+Viewer.PointSize: 2.0
+Viewer.CameraSize: 0.08
+Viewer.CameraLineWidth: 3.0
+Viewer.ViewpointX: 0.0
+Viewer.ViewpointY: -0.7
+Viewer.ViewpointZ: -1.8
+Viewer.ViewpointF: 500.0
+Viewer.imageViewScale: 1.0

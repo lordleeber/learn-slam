@@ -197,3 +197,29 @@ def test_inspect_docstring_names_the_stamp_tolerance():
     doc = (REPO / "tools" / "inspect_euroc_bag.py").read_text().split('"""')[1]
     item = doc.split("header.stamp", 1)[1].split(";", 1)[0]
     assert "STAMP_TOL_NS = 128 ns" in item and "IMU_TOL" not in item
+
+
+def test_latency_in_simulated_time_when_the_recorder_saw_the_clock(tmp_path):
+    # step-16 (live Gazebo): the recorder also writes recv_sim_ns, the newest
+    # /clock it had seen when the pose arrived; latency_sim_ms = recv_sim -
+    # stamp (PX4 in lockstep lives on this clock, step-17). A row without it
+    # (no /clock seen yet) is left out of that latency, not counted as 0.
+    with open(tmp_path / "odom.csv", "w") as f:
+        f.write(HDR.rstrip("\n") + ",recv_sim_ns\n")
+        for i in range(10):
+            st = 20_000_000_000 + i * 50_000_000
+            sim = "" if i == 0 else str(st + 40_000_000 + i * 1_000_000)
+            f.write(f"{st},{10**18 + i},{i},0,0,0,0,0,1,w,imu0,{sim}\n")
+    r, s = stats(tmp_path, "--frames", "10")
+    assert r.returncode == 0, r.stderr
+    assert s["received"] == 10
+    assert s["latency_sim_matched"] == 9
+    assert s["latency_sim_ms"]["min"] == pytest.approx(41.0)
+    assert s["latency_sim_ms"]["max"] == pytest.approx(49.0)
+    assert s["latency_sim_ms"]["median"] == pytest.approx(45.0)
+
+
+def test_no_sim_clock_column_means_no_sim_latency(tmp_path):
+    write_odom(tmp_path / "odom.csv", [(T0, 10**18, 0.0)])
+    r, s = stats(tmp_path, "--frames", "1")
+    assert r.returncode == 0 and s["latency_sim_ms"] is None and s["latency_sim_matched"] == 0
