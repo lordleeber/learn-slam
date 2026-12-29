@@ -6,6 +6,8 @@
 #             cmake=<comma-separated extra CMake arguments>
 #             prefix=<dir>: install into third_party/opt/<dir>, not the
 #             shared third_party/install/ (a plain directory name)
+#             subdir=<path>: configure from this directory of the checkout
+#             (relative, no ..), e.g. OpenVINS's ov_msckf/
 # kind=orbslam3: like cmake (url, commit, apt, cmake), but replays ORB-SLAM3's
 #             build.sh, which builds into its own source tree (no install).
 # kind=pip:   requirements=<file next to this lock, every package ==pinned>
@@ -94,3 +96,4 @@ gps_umd kind=source url=https://github.com/swri-robotics/gps_umd commit=b1126e49
 marine_msgs kind=source url=https://github.com/apl-ocean-engineering/marine_msgs commit=14bddb417a51767600e3feada3bc7fc378d0e6f9 apt=
 vision_msgs kind=source url=https://github.com/ros-perception/vision_msgs commit=e77fa2d97d69abaaa546592892d2d5d16cec9977 apt=
 ros_gz kind=source url=https://github.com/gazebosim/ros_gz commit=b87d7523400a695a10d47ca7b8cb5fa86d5b8d9d apt=
+openvins kind=cmake url=https://github.com/rpng/open_vins commit=69488123ed9362dd44b6f28e7f4680abbff1442b subdir=ov_msckf deps=ceres prefix=openvins apt=libopencv-dev,libeigen3-dev,libboost-filesystem-dev,libboost-thread-dev,libboost-system1.83-dev,libboost-date-time1.83-dev cmake=-DENABLE_ROS=OFF,-DENABLE_ARUCO_TAGS=OFF,-DCMAKE_INSTALL_RPATH=$ORIGIN
