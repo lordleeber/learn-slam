@@ -20,6 +20,7 @@
 #
 # Idempotent: a component is skipped ONLY when its stamp matches what the
 # lock and patches ask for now AND every file it installed still exists.
+# subdir=<path> (kind=cmake): configure from that directory of the checkout.
 # deps=<a,b> in the lock: the component is built against those (earlier)
 # components, so their stamps are part of its stamp: rebuilding a
 # dependency rebuilds everything that depends on it.
@@ -93,6 +94,14 @@ while read -r name rest || [[ -n ${name:-} ]]; do  # keep a last line with no ne
         case $k:${F[$name.kind]} in venv:pip|prefix:cmake) ;;
             *) die "$LOCK: $name: $k= does not apply to kind=${F[$name.kind]}" ;; esac
     done
+    # subdir= (kind=cmake): configure from this directory of the checkout
+    # (step-15: OpenVINS builds from ov_msckf/); a relative path inside it
+    if [[ -n ${F[$name.subdir]+set} ]]; then
+        v=${F[$name.subdir]}
+        [[ ${F[$name.kind]} == cmake ]] || die "$LOCK: $name: subdir= is only for kind=cmake"
+        [[ -n $v && $v != /* && /$v/ != */../* ]] \
+            || die "$LOCK: $name: subdir='$v' must be a relative path inside the checkout"
+    fi
     IFS=, read -r -a ds <<< "${F[$name.deps]:-}"
     for d in "${ds[@]}"; do
         [[ -z $d ]] && continue
@@ -271,6 +280,7 @@ do_cmake() {
         echo "name=$name"
         echo "commit=$commit"
         echo "cmake=${F[$name.cmake]:-}"
+        if [[ -n ${F[$name.subdir]:-} ]]; then echo "subdir=${F[$name.subdir]}"; fi
         if [[ $pfx != "$PREFIX" ]]; then echo "prefix=$pfx"; fi
         for p in "${used[@]}"; do echo "patch=$(basename "$p") $(sha256_of < "$p")"; done
         echo "tree=$(git -C "$src" diff HEAD --binary | sha256_of)"
@@ -280,9 +290,14 @@ do_cmake() {
         echo "[skip] $name: built at ${commit:0:12}, stamp matches, install complete"
         return 0
     fi
+    local cmsrc=$src
+    if [[ -n ${F[$name.subdir]:-} ]]; then
+        cmsrc=$src/${F[$name.subdir]}
+        [[ -f $cmsrc/CMakeLists.txt ]] || die "$name: subdir=${F[$name.subdir]} has no CMakeLists.txt in $src"
+    fi
     echo "[build] $name @ ${commit:0:12}"
     rm -f -- "$stamp"
-    cmake -S "$src" -B "$build" -DCMAKE_BUILD_TYPE=Release \
+    cmake -S "$cmsrc" -B "$build" -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX="$pfx" -DCMAKE_PREFIX_PATH="$PREFIX" "${args[@]}"
     cmake --build "$build" -j "$JOBS"
     uninstall_previous "$build" "$pfx"

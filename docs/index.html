@@ -232,7 +232,8 @@ cd learn-slam</pre></div>
 <a class="card" href="step12.html"><b>Step 12　單目 VO 與尺度漂移</b>把右相機拿掉：只靠一台相機，尺度不但不知道，還會沿路漂（每 10 m 起伏 ±10%，有一次掉到 1/7）；Sim(3) 對齊後 ATE 0.70 m。再對照 DSO 整理特徵法與直接法的取捨。</a>
 <a class="card" href="step13.html"><b>Step 13　滑動視窗局部 BA</b>開新關鍵幀時把最近 3 段的位姿和地標一起用 Ceres 修：同前端、同種子一對一比，ATE ORB 0.108 → 0.083 m、KLT 0.108 → 0.067 m；代價是懸停時一次 BA 要 20 秒。順便修了 PnP 在平面上的另一個解。</a>
 <a class="card" href="step14.html"><b>Step 14　詞袋迴環與重定位</b>認出走過的地方：詞袋找候選、PnP 兩個方向驗證、GTSAM 位姿圖一次修正，MH_01 的 ATE 降到 0.046 m；MH_01 的地圖在 MH_02 第一幀就重定位。順便發現機房真值的航向會漂，並重現 ORB-SLAM3 舊的全域 BA 結果被套用的問題。</a>
-<div class="card off"><b>Step 15　VIO 對照基線</b>還沒寫</div>
+<a class="card" href="step15.html"><b>Step 15　VIO 對照基線：OpenVINS</b>不用 ROS 讓 OpenVINS 在 EuRoC 上跑：V1_01 6.5 cm、V2_03 11.7 cm，每幀約 10 ms。再故意給它錯的標定（時間差 20 ms、安裝角差 2°）：線上標定開著時都撐住，關掉就發散。</a>
+<div class="card off"><b>Step 16　Gazebo 影像餵 ORB-SLAM3</b>還沒寫</div>
 </div>
 
 <nav class="book bottom"><span><a href="index.html">↑ 目錄</a></span><span class="off">← 沒有上一章</span><a href="step01.html">Step 1 →</a></nav>

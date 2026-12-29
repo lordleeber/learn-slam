@@ -867,3 +867,68 @@ def test_build_ros_gz_fails_with_hint_when_a_source_is_missing(tmp_path):
     r = run(["bash", SCRIPTS / "build_ros_gz.sh"], env={"LEARN_SLAM_THIRD_PARTY": str(tmp_path)})
     assert r.returncode == 1
     assert "setup_third_party.sh" in r.stderr and "gz_tools_vendor" in r.stderr
+
+
+# ---- step-15: kind=cmake subdir= (OpenVINS builds from ov_msckf/, which
+# reaches ../ov_core and ../ov_init on its own) ---------------------------
+@pytest.fixture
+def sub_world(world):
+    up = world["upstream"]
+    (up / "pkg").mkdir()
+    (up / "pkg" / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.16)\nproject(subpkg NONE)\n"
+        "install(FILES ${CMAKE_SOURCE_DIR}/../shared.h DESTINATION include)\n")
+    (up / "shared.h").write_text("#pragma once\nint shared_version = 1;\n")
+    git("add", ".", cwd=up)
+    git("commit", "-q", "-m", "subdir", cwd=up)
+    commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=up, check=True,
+                            capture_output=True, text=True).stdout.strip()
+    world["lock"].write_text(f"subpkg kind=cmake url=file://{up} commit={commit} subdir=pkg apt=\n")
+    world["commit"] = commit
+    return world
+
+
+def test_cmake_subdir_configures_from_that_directory(sub_world):
+    r = setup(sub_world)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (sub_world["tp"] / "install" / "include" / "shared.h").read_text().endswith("shared_version = 1;\n")
+    r = setup(sub_world)
+    assert r.returncode == 0 and "[skip] subpkg" in r.stdout, r.stdout + r.stderr
+
+
+def test_changing_subdir_rebuilds(sub_world):
+    assert setup(sub_world).returncode == 0
+    up = sub_world["upstream"]
+    (up / "other").mkdir()
+    (up / "other" / "CMakeLists.txt").write_text((up / "pkg" / "CMakeLists.txt").read_text())
+    git("add", ".", cwd=up)
+    git("commit", "-q", "-m", "other", cwd=up)
+    # same commit, other subdir: the stamp must not match
+    sub_world["lock"].write_text(sub_world["lock"].read_text().replace("subdir=pkg", "subdir=pkg/."))
+    r = setup(sub_world)
+    assert r.returncode == 0 and "[build] subpkg" in r.stdout, r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("bad", ["/abs", "../up", "a/../../b", "", "pkg/missing"])
+def test_bad_or_missing_subdir_fails_loud(sub_world, bad):
+    sub_world["lock"].write_text(sub_world["lock"].read_text().replace("subdir=pkg", f"subdir={bad}"))
+    r = setup(sub_world)
+    assert r.returncode != 0 and "subdir" in r.stderr, r.stdout + r.stderr
+
+
+def test_subdir_is_only_for_kind_cmake(world):
+    world["lock"].write_text(world["lock"].read_text().replace("kind=cmake", "kind=source").replace(" cmake=-DFOO=1", " subdir=x"))
+    r = setup(world)
+    assert r.returncode != 0 and "subdir" in r.stderr, r.stdout + r.stderr
+
+
+def test_real_lock_pins_openvins_without_ros():
+    lock = (SCRIPTS / "third_party.lock").read_text()
+    line = next(l for l in lock.splitlines() if l.startswith("openvins "))
+    # master of 2025-11-30: v2.7 (2023) predates the Ceres 2.2 fix (676042f)
+    assert "commit=69488123ed9362dd44b6f28e7f4680abbff1442b" in line
+    assert "subdir=ov_msckf" in line and "-DENABLE_ROS=OFF" in line and "deps=ceres" in line
+    for p in ("libboost-filesystem-dev", "libboost-thread-dev", "libopencv-dev"):
+        assert p in line, p
+    # review: no version-suffixed package names (those exist on one Ubuntu release only)
+    assert "1.83" not in line
