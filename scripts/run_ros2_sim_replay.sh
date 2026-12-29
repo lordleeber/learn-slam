@@ -28,7 +28,8 @@
 #            [--out DIR] [--node PATH] [--idle-exit SECONDS]
 #   defaults: --runs 5 --modes "stereo stereo_inertial" --timeout 900
 #             --out out/ros2_sim_replay --idle-exit 5
-#   --out must not hold an earlier batch.
+#   --out must not hold an earlier batch. --idle-exit 0 turns the node's idle
+#   exit off (each run then ends only by --timeout), as in run_ros2_euroc.sh.
 # Env: ORBSLAM3_DIR (default third_party/src/orbslam3),
 #      LEARN_SLAM_EVAL_PYTHON (default .venv/bin/python)
 # Exit: 0 batch finished (failed runs are data), 1 missing input or a
@@ -192,7 +193,7 @@ for s in $(printf '%s\n' "${!SRC[@]}" | sort); do
 done
 "$PY" "$REPO/tools/summarize_sim_slam.py" --batch "$OUT" > /dev/null || die "summary failed"
 
-left=""
+left="${LEFT[*]:-}"   # groups that kill_group could not empty (review: a hung bag play has no run dir in its arguments)
 own=$(printf "%s" "$OUT" | sed "s/[][\\.*^$+?(){}|/]/\\\\&/g")/[^/]+/[^/]+/run[0-9]+/
 for p in $(pgrep -f -- "$own" || true); do [[ $p == "$$" ]] || left+=" $p"; done
 if [[ -z $DAEMON_BEFORE ]] && pgrep -f '_ros2_daemon' >/dev/null 2>&1; then left+=" ros2 daemon"; fi

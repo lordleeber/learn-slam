@@ -11,10 +11,14 @@
   - four walls, 10 m high, 18 m outside the square (east wall at x = 38 m);
   - eight pillars 2 m x 2 m, 3..8 m high, 4..11 m east of the square
     (near structure: with the 0.12 m baseline, stereo depth is good only
-    to a few metres; ORB-SLAM3's close-point limit is 40 baselines, 4.8 m);
+    to a few metres; ORB-SLAM3's close-point limit, Stereo.ThDepth 60
+    baselines in sim/orbslam3/x500_stereo.yaml, is 7.2 m);
   - three 1.5 m blocks inside the square, under the flight.
-  Every surface has its own texture (tools/make_arena_textures.py writes
-  them into materials/textures/, not in git), so nothing repeats.
+  The ground and each wall have their own texture; the eight pillars and
+  three blocks share three (box_a, box_b, box_c), and a box shows its
+  texture on every face (tools/make_arena_textures.py writes them into
+  materials/textures/, not in git). In the 40 step-16 runs ORB-SLAM3
+  reported no loop closure and no map merge.
   Edit the numbers here directly.
 -->
 <sdf version="1.9">

@@ -38,7 +38,9 @@ def cam0_in_base():
     spec = importlib.util.spec_from_file_location("st", REPO / "tools" / "sim_truth.py")
     st = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(st)
-    R, t = st.frame_offset((REPO / "sim/models/x500_stereo/model.sdf").read_text(), "cam0")
+    model = REPO / "sim/models/x500_stereo/model.sdf"
+    base = st.base_link_in_model(model, [REPO / "sim/models", REPO / "third_party/src/px4/Tools/simulation/gz/models"])
+    R, t = st.frame_offset(model.read_text(), "cam0", base=base)
     T = np.eye(4)
     T[:3, :3], T[:3, 3] = R, t
     return T

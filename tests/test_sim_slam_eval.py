@@ -247,3 +247,13 @@ def test_summary_has_the_transport_and_image_receive_ratios(tmp_path):
     m = json.loads((b / "summary.json").read_text())["modes"]["stereo"]
     assert m["odom_received_over_published"]["min"] == 1.0
     assert m["images_received_by_node"]["min"] == pytest.approx(0.99)
+
+
+def test_frames_auto_skips_a_cut_off_last_image_row(tmp_path):
+    # review: a recorder killed mid-write leaves a short last line; it is no frame
+    d = tmp_path / "r"
+    n = make_run(d)
+    with open(d / "images.csv", "a") as f:
+        f.write("123456")
+    assert ev(d, "auto").returncode == 0
+    assert json.loads((d / "eval.json").read_text())["subscriber"]["frames"] == n

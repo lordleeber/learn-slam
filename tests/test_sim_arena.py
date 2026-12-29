@@ -136,22 +136,62 @@ _spec.loader.exec_module(st)
 MODEL = (REPO / "sim" / "models" / "x500_stereo" / "model.sdf").read_text()
 
 
-def test_frame_offsets_come_from_the_model_file():
-    R, t = st.frame_offset(MODEL, "imu")
-    assert np.allclose(R, np.eye(3)) and np.allclose(t, [0.12, 0, 0.242])
-    R, t = st.frame_offset(MODEL, "cam0")
-    assert np.allclose(t, [0.12, 0.06, 0.242])
+PX4_MODELS = REPO / "third_party" / "src" / "px4" / "Tools" / "simulation" / "gz" / "models"
+SEARCH = [REPO / "sim" / "models", PX4_MODELS]
+
+
+def test_base_link_sits_where_the_merged_includes_put_it(tmp_path):
+    # review: /model/<name>/pose is the MODEL frame; x500_stereo includes x500
+    # (merged), which includes x500_base (merged) whose own <pose> is
+    # 0 0 .24: base_link is 0.24 m above the model frame. Taking the model
+    # pose as base_link put the cameras 0.24 m too low (a lever arm that SE(3)
+    # cannot remove: ATE 0.111 -> 0.071 m on one replay once fixed).
+    (tmp_path / "top").mkdir()
+    (tmp_path / "mid").mkdir()
+    (tmp_path / "base").mkdir()
+    (tmp_path / "top" / "model.sdf").write_text('<sdf version="1.9"><model name="top"><include merge="true"><uri>mid</uri></include>'
+                                               '<link name="stereo_link"><pose relative_to="base_link">0.1 0 0.2 0 0 0</pose></link></model></sdf>')
+    (tmp_path / "mid" / "model.sdf").write_text('<sdf version="1.9"><model name="mid"><include merge="true"><uri>model://base</uri>'
+                                               '<pose>1 0 0 0 0 0</pose></include></model></sdf>')
+    (tmp_path / "base" / "model.sdf").write_text('<sdf version="1.9"><model name="base"><pose>0 0 5 0 0 0</pose>'
+                                                '<link name="base_link"/></model></sdf>')
+    R, t = st.base_link_in_model(tmp_path / "top" / "model.sdf", [tmp_path])
+    assert np.allclose(t, [1, 0, 0])      # the include's <pose> replaces the model's own
+    (tmp_path / "mid" / "model.sdf").write_text('<sdf version="1.9"><model name="mid"><include merge="true"><uri>model://base</uri>'
+                                               '</include></model></sdf>')
+    R, t = st.base_link_in_model(tmp_path / "top" / "model.sdf", [tmp_path])
+    assert np.allclose(t, [0, 0, 5]) and np.allclose(R, np.eye(3))
+    with pytest.raises(st.Fail):
+        st.base_link_in_model(tmp_path / "top" / "model.sdf", [tmp_path / "nowhere"])
+
+
+def test_a_pose_relative_to_an_unexpected_frame_is_refused():
+    bad = MODEL.replace('<pose relative_to="base_link">0.12 0 0.242 0 0 0</pose>',
+                        '<pose relative_to="rotor_0">0.12 0 0.242 0 0 0</pose>')
+    assert bad != MODEL
+    with pytest.raises(st.Fail):
+        st.frame_offset(bad, "imu", base=(np.eye(3), np.zeros(3)))
+
+
+@pytest.mark.skipif(not (PX4_MODELS / "x500_base" / "model.sdf").is_file(), reason="PX4 not fetched")
+def test_frame_offsets_come_from_the_model_files():
+    base = st.base_link_in_model(REPO / "sim" / "models" / "x500_stereo" / "model.sdf", SEARCH)
+    assert np.allclose(base[1], [0, 0, 0.24]) and np.allclose(base[0], np.eye(3))
+    R, t = st.frame_offset(MODEL, "imu", base=base)
+    assert np.allclose(R, np.eye(3)) and np.allclose(t, [0.12, 0, 0.482])
+    R, t = st.frame_offset(MODEL, "cam0", base=base)
+    assert np.allclose(t, [0.12, 0.06, 0.482])
     # optical z (forward) = body x, optical x (right) = body -y, optical y (down) = body -z
     assert np.allclose(R[:, 2], [1, 0, 0]) and np.allclose(R[:, 0], [0, -1, 0]) and np.allclose(R[:, 1], [0, 0, -1])
-    R, t = st.frame_offset(MODEL, "body")
-    assert np.allclose(R, np.eye(3)) and np.allclose(t, 0)
+    R, t = st.frame_offset(MODEL, "body", base=base)
+    assert np.allclose(R, np.eye(3)) and np.allclose(t, [0, 0, 0.24])
     # the same numbers as the ORB-SLAM3 settings file's IMU.T_b_c1
     import re
     txt = (REPO / "sim" / "orbslam3" / "x500_stereo.yaml").read_text()
     data = re.search(r"IMU\.T_b_c1:.*?data:\s*\[([^\]]*)\]", txt, re.S).group(1)
     T = np.array([float(v) for v in data.split(",")]).reshape(4, 4)
-    Ri, ti = st.frame_offset(MODEL, "imu")
-    Rc, tc = st.frame_offset(MODEL, "cam0")
+    Ri, ti = st.frame_offset(MODEL, "imu", base=base)
+    Rc, tc = st.frame_offset(MODEL, "cam0", base=base)
     assert np.allclose(T[:3, :3], Ri.T @ Rc) and np.allclose(T[:3, 3], Ri.T @ (tc - ti))
 
 

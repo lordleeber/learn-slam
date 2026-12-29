@@ -87,7 +87,14 @@ def main(argv=None):
     if a.frames == "auto":
         seen = 0
         if (d / "images.csv").is_file():
-            seen = max(0, len((d / "images.csv").read_text().splitlines()) - 1)
+            import csv
+            with open(d / "images.csv") as f:
+                for r in csv.DictReader(f):   # a cut-off last row is no frame
+                    try:
+                        int(r["stamp_ns"]), int(r["recv_ns"])
+                        seen += 1
+                    except (TypeError, ValueError, KeyError):
+                        pass
         a.frames = max(seen, int(node.get("rx_cam0") or 0))
     else:
         try:

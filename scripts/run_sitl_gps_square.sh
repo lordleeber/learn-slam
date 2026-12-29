@@ -216,9 +216,10 @@ start_slam() {  # dir dom -> sets node_pg, srec_pg (in ACTIVE); 1 if either neve
     done
     return 1
 }
-finish_slam() {  # dir deadline: the node drains its queue and exits by itself, then the recorder
-    local d=$1 deadline=$2 i
-    deadline=$(( deadline > $(date +%s) ? deadline : $(date +%s) + 60 ))
+finish_slam() {  # dir: the node drains its queue and exits by itself (at most --timeout s), then the recorder
+    local d=$1 i deadline
+    # review: its own deadline from now, not what is left of the flight's
+    deadline=$(( $(date +%s) + TIMEOUT ))
     while kill -0 "$node_pg" 2>/dev/null && (( $(date +%s) < deadline )); do sleep 0.5; done
     if kill -0 "$node_pg" 2>/dev/null; then
         echo "  the SLAM node had not ended by itself: SIGINT" >&2
@@ -258,7 +259,7 @@ if fst != "ok":
 elif not (s / "node.ready").exists():
     status = "node_failed"
 elif (s / "node_stopped").exists():
-    status = "timeout"
+    status = "timeout" if (s / "node_stopped").read_text().strip() == "timeout" else "node_failed"
 elif rc != "0":
     status = "node_failed"
 elif ev is None:
@@ -291,8 +292,14 @@ run_one() {  # i
     local started=yes node_pg="" srec_pg=""
     # live SLAM first: the node takes seconds to load its vocabulary, and a
     # frame bridged before it subscribes is never seen (step-16: 31 frames)
-    if [[ -n $SLAM ]]; then
-        start_slam "$d" "$dom" || { started=no; echo "  the SLAM node or its recorder did not start (see $d/slam)" >&2; }
+    if [[ -n $SLAM ]] && ! start_slam "$d" "$dom"; then
+        started=no
+        echo "  the SLAM node or its recorder did not start (see $d/slam)" >&2
+        # review: stop both now; the node would never get data to idle-exit on
+        kill_group "$node_pg" INT 20 || true
+        kill_group "$srec_pg" INT || true
+        echo start_failed > "$d/slam/node_stopped"
+        node_pg="" srec_pg=""
     fi
     if [[ $started == yes ]]; then "start_sim_$SIM" "$d" "$port" "$dom" || started=no; fi
     # start_gz_world / start_px4 / track put each group in ACTIVE as it starts
@@ -335,7 +342,7 @@ run_one() {  # i
     local g
     for g in "${SIM_PGS[@]}"; do kill_group "$g" INT || true; done
     kill_group "$agent_pg" INT || true
-    if [[ -n $node_pg ]]; then finish_slam "$d" "$deadline"; fi
+    if [[ -n $node_pg ]]; then finish_slam "$d"; fi
     kill_active
     t1=$(date +%s.%N)
     local flight='{}'

@@ -11,7 +11,8 @@ Each texture is grey shapes (rectangles, rotated quadrilaterals, discs) of
 log-uniform size on a slowly varying background: corners at every scale
 the camera sees from a few metres to tens of metres, and nothing periodic
 (a repeated pattern would give ORB-SLAM3 false matches and false loops).
-Every texture has its own seed, so no two surfaces look alike.
+Every texture has its own seed: the ground and the four walls each have
+one, the pillars and blocks share three (box_a..c, on every face of a box).
 
 The output is deterministic: the same --seed-base gives byte-identical PNG
 files (pure numpy random generator + PIL, no time, no platform RNG), and

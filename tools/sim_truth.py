@@ -5,16 +5,23 @@ The run scripts bridge the model's pose (gz PosePublisher, world frame ENU,
 the model frame = base_link) to /model/<instance>/pose and record it in the
 bag (step-4). SLAM reports a different frame, so this tool moves the truth
 to the frame being evaluated (step-16):
-  body : base_link (what the topic carries)
+  body : base_link
   imu  : stereo_link, where vio_imu sits: ORB-SLAM3's inertial modes report
          T_w_b of this IMU
   cam0 : the left camera's OPTICAL frame (x right, y down, z forward):
          ORB-SLAM3's stereo mode reports T_w_c of the (rectified) left
          camera; Gazebo's camera looks along its link's +x, so
          R_link_optical = [[0,0,1],[-1,0,0],[0,-1,0]]
-The offsets are read from the model file (sim/models/x500_stereo/model.sdf:
-stereo_link relative to base_link, left_camera_link relative to
-stereo_link), not copied here.
+The topic carries the MODEL frame, not base_link: x500_stereo includes x500
+(merged), which includes x500_base (merged) with its own <pose> 0 0 .24, so
+base_link is 0.24 m above the model frame (step-16 review: taking the model
+pose for base_link put the cameras 0.24 m too low, a lever arm that SE(3)
+alignment cannot remove). The offsets are read from the model files, not
+copied here: base_link in the model frame by following the merged includes
+(--models-path), stereo_link relative to base_link and left_camera_link
+relative to stereo_link from sim/models/x500_stereo/model.sdf (a pose
+relative to any other frame is refused), the left camera sensor's own
+<pose> folded in.
 
 Timing: the pose comes every 12 ms of simulated time (Gazebo's 4 ms steps,
 a 100 Hz publisher), the images on the 4 ms grid but every 48/52 ms. The
@@ -24,7 +31,10 @@ slerp rotation, only between two poses at most --max-gap-ms apart):
 every image stamp then has a truth pose at exactly its time.
 
 Usage: sim_truth.py --bag DIR --out FILE.tum [--frame body|imu|cam0]
-           [--model-sdf PATH] [--topic T] [--grid-ms 4] [--max-gap-ms 30]
+           [--model-sdf PATH] [--models-path DIR:DIR] [--topic T]
+           [--grid-ms 4] [--max-gap-ms 30]
+  --models-path: where included models are looked up (default the repo's
+  sim/models and PX4's Tools/simulation/gz/models)
   --grid-ms 0 writes the poses as recorded.
 Exit: 0 written, 1 bad input (no bag, no pose messages), 2 usage error.
 """
@@ -44,30 +54,104 @@ class Fail(Exception):
     pass
 
 
-def link_pose(sdf_text, link):
-    """(R, t) of <link name=link> relative to the frame its <pose> names."""
+def pose6(text):
+    v = [float(x) for x in (text or "").split()]
+    if len(v) != 6:
+        raise Fail(f"a pose needs 6 numbers, got {text!r}")
+    return Rotation.from_euler("xyz", v[3:]).as_matrix(), np.array(v[:3])
+
+
+def compose(a, b):
+    return a[0] @ b[0], a[1] + a[0] @ b[1]
+
+
+IDENTITY = (np.eye(3), np.zeros(3))
+
+
+def link_pose(sdf_text, link, relative_to):
+    """(R, t) of <link name=link> relative to the frame `relative_to`."""
     root = ET.fromstring(sdf_text)
     for el in root.iter("link"):
         if el.get("name") == link:
             pe = el.find("pose")
             if pe is None or not (pe.text or "").strip():
-                return np.eye(3), np.zeros(3)
-            v = [float(x) for x in pe.text.split()]
-            if len(v) != 6:
-                raise Fail(f"link {link}: pose needs 6 numbers, got {pe.text!r}")
-            return Rotation.from_euler("xyz", v[3:]).as_matrix(), np.array(v[:3])
+                if relative_to != "__model__":
+                    raise Fail(f"link {link} has no pose relative to {relative_to}")
+                return IDENTITY
+            rel = pe.get("relative_to", "__model__")
+            if rel != relative_to:
+                raise Fail(f"link {link}: pose relative to '{rel}', expected '{relative_to}'")
+            return pose6(pe.text)
     raise Fail(f"model file has no link '{link}'")
 
 
-def frame_offset(sdf_text, frame):
-    """T_base_frame as (R, t)."""
+def sensor_pose(sdf_text, link, sensor):
+    root = ET.fromstring(sdf_text)
+    for el in root.iter("link"):
+        if el.get("name") == link:
+            for se in el.findall("sensor"):
+                if se.get("name") == sensor:
+                    pe = se.find("pose")
+                    if pe is None or not (pe.text or "").strip():
+                        return IDENTITY
+                    if pe.get("relative_to") not in (None, link):
+                        raise Fail(f"sensor {sensor}: pose relative to '{pe.get('relative_to')}'")
+                    return pose6(pe.text)
+    raise Fail(f"model file has no sensor '{sensor}' in link '{link}'")
+
+
+def find_model(uri, search):
+    name = uri.strip()
+    if name.startswith("model://"):
+        name = name[len("model://"):]
+    for d in search:
+        f = Path(d) / name / "model.sdf"
+        if f.is_file():
+            return f
+    raise Fail(f"included model '{uri}' not found in {', '.join(map(str, search))}")
+
+
+def base_link_in_model(model_sdf, search, depth=0):
+    """(R, t) of base_link in the frame of the model in model_sdf, following
+    merged includes: a merged model's frame sits at its <include><pose>, or
+    at the included model's own <pose> when the include gives none."""
+    if depth > 8:
+        raise Fail("includes nested too deep")
+    m = ET.parse(model_sdf).getroot().find("model")
+    for el in m.findall("link"):
+        if el.get("name") == "base_link":
+            pe = el.find("pose")
+            return IDENTITY if pe is None or not (pe.text or "").strip() else pose6(pe.text)
+    for inc in m.findall("include"):
+        if inc.get("merge") != "true":
+            continue
+        sub = find_model(inc.find("uri").text, search)
+        sm = ET.parse(sub).getroot().find("model")
+        ip, mp = inc.find("pose"), sm.find("pose")
+        if ip is not None and (ip.text or "").strip():
+            T = pose6(ip.text)
+        elif mp is not None and (mp.text or "").strip():
+            T = pose6(mp.text)
+        else:
+            T = IDENTITY
+        try:
+            return compose(T, base_link_in_model(sub, search, depth + 1))
+        except Fail as e:
+            if "no base_link" not in str(e):
+                raise
+    raise Fail(f"{model_sdf}: no base_link in it or its merged includes")
+
+
+def frame_offset(sdf_text, frame, base=IDENTITY):
+    """T_model_frame as (R, t); base = T_model_base_link."""
     if frame == "body":
-        return np.eye(3), np.zeros(3)
-    Rs, ts = link_pose(sdf_text, "stereo_link")
+        return base
+    T = compose(base, link_pose(sdf_text, "stereo_link", "base_link"))
     if frame == "imu":
-        return Rs, ts
-    Rl, tl = link_pose(sdf_text, "left_camera_link")
-    return Rs @ Rl @ R_LINK_OPTICAL, ts + Rs @ tl
+        return T
+    T = compose(T, link_pose(sdf_text, "left_camera_link", "stereo_link"))
+    T = compose(T, sensor_pose(sdf_text, "left_camera_link", "left"))
+    return T[0] @ R_LINK_OPTICAL, T[1]
 
 
 def apply_offset(p, q_xyzw, R_off, t_off):
@@ -137,6 +221,7 @@ def main(argv=None):
     ap.add_argument("--out", required=True)
     ap.add_argument("--frame", choices=["body", "imu", "cam0"], default="body")
     ap.add_argument("--model-sdf", default=str(REPO / "sim/models/x500_stereo/model.sdf"))
+    ap.add_argument("--models-path", default=f"{REPO / 'sim/models'}:{REPO / 'third_party/src/px4/Tools/simulation/gz/models'}")
     ap.add_argument("--topic", default="/model/x500_stereo_0/pose")
     ap.add_argument("--grid-ms", type=float, default=4.0)
     ap.add_argument("--max-gap-ms", type=float, default=30.0)
@@ -152,13 +237,14 @@ def main(argv=None):
             sdf = Path(a.model_sdf).read_text()
         except OSError as e:
             raise Fail(f"model file: {e}")
-        R_off, t_off = frame_offset(sdf, a.frame)
+        base = base_link_in_model(a.model_sdf, [p for p in a.models_path.split(":") if p])
+        R_off, t_off = frame_offset(sdf, a.frame, base=base)
         t, p, q = read_bag(a.bag, a.topic)
         if a.grid_ms > 0:
             t, p, q = resample(t, p, q, int(round(a.grid_ms * 1e6)), int(round(a.max_gap_ms * 1e6)))
         p, q = apply_offset(p, q, R_off, t_off)
         write_tum(a.out, t, p, q)
-    except Fail as e:
+    except (Fail, ET.ParseError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     print(f"{a.out}: {len(t)} poses, frame {a.frame}")
