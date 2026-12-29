@@ -52,6 +52,10 @@ def summarize(runs):
             "latency_sim_ms_p95": stat([get(x, "subscriber", "latency_sim_ms", "p95") for x in e]),
             "latency_sim_ms_max": stat([get(x, "subscriber", "latency_sim_ms", "max") for x in e]),
             "jumps": stat([get(x, "subscriber", "jumps", "count") for x in e]),
+            "odom_received_over_published": stat([get(x, "transport", "ratio") for x in e]),
+            "images_received_by_node": stat([(get(x, "node", "rx_cam0") / get(x, "subscriber", "frames"))
+                                             if get(x, "node", "rx_cam0") is not None and get(x, "subscriber", "frames")
+                                             else None for x in e]),
             "track_ms_median": stat([get(x, "node", "track_ms", "median") for x in e])}
 
 

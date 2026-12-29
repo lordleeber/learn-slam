@@ -24,7 +24,8 @@
 | 13 | 滑動視窗局部 BA | 完成。MH_01 同前端、同種子只差 BA：ATE 中位數 ORB 0.108 → 0.083 m（5 對都變小）、KLT 0.108 → 0.067 m（5 對裡 4 對）；追蹤率不變；每幀耗時平均 ORB 16.5 → 40.3 ms、KLT 6.3 → 26.1 ms（懸停時視窗累積到 500 多幀）。順便修了 step-11 PnP 在平面上的另一個解，對照組改成修正後的追蹤器 |
 | 14 | 詞袋迴環與重定位 | 完成（迴環「對」的條件由 poyi 選定為位置、傾斜、航向分開判）。MH_01 ORB、KLT 各 5 次：迴環 ATE 中位數 ORB 0.129 → 0.046 m、KLT 0.072 → 0.046 m（10 次都變小）；迴環位置、傾斜、航向分開判時 ORB 49/49、KLT 25/25 正確，recall 0.32、0.26（整個旋轉 < 3° 時 19/49、10/25，差在 MH 真值的航向約 4°）；MH_01 的地圖在 MH_02 第 0 幀就重定位，啟動到成功 4～5 s。ORB-SLAM3 的 `mnFullBAIdx`：舊的全域 BA 結果會被套用，加延遲可重現；這一步不加 patch |
 | 15 | VIO 對照基線（OpenVINS；VINS-Fusion 由 poyi 決定跳過） | 完成。OpenVINS 雙目＋IMU、不用 ROS：ATE（SE(3)）V1_01 0.065 m、V2_03 0.117 m，5 次逐次相同；每幀中位數 10.1、8.1 ms。時間偏移 +20 ms、外參 +2° 在線上標定開著時都撐住；關掉線上標定時 +20 ms 讓 V2_03 發散到 5.5 m |
-| 16–20 | 見 ROADMAP §6 | 未開始 |
+| 16 | Gazebo 影像餵 ORB-SLAM3（不進飛控） | 完成。step-4 的世界沒有紋理，ORB-SLAM3 一個關鍵幀都建不起來，所以加了有紋理的世界重錄方形航線；也修了 step-4 模型 IMU 偏差的換算（漂移快 22 倍）。SE(3) ATE 中位數：離線雙目 0.109 m、雙目＋IMU 0.139 m（各 15 次），即時 0.105、0.136 m（各 5 次）；即時位姿收到率 100%，延遲中位數模擬時間 90～96 ms |
+| 17–20 | 見 ROADMAP §6 | 未開始 |
 
 step-1 已驗證與未驗證的部分：
 
@@ -164,6 +165,16 @@ step-15 已驗證與未驗證的部分：
 | 時間偏移 +20 ms、外參 +2°（`tools/perturb_openvins_config.py`），線上標定開與關 | 各 5 次，記在基線 |
 | VINS-Fusion、4-DoF 對齊、其他序列、多執行緒或即時播放下的變異、機上電腦的耗時、OpenVINS 的 ROS 2 版 | 還沒做 |
 
+step-16 已驗證與未驗證的部分：
+
+| 項目 | 狀態 |
+|---|---|
+| 有紋理的世界（`sim/worlds/learn_slam_arena.sdf`、`sim/models/learn_slam_arena`、`tools/make_arena_textures.py`） | 雲端容器（軟體算圖）飛了 3＋10 次方形航線，全部完成；紋理可重現 |
+| ORB-SLAM3 設定（`sim/orbslam3/x500_stereo.yaml`） | 內參對過 camera_info，外參用真值投影對過；離線 30 次、即時 10 次全部追到底 |
+| step-4 模型的 IMU 偏差參數 | 照 gz-sensors 8 的公式改正，靜止時和真值差 0.01 m/s² 以內 |
+| `scripts/run_ros2_sim_replay.sh`、`run_sitl_gps_square.sh --world arena --slam MODE`、`tools/eval_sim_slam.py`、`summarize_sim_slam.py` | 跑完、結果在 `docs/baseline.md` step-16 段 |
+| GPU、真的即時、動態模糊等相機效果、其他航線與世界、工作站上的數字 | 還沒做 |
+
 ## 快速開始
 
 在 repo 根目錄：
@@ -209,6 +220,9 @@ scripts/run_loop_euroc.sh                # step-14：MH_01 建圖＋迴環、MH_
 scripts/setup_third_party.sh openvins && scripts/build_vio.sh && build/vio/vio_tests   # step-15：OpenVINS（要 libboost-filesystem-dev）
 scripts/fetch_euroc.sh V1_01_easy V2_03_difficult   # step-15：兩個 Vicon 房間的序列（V2 要下載 5.7 GB）
 scripts/run_openvins_euroc.sh                       # step-15：V1_01、V2_03 各 5 次，約 6 分鐘；--dt-s 0.02、--rot-deg 2、--online-calib off 做擾動
+scripts/run_sitl_gps_square.sh --world arena --out out/s16_bags     # step-16：有紋理的世界錄 3 次方形航線 bag，約 5 分鐘
+scripts/run_ros2_sim_replay.sh --bags "out/s16_bags/run1/bag out/s16_bags/run2/bag out/s16_bags/run3/bag"   # 離線重播，3 bag × 2 模式 × 5 次，約 55 分鐘
+scripts/run_sitl_gps_square.sh --world arena --slam stereo_inertial --runs 5 --out out/s16_live_si   # 即時，約 11 分鐘
 .venv/bin/python tools/compare_vo.py --base out/vo_euroc --test out/vo_ba3 --out-dir out/vo_ba3_compare   # 同種子一對一比
 ```
 
@@ -227,7 +241,7 @@ scripts/run_openvins_euroc.sh                       # step-15：V1_01、V2_03 �
 | `ROADMAP.md` | 規劃：目標、選型、工作流程規則、20 個 step |
 | `CLAUDE.md` | build／測試指令、PR 流程、repo 慣例 |
 | `scripts/` | 環境盤點、第三方重建、資料下載、基線編排（含 `run_orbslam3_euroc.sh`） |
-| `tools/` | `eval_traj.py`（evo 包裝）、`perturb_traj.py`、`euroc_cam_gt.py`（cam0 真值）、`summarize_orbslam3.py`、`inspect_euroc_bag.py`、`odom_recorder.py`、`odom_stats.py`、`summarize_ros2_euroc.py`、`px4_square_mission.py`／`px4_square_flight.py`（自動飛方形）、`gps_truth_error.py`、`sitl_gps_report.py`、`time_lag.py`、`px4_hold_mission.py`／`px4_hold_flight.py`（Position 模式定點）、`sitl_ev_report.py`、`summarize_vo.py`、`relative_motion.py`（指定幀對的相對運動對真值）、`scale_drift.py`（每 10 m 估測／真值距離）、`compare_vo.py`、`loop_eval.py`（迴環對真值、recall）、`reloc_eval.py`（重定位對真值）、`perturb_openvins_config.py`（OpenVINS 設定加標定誤差）、`summarize_vio.py` |
+| `tools/` | `eval_traj.py`（evo 包裝）、`perturb_traj.py`、`euroc_cam_gt.py`（cam0 真值）、`summarize_orbslam3.py`、`inspect_euroc_bag.py`、`odom_recorder.py`、`odom_stats.py`、`summarize_ros2_euroc.py`、`px4_square_mission.py`／`px4_square_flight.py`（自動飛方形）、`gps_truth_error.py`、`sitl_gps_report.py`、`time_lag.py`、`px4_hold_mission.py`／`px4_hold_flight.py`（Position 模式定點）、`sitl_ev_report.py`、`summarize_vo.py`、`relative_motion.py`（指定幀對的相對運動對真值）、`scale_drift.py`（每 10 m 估測／真值距離）、`compare_vo.py`、`loop_eval.py`（迴環對真值、recall）、`reloc_eval.py`（重定位對真值）、`perturb_openvins_config.py`（OpenVINS 設定加標定誤差）、`summarize_vio.py`、`make_arena_textures.py`（step-16 世界的紋理）、`sim_truth.py`（Gazebo 真值換到相機或 IMU 座標）、`eval_sim_slam.py`、`summarize_sim_slam.py` |
 | `tests/` | pytest |
 | `patches/` | 對第三方原始碼的本地修改：`orbslam3/0001～0005`（GPLv3）、`px4/0001`（airframe 4090，BSD-3） |
 | `lie/` | step-6 的 SO(3)/SE(3) 手刻（C++17）：`include/learn_slam/lie.hpp`、`src/lie.cpp`、GoogleTest 測試、`lie_check`、`lie_naive` |
@@ -238,7 +252,7 @@ scripts/run_openvins_euroc.sh                       # step-15：V1_01、V2_03 �
 | `vio/` | step-15：OpenVINS（`third_party/opt/openvins`，GPLv3）在 EuRoC 上的不用 ROS 讀檔程式 `openvins_euroc`，C++17；GoogleTest 測試 |
 | `loop/` | step-14：詞袋迴環（DBoW2，編自 ORB-SLAM3 附的那份）、PnP 雙向驗證、GTSAM 位姿圖修正、地圖存讀與重定位，C++17；GoogleTest 測試、`loop_run`、`reloc_run` |
 | `vo/` | step-11：雙目 VO（校正、ORB 或 KLT 雙目配對與追蹤、PnP、關鍵幀）；step-12：單目 VO（本質矩陣初始化、三角化、PnP）；step-13：局部 BA（Ceres），C++17；GoogleTest 測試、`vo_run`、`mono_run` |
-| `sim/` | Gazebo 模型：`models/x500_stereo`（x500＋雙目＋自己的 IMU） |
+| `sim/` | Gazebo 模型：`models/x500_stereo`（x500＋雙目＋自己的 IMU）、`models/learn_slam_arena`（有紋理的地面、牆、柱子）；世界 `worlds/learn_slam_arena.sdf`；ORB-SLAM3 設定 `orbslam3/x500_stereo.yaml` |
 | `ros2/` | ROS 2 package：`learn_slam_orbslam3`（ORB-SLAM3 薄 wrapper，影像＋IMU 進、odometry 出） |
 | `docs/` | `baseline.md`（append-only 基線紀錄）、教學頁 `index.html`、`stepNN.html` |
 

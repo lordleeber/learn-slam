@@ -185,3 +185,65 @@ def test_summary_of_a_live_batch_reads_the_runs_under_slam(tmp_path):
     assert s["meta"]["kind"] == "live"
     assert s["modes"]["stereo_inertial"]["final_ate_m"]["median"] == pytest.approx(0.2)
     assert "(live)" in (b / "summary.md").read_text()
+
+
+def test_fast_flight_is_not_a_jump(tmp_path):
+    # step-16: the square is flown at up to 10 m/s, 0.53 m between frames;
+    # odom_stats' EuRoC default (a step > 0.5 m is a world-frame switch)
+    # cut the stream at every fast frame and left only the landing as the
+    # "last segment". Here the threshold is 1.0 m (about twice the
+    # fastest true step), so true motion of 0.6 m per frame is no jump.
+    d = tmp_path / "r"
+    n = make_run(d)
+    rows = (d / "odom.csv").read_text().splitlines()
+    out = [rows[0]]
+    for k, line in enumerate(rows[1:]):
+        v = line.split(",")
+        v[2] = repr(float(v[2]) + 0.6 * k)   # 0.6 m per frame along x (estimate frame)
+        out.append(",".join(v))
+    (d / "odom.csv").write_text("\n".join(out) + "\n")
+    assert ev(d, n).returncode == 0
+    e = json.loads((d / "eval.json").read_text())
+    assert e["subscriber"]["jumps"]["count"] == 0
+    assert e["subscriber"]["jumps"]["threshold_m"] == 1.0
+    assert e["online_last"]["n_matched"] == n - 5
+
+
+def test_update_run_json_puts_the_new_evaluation_into_it(tmp_path):
+    d = tmp_path / "r"
+    n = make_run(d)
+    (d / "run.json").write_text(json.dumps({"status": "ok", "mode": "stereo", "eval": {"old": True}}))
+    assert ev(d, n, "--update-run-json").returncode == 0
+    rj = json.loads((d / "run.json").read_text())
+    assert "old" not in rj["eval"] and rj["eval"]["final"]["ate_rmse_m"] < 1e-6 and rj["status"] == "ok"
+
+
+def test_frames_auto_counts_what_the_subscribers_saw(tmp_path):
+    # live runs: the bag recorder starts after the simulator, so the bag's
+    # camera_info undercounts the frames; the node and the recorder start
+    # first. --frames auto = max(images the recorder saw, images the node got).
+    d = tmp_path / "r"
+    n = make_run(d)
+    st = json.loads((d / "node_stats.json").read_text())
+    st["rx_cam0"] = n + 3
+    (d / "node_stats.json").write_text(json.dumps(st))
+    assert ev(d, "auto").returncode == 0
+    e = json.loads((d / "eval.json").read_text())
+    assert e["subscriber"]["frames"] == n + 3
+    st["rx_cam0"] = n - 7
+    (d / "node_stats.json").write_text(json.dumps(st))
+    assert ev(d, "auto").returncode == 0
+    assert json.loads((d / "eval.json").read_text())["subscriber"]["frames"] == n
+
+
+def test_summary_has_the_transport_and_image_receive_ratios(tmp_path):
+    b = tmp_path / "b"
+    d = b / "live" / "stereo" / "run1"
+    d.mkdir(parents=True)
+    (d / "run.json").write_text(json.dumps({"source": "live", "mode": "stereo", "run": 1, "status": "ok", "eval": {
+        "subscriber": {"frames": 100, "received": 90, "coverage": 0.9},
+        "node": {"rx_cam0": 99}, "transport": {"odom_published": 90, "odom_received": 90, "ratio": 1.0}}}))
+    assert run_tool("summarize_sim_slam.py", "--batch", b).returncode == 0
+    m = json.loads((b / "summary.json").read_text())["modes"]["stereo"]
+    assert m["odom_received_over_published"]["min"] == 1.0
+    assert m["images_received_by_node"]["min"] == pytest.approx(0.99)

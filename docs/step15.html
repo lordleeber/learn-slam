@@ -118,7 +118,7 @@ summary{cursor:pointer;font-weight:600}
 </head>
 <body>
 <div class="wrap">
-<nav class="book"><a href="index.html">↑ 目錄</a><a href="step14.html">← Step 14</a><span class="off">Step 16（還沒寫）→</span></nav>
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step14.html">← Step 14</a><a href="step16.html">Step 16 →</a></nav>
 
 <span class="badge">Step 15</span>
 <h1>VIO 對照基線：讓 OpenVINS 在 EuRoC 上跑起來，再故意給它錯的標定</h1>
@@ -368,7 +368,7 @@ V2_03_difficult   5/5    0.1169～0.1169 m          8.1 / 8.5 / 25              
 <details><summary>4. MSCKF 為什麼不必把特徵點放進狀態？</summary><p>它把殘差投影到特徵位置 Jacobian 的左零空間，消掉特徵的誤差，只留下看到這個特徵的那幾個位姿之間的約束。</p></details>
 <details><summary>5. 外參擾動為什麼要整組相機繞 cam0 轉？</summary><p>要模擬的是「相機組對 IMU 的安裝角錯了」；若每台相機各自轉、位置不動，兩台相機之間的相對位姿也變了，等於同時弄錯雙目標定。</p></details>
 
-<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step14.html">← Step 14</a><span class="off">Step 16（還沒寫）→</span></nav>
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step14.html">← Step 14</a><a href="step16.html">Step 16 →</a></nav>
 </div>
 <script>
 // Line numbers for source excerpts: line i of an excerpt shows (data-start + i),

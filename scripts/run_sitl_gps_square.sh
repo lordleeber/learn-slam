@@ -44,7 +44,8 @@
 #             <run>/slam/qos.txt (G5); once the simulator is stopped the node
 #             drains its queue and ends by itself (idle exit, at most
 #             --timeout s more), then the recorder; tools/eval_sim_slam.py
-#             evaluates against the truth in the bag (<run>/slam/run.json,
+#             evaluates against the truth in the bag (frames = what the node
+#             and the recorder saw; <run>/slam/run.json,
 #             and tools/summarize_sim_slam.py over the batch at the end).
 #   --out must not hold an earlier batch.
 # Env: PX4_BUILD, XRCE_AGENT (see scripts/px4_env.sh), PX4_HOME_LAT/LON/ALT
@@ -231,14 +232,14 @@ finish_slam() {  # dir deadline: the node drains its queue and exits by itself, 
     kill_group "$srec_pg" INT || true
 }
 evaluate_slam() {  # dir i flight_status
-    local d=$1 i=$2 fst=$3 s=$1/slam frames
+    local d=$1 i=$2 fst=$3 s=$1/slam
     [[ -d $s ]] || return 0
     "$EPY" "$REPO/tools/sim_truth.py" --bag "$d/bag" --out "$s/gt_$SLAM_REF.tum" --frame "$SLAM_REF" \
         > "$s/truth.log" 2>&1 || true
-    frames=$("$EPY" -c 'import json,sys; print(json.loads(sys.argv[1]).get("/stereo/left/camera_info", 0))' \
-        "$(bag_counts "$d/bag")" 2>/dev/null || echo 0)
+    # frames: what the node and the recorder saw (both start before the
+    # simulator); the bag starts after it and misses the first frames
     if [[ -s $s/gt_$SLAM_REF.tum ]]; then
-        "$EPY" "$REPO/tools/eval_sim_slam.py" --run "$s" --truth "$s/gt_$SLAM_REF.tum" --frames "$frames" \
+        "$EPY" "$REPO/tools/eval_sim_slam.py" --run "$s" --truth "$s/gt_$SLAM_REF.tum" --frames auto \
             > "$s/eval.log" 2>&1 || true
     fi
     "$EPY" - "$s" "$i" "$fst" "$SLAM" <<'PY'

@@ -288,7 +288,7 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 - [x] `setup_third_party.sh` 加入 PX4-Autopilot，釘在 v1.17.0（commit `d6f12ad1c4f70ad3230afd7d86e971421e02fef4`），含子模組；px4_msgs 釘 `release/1.17`；Micro-XRCE-DDS-Agent 釘 commit
 - [x] 先跑原生 `gz_x500` 確認環境（`make px4_sitl gz_x500`）
 - [x] 在 `sim/models/` 自建機體：以 `x500` 為基底加左右兩顆相機（基線長度、解析度、頻率寫進模型與文件），**不加** OdometryPublisher（G13、G14）；建立對應 airframe 並以 `PX4_SIM_MODEL` 啟動
-- [x] IMU 雜訊參數明確設定並記錄（G10）
+- [x] IMU 雜訊參數明確設定並記錄（G10）（step-16 修正：偏差的 `dynamic_bias_stddev` 換算錯了，漂移快 22 倍，見 step-16 實作備註）
 - [x] [ros_gz](https://github.com/gazebosim/ros_gz) 把雙目影像、IMU、Gazebo 真值位姿帶進 ROS 2；uXRCE-DDS agent 帶出 `/fmu/out/vehicle_local_position`、`/fmu/out/vehicle_odometry`
 - [x] `scripts/run_sitl_gps_square.sh`：起 Gazebo、PX4、agent、bridge，經 offboard 或任務自動起飛、飛 20 m 方形、降落、收集資料、自我終結
 - [x] 錄成 ROS 2 bag，供 step-16 離線重播
@@ -561,14 +561,30 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 **目標**：同一套 SLAM 在模擬場景下的精度基線，下游是 Gazebo 真值。
 
 **內容**
-- [ ] 重播 step-4 的 bag（離線）與即時兩種
-- [ ] 依自建雙目機體寫 ORB-SLAM3 設定檔（內參、基線、IMU 雜訊、相機與 IMU 外參）
-- [ ] 用 step-3 的 recorder 在訂閱端記錄
-- [ ] 檢查 ros_gz 與 SLAM 節點的 QoS（G5）
+- [x] 重播 step-4 的 bag（離線）與即時兩種：step-4 的 bag 是 PX4 預設世界（整片灰色地面、灰色天空），ORB-SLAM3 一個關鍵幀都建不起來（實測，見實作備註），所以離線重播的是同一支腳本、同一條方形航線在**有紋理的世界**重新錄的 3 個 bag；即時是同一個世界邊飛邊跑
+- [x] 依自建雙目機體寫 ORB-SLAM3 設定檔（內參、基線、IMU 雜訊、相機與 IMU 外參）：`sim/orbslam3/x500_stereo.yaml`，每個數字從模型檔推，內參對過 Gazebo 發的 camera_info；外參用真值把柱子的角點投影回影像對過
+- [x] 用 step-3 的 recorder 在訂閱端記錄（`tools/odom_recorder.py`，即時模式多記 `/clock`）
+- [x] 檢查 ros_gz 與 SLAM 節點的 QoS（G5）：bridge 發 RELIABLE／VOLATILE，節點與 bag 錄製都是 RELIABLE，相容；即時模式在飛完後把 `ros2 topic info -v` 存進每次的 `slam/qos.txt`
+- [x] （實測排進來）有紋理的世界：`sim/worlds/learn_slam_arena.sdf`（PX4 `default.sdf` 換掉地面）＋`sim/models/learn_slam_arena`（地面、四面牆、8 根柱子、3 個方塊），紋理由 `tools/make_arena_textures.py` 產生、不進 git
+- [x] （實測排進來）修 step-4 模型的 IMU 偏差參數（G10）：Gazebo 的 `dynamic_bias_stddev` 是隨機漫步本身的密度，step-4 誤當成穩態標準差、乘了 √(τ/2)，偏差漂移快 22 倍
 
 **驗收標準**
 - 方形航線 ATE 對 Gazebo 真值，5 次中位數記入基線，作為 §0 門檻的依據。
 - 即時模式下訂閱端收到率與延遲分布記入基線。
+
+**實作備註（2026-12-29）**
+- step-4 的 bag 重播一次（`out/s16_replay_step4bag`）：雙目、雙目＋IMU 都是 0 個關鍵幀、沒有任何位姿；ORB-SLAM3 存空軌跡時當掉（exit 139）。這不是 §4 決策 2 的後備條件（「原因不在場景紋理」），原因就是紋理，所以換世界、不換 SLAM。
+- 世界：方形航線在 ENU 的 x 0～20 m、y 0～20 m、高 5 m，PX4 保持起飛航向，前視雙目整趟都朝東（+x）。柱子在方形東邊 4～11 m：基線 0.12 m 時雙目深度只在幾公尺內準（ORB-SLAM3 的近點門檻 60 個基線＝7.2 m）。每個面各用一張紋理（避免重複圖案造成錯配與錯迴環），紋理是隨機灰階形狀、可重現（固定種子、sha256 列在 `textures.json`）。
+- ORB-SLAM3 設定用 `Camera.type: "PinHole"` 加兩台相機與 `Stereo.T_c1_c2`，不用 `"Rectified"`：v1.0 印設定時會去讀第二台相機，`Rectified` 不建它，啟動就 segmentation fault。對這組理想相機，ORB-SLAM3 自己的校正是恆等，輸出就是左相機。
+- 真值：`/model/x500_stereo_0/pose`（base_link、ENU，每 12 ms）用 `tools/sim_truth.py` 換到 SLAM 回報的座標（雙目＝左相機光學座標、慣性＝`stereo_link` 上的 IMU），偏移從模型檔讀，再內插到 Gazebo 的 4 ms 格點：每個影像時間戳都有一筆同時刻的真值，評估用 1 ms 的配對窗。影像時間戳對真值：把估計平移 ±4、±8、±12 ms 都比 0 差，所以影像時間就是拍攝的模擬時間。
+- IMU：step-4 模型的 `dynamic_bias_stddev` 是 √(τ/2)·σ_rw（加速度計 0.067、陀螺 4.3e-4）。gz-sensors 8 的 `GaussianNoiseModel.cc` 每步加 N(0, σ_b²·τ/2·(1−e^{−2dt/τ})) ≈ N(0, σ_b²·dt)，σ_b 本身就是隨機漫步密度。實測加速度計偏差 30 秒漂了 0.4 m/s²，雙目＋IMU 的 ATE（0.29 m）比只用雙目（0.12 m）還差。改成 Kalibr 的值（3.0e-3、1.9393e-5）後，地面靜止時偏差在 0.01 m/s² 內。step-4 的 GPS 基線不受影響（PX4 用 x500 自己的 IMU）。
+- 跳動：這條航線最快 10 m/s，相鄰兩幀最多差 0.53 m，step-3 的「一步 > 0.5 m 就是換座標系」會把每個快的幀都切開；`tools/eval_sim_slam.py` 改用 1.0 m。
+- 即時模式先起 SLAM 節點與 recorder，再起模擬器：試跑時節點載完詞彙表（約 7 s）之前，bridge 已經發了 31 幀。
+- 腳本：`scripts/run_sitl_gps_square.sh --world arena` 錄 bag、`--slam MODE` 即時跑；`scripts/run_ros2_sim_replay.sh` 離線重播；`tools/eval_sim_slam.py`、`tools/summarize_sim_slam.py` 評估與彙整（SE(3)，三種看法：訂閱端收到的全部、最後一個座標系段、ORB-SLAM3 存檔的 `f_traj.txt`）。
+
+**驗收狀態（2026-12-29，雲端容器、沒有 GPU，軟體算圖，詳見 `docs/baseline.md` step-16 段）**
+- [x] 方形航線 ATE 對 Gazebo 真值，5 次中位數記入基線：離線（3 個 bag × 每種模式 5 次）`f_traj.txt` 的 SE(3) ATE 中位數雙目 0.109 m（0.091～0.272）、雙目＋IMU 0.139 m（0.122～0.151），30 次全部追到底；即時（每種模式 5 次）雙目 0.105 m（0.094～0.139）、雙目＋IMU 0.136 m（0.131～0.183）。訂閱端即時收到的位姿在雙目＋IMU 會跳（IMU 初始化換座標系，G16），全部一起對齊時 ATE 中位數 3.8 m，最後一段 0.064 m。
+- [x] 即時模式下訂閱端收到率與延遲分布記入基線：節點發的位姿 recorder 全收到（10 次都 100%）；節點收到的影像 97.4%～100%（少的都在起飛前）；位姿相對影像的延遲中位數牆鐘 100 ms（雙目＋IMU）、92 ms（雙目），模擬時間 96、90 ms（p95 都是 100 ms，其中約 49 ms 是影像到 ROS 之前 Gazebo 自己的，step-4）。即時倍率約 0.40。
 
 ### step-17：SLAM 位姿轉 NED/FRD 送進 EKF2，GPS 與外部視覺並存
 
