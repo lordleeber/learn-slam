@@ -57,6 +57,38 @@ def test_own_imu_has_explicit_noise_and_bias():
         assert float(n.find("dynamic_bias_correlation_time").text) > 0
 
 
+# Kalibr's imu.yaml for EuRoC's ADIS16448 (the noise the model copies, G10):
+# continuous-time white-noise densities and bias random walks.
+KALIBR = {"angular_velocity": (1.6968e-4, 1.9393e-5), "linear_acceleration": (2.0e-3, 3.0e-3)}
+RATE = 200.0
+
+
+def test_imu_noise_follows_gazebos_own_formulas():
+    # step-16: gz-sensors 8 (src/GaussianNoiseModel.cc, ApplyImpl) adds
+    #   white noise N(0, stddev) per sample, and a bias that evolves as
+    #   b <- exp(-dt/tau) b + N(0, sigma_b_d),
+    #   sigma_b_d^2 = sigma_b^2 tau/2 (1 - exp(-2 dt/tau)) ~= sigma_b^2 dt,
+    # so dynamic_bias_stddev (sigma_b) is the random walk's own density,
+    # NOT the steady-state stddev. The step-4 model set sigma_rw*sqrt(tau/2)
+    # (22x too big with tau = 1000 s): the accelerometer bias wandered
+    # 0.4 m/s^2 in 30 s and ORB-SLAM3's stereo-inertial mode did worse than
+    # its stereo mode.
+    imu = next(s for s in root().iter("sensor") if s.get("type") == "imu")
+    assert float(imu.find("update_rate").text) == RATE
+    for kind, (density, walk) in KALIBR.items():
+        for axis in "xyz":
+            n = imu.find(f"imu/{kind}/{axis}/noise")
+            assert abs(float(n.find("stddev").text) - density * RATE ** 0.5) < 1e-4 * density * RATE ** 0.5
+            tau = float(n.find("dynamic_bias_correlation_time").text)
+            sigma_b = float(n.find("dynamic_bias_stddev").text)
+            dt = 1 / RATE
+            import math
+            per_step = math.sqrt(-sigma_b ** 2 * tau / 2 * math.expm1(-2 * dt / tau))
+            # one sample's bias step = what a random walk of density `walk` takes in dt
+            assert abs(per_step - walk * math.sqrt(dt)) < 1e-3 * walk * math.sqrt(dt), (kind, axis, sigma_b)
+            assert tau >= 1000   # long enough to be a random walk over a flight
+
+
 def test_no_odometry_publisher_and_a_pose_publisher():
     plugins = [p.get("name") for p in root().iter("plugin")]
     assert not any("OdometryPublisher" in (p or "") for p in plugins)

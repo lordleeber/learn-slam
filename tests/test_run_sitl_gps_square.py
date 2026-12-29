@@ -42,7 +42,11 @@ def go(*args, env=None, timeout=60):
 
 @pytest.mark.parametrize("args", [["--sim", "unity"], ["--runs", "0"], ["--bogus"],
                                   ["--timeout"], ["--side", "20m"], ["--alt", "-5"],
-                                  ["--alt", "five"]])
+                                  ["--alt", "five"],
+                                  # step-16
+                                  ["--world", "moon"], ["--world"], ["--world", "arena", "--sim", "sih"],
+                                  ["--slam", "mono"], ["--slam", "stereo"],
+                                  ["--slam", "stereo", "--world", "default"]])
 def test_usage_errors(args, tmp_path):
     r = go(*args, "--out", str(tmp_path / "o"))
     assert r.returncode == 2, r.stdout + r.stderr

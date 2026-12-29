@@ -1938,3 +1938,113 @@ pytest：`tests/test_setup_third_party.py` 加了 subdir 的 8 個與鎖定檔 1
 - 每幀耗時是單一程序在雲端容器上量的；沒有在機上電腦（Jetson）上量。
 - OpenVINS 的 ROS 2 版本（step-20 可能用）沒有建。
 - `docs/step15.html` 的渲染沒有人眼看過（只過了 `scripts/check_book.py`）。
+
+## step-16：Gazebo 影像餵 ORB-SLAM3（2026-12-29）
+
+**機器**：和 step-4、step-15 同一個雲端 Ubuntu 24.04 容器（4 個邏輯核心、15.7 GiB RAM、沒有 GPU）。Gazebo Harmonic 用軟體算圖（`--headless-rendering`），錄 bag 時即時倍率 0.46、邊飛邊跑 SLAM 時 0.40～0.43。PX4 v1.17.0、ROS 2 Jazzy、ORB-SLAM3 v1.0（step-2 的建置與 patch）、step-3 的 ROS 2 節點。本段數字都在 `step-16` 分支上量。證據在 `/mnt/project-files/learn-slam/step16-evidence/`（不進 repo）。沒有裝新的套件、沒有改白名單。為了騰出磁碟空間，刪掉了 step-15 下載的 `vicon_room2.zip`（V2_03 已解出；sha256 釘在 `scripts/euroc.sha256`，可重下）。
+
+### 1. step-4 的 bag 沒東西可追
+
+step-4 的世界是 PX4 的 `default.sdf`：灰色平面、灰色天空。從 bag 抽影像看，整張只有一條地平線。`scripts/run_ros2_sim_replay.sh --bags out/sitl_gps_square/run1/bag --runs 1`（`out/s16_replay_step4bag`）：雙目、雙目＋IMU 都是「Map 0 has 0 KFs」，一個位姿都沒有；ORB-SLAM3 在存空軌跡時當掉（exit 139）。所以這一步的離線資料是在有紋理的世界重新錄的（§2），不是 step-4 的 bag。ROADMAP 決策 2 的後備條件是「追蹤反覆失敗且原因不在場景紋理」，這裡原因就是紋理，所以不換 OpenVINS。
+
+### 2. 有紋理的世界
+
+- `sim/worlds/learn_slam_arena.sdf`：PX4 的 `default.sdf`，物理（4 ms 一步）、太陽、經緯度原點都一樣，只把灰色地面換成 `model://learn_slam_arena`。
+- `sim/models/learn_slam_arena`：56 m × 56 m 的紋理地面（每個紋素約 1.4 cm）、外面一圈 10 m 高的牆（離方形 18 m）、方形東邊 4～11 m 的 8 根 2 m × 2 m 柱子（3～8 m 高）、方形裡 3 個 1.5 m 方塊。方形航線在 ENU 的 x 0～20 m、y 0～20 m、高 5 m；PX4 保持起飛航向，前視雙目整趟朝東。
+- 紋理：`tools/make_arena_textures.py`，地面和四面牆各一張，8 根柱子和 3 個方塊共用 3 張、方塊每一面都一樣（地面 4096²、牆 4096×1024、柱子 1024²），隨機灰階矩形、斜四邊形、圓，尺寸對數均勻，背景是緩慢變化的灰。固定種子、PNG 逐位元組可重現、sha256 列在 `textures.json`，不進 git。`run_sitl_gps_square.sh --world arena` 會先檢查、缺了或不同就重寫。
+- 跑起來的畫面：真值位姿把柱子的角點投影回左相機影像，落在柱子的角上（內參、外參、真值座標一起驗）。
+
+### 3. ORB-SLAM3 設定檔（`sim/orbslam3/x500_stereo.yaml`）
+
+| 項目 | 值 | 從哪裡來 |
+|---|---|---|
+| 內參 | fx = fy = 320、cx = 320、cy = 240，無畸變 | 640×480、水平 FOV 90°（模型檔）；Gazebo 發的 `camera_info` K 一樣 |
+| 雙目 | `Stereo.T_c1_c2` 平移 (0.12, 0, 0)、`Stereo.ThDepth` 60（7.2 m） | 左相機在 +0.06 m、右相機在 −0.06 m（模型檔） |
+| `IMU.T_b_c1` | R = [[0,0,1],[−1,0,0],[0,−1,0]]、t = (0, 0.06, 0) | IMU 在 `stereo_link` 上；Gazebo 相機看 link 的 +x，ORB-SLAM3 用光學座標 |
+| IMU 雜訊 | 1.6968e-4、2.0e-3、1.9393e-5、3.0e-3，200 Hz | 模型的雜訊就是 EuRoC 的 ADIS16448（Kalibr 的連續時間值） |
+
+`Camera.type` 用 `"PinHole"` 加兩台相機，不用 `"Rectified"`：ORB-SLAM3 v1.0 的 `Settings` 印設定時會去讀第二台相機，`Rectified` 不建它，節點一啟動就 segmentation fault。這組相機已經是理想雙目，ORB-SLAM3 自己算的校正是恆等（印出「Camera 1 parameters after rectification: [320 320 320 240]」）。
+
+### 4. 模型的 IMU 偏差參數錯了（step-4 的 G10）
+
+第一個試飛的 bag：雙目 ATE 0.119 m、雙目＋IMU 0.293 m（這兩個和本段的 0.082、0.143 m 都是修 §5 真值座標之前的值），加了 IMU 反而變差。拿真值對 IMU：陀螺和真值在時間差 0 時相關 0.9999，時間沒問題；加速度計每秒平均和真值差到 0.3～0.5 m/s²，地面上起飛前 (0.03, 0.01, 9.94)、降落後 (−0.35, −0.46, 10.11)，偏差 30 秒漂了約 0.5 m/s²。
+
+原因在 gz-sensors 8 的 `GaussianNoiseModel.cc`：偏差每步更新 b ← e^{−dt/τ}·b + N(0, σ_b_d)，σ_b_d² = σ_b²·τ/2·(1 − e^{−2dt/τ}) ≈ σ_b²·dt。所以 `dynamic_bias_stddev`（σ_b）就是隨機漫步的密度，穩態標準差是 σ_b·√(τ/2)。step-4 把它當成穩態標準差，填了 √(τ/2)·σ_rw（τ = 1000 s，乘 22.4）：加速度計 0.067、陀螺 4.3e-4。改成 3.0e-3、1.9393e-5（`tests/test_sim_models.py` 照 Gazebo 的公式檢查，先紅 `01`、後綠 `02`）。重飛之後地面靜止時加速度計和真值差 0.01 m/s² 以內；同一種試跑雙目 0.082 m、雙目＋IMU 0.143 m。
+
+step-4 的 GPS 基線不受影響：PX4 飛的是 x500 自己的 IMU（`imu_sensor`），`vio_imu` 只進 bag。step-4 的 bag 裡的 `vio_imu` 是錯的參數。
+
+### 5. 怎麼量
+
+- 錄 bag：`scripts/run_sitl_gps_square.sh --world arena --runs 3 --out out/s16_bags`（3/3 成功，每次約 94 s 牆鐘、38 s 模擬時間，每個 bag 約 455 MB、760～765 幀）。
+- 離線：`scripts/run_ros2_sim_replay.sh --bags "out/s16_bags/run1/bag out/s16_bags/run2/bag out/s16_bags/run3/bag" --runs 5 --out out/s16_replay`：`ros2 bag play` 三個感測器 topic → 節點 → 獨立 recorder，每個 bag × 每種模式 5 次（30 次）。
+- 即時：`scripts/run_sitl_gps_square.sh --world arena --slam stereo_inertial --runs 5 --out out/s16_live_si`，`--slam stereo` 再 5 次（`out/s16_live_st`）。節點與 recorder 在模擬器之前起好；bag 不錄影像。
+- 真值：`tools/sim_truth.py` 把 `/model/x500_stereo_0/pose`（ENU、每 12 ms）換到雙目的左相機光學座標或雙目＋IMU 的 IMU 座標，內插到 4 ms 格點；評估配對窗 1 ms。這個 topic 是**模型座標**，不是 base_link：`x500_stereo` 合併引入 `x500`、`x500` 再合併引入 `x500_base`，後者自己的 `<pose>` 是 0 0 0.24，所以 base_link 在模型座標上方 0.24 m。第一版把模型座標當 base_link，相機真值低了 0.24 m；這是機體座標裡的槓桿臂，飛機一傾斜就變成位置誤差，SE(3) 對齊消不掉。自審抓到後改成照合併的 include 從模型檔讀（先紅 `11`、後綠 `12`），全部 40 次用新真值重新評估（不重跑 SLAM）：ATE 中位數離線雙目 0.109 → 0.068 m、雙目＋IMU 0.139 → 0.103 m，即時 0.105 → 0.067、0.136 → 0.096 m。本段的數字都是修正後的。
+- 影像時間戳和真值：把估計平移 −12～+12 ms（每 4 ms），run1 的 3 次雙目都在 −4 ms 最小、0 ms 次之，差 1～5%（例：0.0553、0.0558 m；+4 ms 0.0591、−8 ms 0.0577）。也就是影像可能比它的時間戳晚 0～4 ms（一個物理步）拍到；修真值之前是 0 ms 最小。評估照原定用 0 ms，沒有看結果再改。
+- 評估：`tools/eval_sim_slam.py`，SE(3) 對齊，三種看法：`final`＝ORB-SLAM3 結束時存的 `f_traj.txt`；`online`＝recorder 收到的全部位姿一起對齊；`online_last`＝最後一次換座標系之後的那段（節點標記的 map change，加上相鄰兩筆差 > 1.0 m）。跳動門檻原本沿用 step-3 的 0.5 m，但這條航線最快 10 m/s、相鄰兩幀差到 0.53 m，雙目每次有 3～12 個「跳動」，最後一段只剩降落；改成 1.0 m（先紅 `07`、後綠 `08`），全部 40 次重新評估（`--update-run-json`，不重跑 SLAM）。即時的幀數用節點與 recorder 看到的較多者（bag 錄製在模擬器之後才開始，少前幾幀；`09`、`10`）。
+
+### 6. 離線重播：3 個 bag × 每種模式 5 次（`out/s16_replay`）
+
+ATE 是 SE(3)、5 次的中位數（最小～最大），單位 m。
+
+| 模式 | bag | 成功 | final ATE | online ATE | online 最後一段 | 收到的位姿 / 影像幀 | 延遲中位數 / p95（牆鐘 ms） |
+|---|---|---|---|---|---|---|---|
+| 雙目 | run1 | 5/5 | 0.060（0.050～0.259） | 0.080（0.070～0.347） | 同 online | 1.000 | 74 / 96 |
+| 雙目 | run2 | 5/5 | 0.070（0.054～0.233） | 0.088（0.066～0.260） | 同 online | 0.999 | 76 / 101 |
+| 雙目 | run3 | 5/5 | 0.067（0.053～0.085） | 0.086（0.071～0.101） | 同 online | 0.999 | 76 / 101 |
+| 雙目 | 全部 15 次 | 15/15 | **0.068（0.050～0.259）** | 0.086（0.066～0.347） | 0.086 | 0.999 | 76 / 101 |
+| 雙目＋IMU | run1 | 5/5 | 0.103（0.101～0.110） | 9.8（3.6～18.0） | 0.086 | 0.771 | 82 / 104 |
+| 雙目＋IMU | run2 | 5/5 | 0.086（0.080～0.090） | 3.0（2.0～8.2） | 0.057 | 0.776 | 81 / 103 |
+| 雙目＋IMU | run3 | 5/5 | 0.107（0.098～0.114） | 5.9（1.6～12.5） | 0.121 | 0.775 | 82 / 107 |
+| 雙目＋IMU | 全部 15 次 | 15/15 | **0.103（0.080～0.114）** | 5.9（1.6～18.0） | 0.086（0.054～0.130） | 0.775 | 81 / 104 |
+
+- **30 次全部追到底**：雙目每一幀都 OK；雙目＋IMU 前約 170 幀（起飛前、在地上）是「沒初始化」：ORB-SLAM3 的雙目＋IMU 要看到足夠的加速度才開始（log 一直印「not enough acceleration」），所以收到的位姿只有 77%。
+- **雙目比雙目＋IMU 準**：0.068 對 0.103 m。最大誤差中位數雙目 0.23 m、雙目＋IMU 0.16 m，都在方形的轉角（最快 10 m/s、急停急轉）。雙目＋IMU 降落觸地之後高度會漂：run1 的兩次降落後的誤差 0.15～0.16 m（降落前 0.09 m），高度低了 0.13～0.14 m；run2 的兩次降落後 0.11 m，高度沒漂。雙目降落前後都在 0.05～0.06 m。推論：觸地的衝擊和停在地上的零速，IMU 初始化只看了 30 秒左右的飛行，偏差還沒收斂；沒有另外驗證。
+- **雙目有兩次特別差**：run1 第 3 次 0.259 m、run2 第 1 次 0.233 m（最大誤差到 1.2 m）。同一個 bag 的其他 4 次都在 0.050～0.086 m，所以是 ORB-SLAM3 多執行緒的非決定性（G2），不是資料。40 次的 log 都沒有迴環或地圖合併。
+- **雙目＋IMU 的即時位姿會跳**：IMU 初始化（和兩次細化）時重新定義世界座標，節點照 ORB-SLAM3 給的發，訂閱端收到的全部一起對齊時 ATE 1.6～18 m；最後一段（換完座標系之後）0.054～0.130 m。和 step-3 在 EuRoC 看到的一樣（G16，step-17 處理）。雙目沒有這個問題。
+- 每幀追蹤時間中位數雙目 28 ms、雙目＋IMU 30 ms（節點量的）。
+
+### 7. 即時：每種模式 5 次（`out/s16_live_si`、`out/s16_live_st`）
+
+| 模式 | 成功 | final ATE | online ATE | online 最後一段 | 位姿 收到 / 發出 | 影像 節點收到 / 有發 | 延遲中位數 / p95 / 最大（牆鐘 ms） | 延遲中位數 / p95（模擬時間 ms） |
+|---|---|---|---|---|---|---|---|---|
+| 雙目＋IMU | 5/5 | **0.096（0.088～0.162）** | 3.8（2.1～5.8） | 0.057（0.053～0.163） | 5 次都 100% | 0.974～1.000 | 100 / 134 / 233 | 96 / 100 |
+| 雙目 | 5/5 | **0.067（0.058～0.100）** | 0.082（0.079～0.116） | 同 online | 5 次都 100% | 0.999～1.000 | 92 / 124 / 173 | 90 / 100 |
+
+- **收到率**：節點發的每一筆位姿，獨立 recorder 都收到了（10 次都是 100%，step-3 的「收到＝發出」）。節點收到的影像：雙目＋IMU 第 5 次少了 21 幀（97.4%），雙目第 5 次少 1 幀；少的都在第一個位姿之前（起飛前在地上）。推論：模擬器剛起、bridge 剛發布時，節點和 bridge 的 DDS 還沒配對好；recorder（best effort）同時收到了全部。沒有驗證。
+- **延遲**：位姿到 recorder 的時間減掉同一幀影像到 recorder 的時間（同一個程序、同一個時鐘）。換成模擬時間（recorder 收到位姿時看到的 `/clock` 減掉影像時間戳）是 90～96 ms，p95 和最大都是 100 ms（兩幀）。其中約 49 ms 在影像進 ROS 之前：step-4 量到影像錄到時 `/clock` 已經比它的時間戳前進一格（step-4 段）。PX4 在 lockstep 下用的是模擬時間，所以 step-17 外部視覺的延遲要用模擬時間的這個數字。牆鐘的延遲比離線（76、81 ms）長，追蹤時間中位數也從 28～30 ms 變成 39～41 ms：同一台 4 核機器上還跑著 Gazebo 算圖、PX4 和 bridge。
+- **和離線一樣準**：雙目 0.067 對 0.068 m、雙目＋IMU 0.096 對 0.103 m。即時倍率降到 0.40～0.43 也沒有丟幀（節點不丟幀，慢了就排隊；最大佇列 1）。
+- **QoS（G5）**：`ros2 topic info -v --no-daemon`（每次存在 `run<i>/slam/qos.txt`）：bridge 的影像與 IMU 是 RELIABLE／VOLATILE，節點與 bag 錄製都訂 RELIABLE；節點的位姿 RELIABLE／VOLATILE、recorder 訂一樣的，`incompatible_qos_events` 0。試跑時一次用 daemon 的 `ros2 topic info` 在飛完後把影像的訂閱數印成 0（節點其實一直在收），之後改用 `--no-daemon`；原因沒查。
+
+### 8. 測試
+
+先紅後綠（`01`～`10`）：`tests/test_sim_models.py` 的 IMU 雜訊照 Gazebo 公式（`01`、`02`）；`tests/test_odom_stats.py` 的模擬時間延遲（`03`、`04`）；`tests/test_sim_slam_eval.py` 的評估與彙整（`05`、`06`）、跳動門檻與 `--update-run-json`（`07`、`08`）、`--frames auto` 與收發比（`09`、`10`）；自審之後：真值的 base_link 照合併的 include 讀（`11`、`12`），`--frames auto` 不算被截斷的最後一列（`13`、`14`）。這些是寫好工具之後才寫的：`tests/test_sim_arena.py`（世界、紋理、`sim_truth.py`；紋理工具與 `sim_truth.py` 在試跑時先寫了）、`tests/test_run_ros2_sim_replay.py`（假引擎＋自己寫的 Gazebo 形狀的 bag，雙目 ATE ≈ 0 才算對）、`tests/test_run_sitl_gps_square.py` 的 `--world`、`--slam` 用法錯誤。
+
+### 踩坑（原本以為 → 實際）
+
+- **step-4 的 bag 可以直接拿來跑 SLAM** → PX4 預設世界沒有任何紋理，ORB-SLAM3 一個關鍵幀都沒有。
+- **`dynamic_bias_stddev` 是穩態標準差** → Gazebo 把它當隨機漫步密度用；照 τ 換算反而讓偏差漂快 22 倍。看 VIO 比純視覺差的時候，先拿真值對 IMU。
+- **影像已經是校正過的，`Camera.type: "Rectified"` 最簡單** → ORB-SLAM3 v1.0 在印設定時讀第二台相機，`Rectified` 沒建，啟動就當掉。
+- **step-3 的跳動門檻 0.5 m 到處適用** → 是照 EuRoC 的速度定的；這條航線每幀最多 0.53 m。
+- **節點啟動後才起模擬器也沒差** → 詞彙表要載 7 秒，bridge 先發的 31 幀節點收不到；改成先起節點。
+- **`/model/<名字>/pose` 是 base_link** → 是模型座標；PX4 的 `x500_base` 自己有 0.24 m 的 `<pose>`，經過兩層合併的 include 才到 base_link。座標差一個常數槓桿臂，SE(3) 對齊也救不回來（ATE 大了 50%）。
+- **ORB-SLAM3 存空軌跡沒事** → 0 個關鍵幀時存檔會當掉（exit 139）。
+
+### 驗收（ROADMAP step-16）
+
+| 標準 | 結果 |
+|---|---|
+| 方形航線 ATE 對 Gazebo 真值，5 次中位數記入基線，作為 §0 門檻的依據 | SE(3)、`f_traj.txt`：離線雙目 0.068 m、雙目＋IMU 0.103 m（各 15 次）；即時雙目 0.067 m、雙目＋IMU 0.096 m（各 5 次）（§6、§7） |
+| 即時模式下訂閱端收到率與延遲分布記入基線 | 位姿收到／發出 10 次都 100%；影像節點收到 97.4～100%；延遲中位數牆鐘 92～100 ms、模擬時間 90～96 ms，p95 100 ms（§7） |
+
+§0 的 0.5 m 門檻是 EKF2 定點的水平漂移，不是 SLAM 的 ATE；這裡的 0.07～0.10 m 是 SLAM 在急速方形上的整趟誤差，定點時的表現要到 step-18 才量得到。
+
+### 沒驗到的
+
+- 沒有 GPU、軟體算圖；即時倍率 0.40～0.46。真的即時（1.0）下的延遲與丟幀沒量。
+- 影像太理想（G10）：沒有動態模糊、滾動快門、曝光變化、鏡頭畸變；紋理是人造的。
+- 只有一條航線（step-4 的方形，PX4 預設速度、最快 10 m/s）與一個世界；懸停、慢飛沒有量。
+- 雙目＋IMU 降落後高度漂移的原因（推論是 IMU 初始化時間太短），沒有驗證；影像可能比時間戳晚 0～4 ms，沒有再查。
+- 柱子和方塊共用 3 張紋理（每個面都一樣），重複紋理對 ORB-SLAM3 的影響沒有單獨量（40 次都沒有迴環或地圖合併）。
+- 節點少收的 21 幀的原因（推論是剛起時的 DDS 配對），沒有驗證；daemon 版 `ros2 topic info` 把訂閱數印成 0 的原因沒查。
+- ORB-SLAM3 存空軌跡時當掉沒有修（只在沒有任何關鍵幀時發生）。
+- 工作站上的數字還沒量；`docs/step16.html` 的渲染沒有人眼看過。

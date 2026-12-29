@@ -12,6 +12,10 @@ Output (JSON):
   repeats or going back), frame_id / child_frame_id seen, and latency_ms
   (min / median / p95 / max of odom recv - image recv for the same stamp;
   both clocks are the recorder's own, so no cross-process clock enters).
+  With a recv_sim_ns column (odom_recorder.py --clock-topic, step-16: the
+  newest simulated time the recorder had seen when the pose arrived) also
+  latency_sim_ms = recv_sim - stamp, in the simulator's clock (PX4 in
+  lockstep runs on it); rows without a value are left out of it.
 --tum: the received poses as TUM ("t[s] x y z qx qy qz qw"), the stamp
 printed from the integer ns with 9 decimals, numbers copied as received.
 Jumps: steps between consecutive received positions longer than --jump-m
@@ -92,7 +96,21 @@ def main(argv=None):
         "rate_hz": None,
         "latency_ms": None,
         "latency_matched": 0,
+        "latency_sim_ms": None,
+        "latency_sim_matched": 0,
     }
+    sim = []
+    for r, st in zip(rows, stamps):
+        v = r.get("recv_sim_ns")
+        if v not in (None, ""):
+            try:
+                sim.append((int(v) - st) / 1e6)
+            except ValueError:
+                pass
+    if sim:
+        out["latency_sim_matched"] = len(sim)
+        out["latency_sim_ms"] = {"min": min(sim), "median": statistics.median(sim),
+                                 "p95": pct(sim, 0.95), "max": max(sim)}
     if len(rows) >= 2 and recv[-1] > recv[0]:
         out["rate_hz"] = (len(rows) - 1) / ((recv[-1] - recv[0]) / 1e9)
     if a.images_csv is not None and a.images_csv.is_file() and rows:

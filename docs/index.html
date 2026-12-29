@@ -233,7 +233,8 @@ cd learn-slam</pre></div>
 <a class="card" href="step13.html"><b>Step 13　滑動視窗局部 BA</b>開新關鍵幀時把最近 3 段的位姿和地標一起用 Ceres 修：同前端、同種子一對一比，ATE ORB 0.108 → 0.083 m、KLT 0.108 → 0.067 m；代價是懸停時一次 BA 要 20 秒。順便修了 PnP 在平面上的另一個解。</a>
 <a class="card" href="step14.html"><b>Step 14　詞袋迴環與重定位</b>認出走過的地方：詞袋找候選、PnP 兩個方向驗證、GTSAM 位姿圖一次修正，MH_01 的 ATE 降到 0.046 m；MH_01 的地圖在 MH_02 第一幀就重定位。順便發現機房真值的航向會漂，並重現 ORB-SLAM3 舊的全域 BA 結果被套用的問題。</a>
 <a class="card" href="step15.html"><b>Step 15　VIO 對照基線：OpenVINS</b>不用 ROS 讓 OpenVINS 在 EuRoC 上跑：V1_01 6.5 cm、V2_03 11.7 cm，每幀約 10 ms。再故意給它錯的標定（時間差 20 ms、安裝角差 2°）：線上標定開著時都撐住，關掉就發散。</a>
-<div class="card off"><b>Step 16　Gazebo 影像餵 ORB-SLAM3</b>還沒寫</div>
+<a class="card" href="step16.html"><b>Step 16　Gazebo 影像餵 ORB-SLAM3</b>step-4 的世界一片灰，ORB-SLAM3 什麼都看不到：加一個有紋理的世界，再修好設錯 22 倍的 IMU 雜訊。急速方形上 ATE 約 0.1 m，邊飛邊跑一樣準，位姿比影像晚約 0.1 秒。</a>
+<div class="card off"><b>Step 17　SLAM 位姿送進 EKF2</b>還沒寫</div>
 </div>
 
 <nav class="book bottom"><span><a href="index.html">↑ 目錄</a></span><span class="off">← 沒有上一章</span><a href="step01.html">Step 1 →</a></nav>

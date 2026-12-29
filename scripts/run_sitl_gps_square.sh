@@ -26,8 +26,27 @@
 #
 # Usage: scripts/run_sitl_gps_square.sh [--sim gz|sih] [--runs N]
 #            [--timeout SECONDS] [--out DIR] [--side M] [--alt M]
+#            [--world default|arena] [--slam stereo|stereo_inertial]
 #   defaults: --sim gz --runs 3 --timeout 600 --out out/sitl_gps_square
-#             --side 20 --alt 5
+#             --side 20 --alt 5 --world default
+#   --world arena (step-16): sim/worlds/learn_slam_arena.sdf, PX4's default
+#             world with textured ground, walls and pillars around the square
+#             (sim/models/learn_slam_arena; its textures are written first by
+#             tools/make_arena_textures.py if they are missing or differ).
+#   --slam MODE (step-16, needs --world arena): ORB-SLAM3 LIVE on the bridged
+#             images (and IMU): before the simulator the step-3 node
+#             (sim/orbslam3/x500_stereo.yaml) and tools/odom_recorder.py
+#             (odometry, left-image arrival times, /clock for the latency in
+#             simulated time) start and must be ready; the bag then leaves
+#             the two image topics out (camera_info stays: it counts the
+#             frames); after the flight, while the bridge still runs,
+#             `ros2 topic info -v` of the sensor and odometry topics goes to
+#             <run>/slam/qos.txt (G5); once the simulator is stopped the node
+#             drains its queue and ends by itself (idle exit, at most
+#             --timeout s more), then the recorder; tools/eval_sim_slam.py
+#             evaluates against the truth in the bag (frames = what the node
+#             and the recorder saw; <run>/slam/run.json,
+#             and tools/summarize_sim_slam.py over the batch at the end).
 #   --out must not hold an earlier batch.
 # Env: PX4_BUILD, XRCE_AGENT (see scripts/px4_env.sh), PX4_HOME_LAT/LON/ALT
 #      (PX4's own defaults if unset)
@@ -37,7 +56,7 @@
 set -euo pipefail
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-SIM=gz RUNS=3 TIMEOUT=600 OUT=$REPO/out/sitl_gps_square SIDE=20 ALT=5
+SIM=gz RUNS=3 TIMEOUT=600 OUT=$REPO/out/sitl_gps_square SIDE=20 ALT=5 WORLD=default SLAM=
 usage() { sed -n '/^# Usage:/,/^# Env:/p' "$0" >&2; echo "error: $*" >&2; exit 2; }
 die() { echo "ERROR: $*" >&2; exit 1; }
 need() { [[ $# -ge 2 && -n $2 ]] || usage "$1 needs a value"; }
@@ -49,10 +68,16 @@ while (($#)); do
         --out) need "$@"; OUT=$2; shift 2 ;;
         --side) need "$@"; SIDE=$2; shift 2 ;;
         --alt) need "$@"; ALT=$2; shift 2 ;;
+        --world) need "$@"; WORLD=$2; shift 2 ;;
+        --slam) need "$@"; SLAM=$2; shift 2 ;;
         *) usage "unknown argument '$1'" ;;
     esac
 done
 case $SIM in gz|sih) ;; *) usage "--sim must be gz or sih" ;; esac
+case $WORLD in default|arena) ;; *) usage "--world must be default or arena" ;; esac
+[[ $WORLD == default || $SIM == gz ]] || usage "--world arena needs --sim gz"
+case $SLAM in ""|stereo|stereo_inertial) ;; *) usage "--slam must be stereo or stereo_inertial" ;; esac
+[[ -z $SLAM || $WORLD == arena ]] || usage "--slam needs --world arena (the default world has nothing to track)"
 [[ $RUNS =~ ^[1-9][0-9]*$ ]] || usage "--runs must be a positive integer"
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || usage "--timeout must be a positive integer (s)"
 # plain positive decimals: they go into meta.json as JSON numbers
@@ -81,6 +106,21 @@ if [[ $SIM == gz ]]; then
         || die "PX4 lacks airframe 4090_gz_x500_stereo (patches/px4/0001); run scripts/setup_third_party.sh px4, then scripts/build_px4_sitl.sh --require-gz"
     ros2 pkg prefix ros_gz_bridge >/dev/null 2>&1 || die "ros_gz_bridge not found; run scripts/build_ros_gz.sh"
     gz_load_env
+    if [[ $WORLD == arena ]]; then
+        TEX=$REPO/sim/models/learn_slam_arena/materials/textures
+        EPY=${LEARN_SLAM_EVAL_PYTHON:-$REPO/.venv/bin/python}
+        if ! "$EPY" "$REPO/tools/make_arena_textures.py" --out "$TEX" --check; then
+            "$EPY" "$REPO/tools/make_arena_textures.py" --out "$TEX" > /dev/null || die "could not write the arena textures"
+        fi
+    fi
+fi
+if [[ -n $SLAM ]]; then
+    ORB=${ORBSLAM3_DIR:-$REPO/third_party/src/orbslam3}
+    NODE=${SLAM_NODE:-$REPO/build/ros2/learn_slam_orbslam3/orbslam3_node}
+    EPY=${LEARN_SLAM_EVAL_PYTHON:-$REPO/.venv/bin/python}
+    [[ -x $NODE ]] || die "no SLAM node at $NODE; run scripts/build_ros2_pkgs.sh"
+    [[ -s $ORB/Vocabulary/ORBvoc.txt ]] || die "no ORB-SLAM3 vocabulary under $ORB"
+    [[ -x $EPY ]] || die "no Python for the evaluation at $EPY"
 fi
 # the Gazebo world's origin (default.sdf's spherical_coordinates), given to
 # PX4 too (px4-rc.gzsim sets it in Gazebo), so the truth's origin is known
@@ -96,7 +136,7 @@ OUT=$(cd "$OUT" && pwd)
 {
     echo "{"
     echo "  \"date_utc\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\", \"sim\": \"$SIM\", \"runs\": $RUNS,"
-    echo "  \"timeout_s\": $TIMEOUT, \"side_m\": $SIDE, \"alt_m\": $ALT, \"nproc\": $(nproc),"
+    echo "  \"timeout_s\": $TIMEOUT, \"side_m\": $SIDE, \"alt_m\": $ALT, \"nproc\": $(nproc), \"world\": \"$WORLD\", \"slam\": \"$SLAM\","
     echo "  \"px4_commit\": \"$(git -C "$PX4_BUILD/../.." rev-parse HEAD 2>/dev/null || printf unknown)\","
     echo "  \"world_origin\": [$HOME_LAT, $HOME_LON, $HOME_ALT], \"gz_sim\": \"$(gz sim --versions 2>/dev/null | head -1 || true)\""
     echo "}"
@@ -118,7 +158,8 @@ start_sim_sih() {  # dir port dom -> sets SIM_PGS
 # Gazebo (sitl_common.sh): the world with --headless-rendering for the
 # cameras, then PX4 with airframe 4090_gz_x500_stereo (patches/px4/0001),
 # which spawns sim/models/x500_stereo.
-GZ_WORLD=default
+GZ_WORLD=default GZ_WORLD_FILE=default
+if [[ $WORLD == arena ]]; then GZ_WORLD=learn_slam_arena GZ_WORLD_FILE=$REPO/sim/worlds/learn_slam_arena.sdf; fi
 MODEL=x500_stereo_0
 GZ_BRIDGE_TOPICS=(
     "/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock"
@@ -134,7 +175,7 @@ TOPICS_GZ=(/clock /stereo/left/image_raw /stereo/right/image_raw /stereo/left/ca
 start_sim_gz() {  # dir port dom -> sets SIM_PGS; returns 1 if the world or PX4 never came up
     local d=$1 port=$2 dom=$3
     gz_genv "learnslam_$$_$RUN_NO"
-    start_gz_world "$d" "$GZ_WORLD" || return 1
+    start_gz_world "$d" "$GZ_WORLD_FILE" || return 1
     start_px4 "$d" "$port" "$dom" PX4_GZ_STANDALONE=1 PX4_GZ_WORLD="$GZ_WORLD" PX4_SYS_AUTOSTART=4090 \
         PX4_HOME_LAT="$HOME_LAT" PX4_HOME_LON="$HOME_LON" PX4_HOME_ALT="$HOME_ALT" || return 1
     # No ground station here: x500's airframe sets NAV_DLL_ACT 2 (data-link
@@ -146,6 +187,92 @@ start_sim_gz() {  # dir port dom -> sets SIM_PGS; returns 1 if the world or PX4 
     ( exec setsid env "${GENV[@]}" ROS_DOMAIN_ID="$dom" ROS_LOG_DIR="$d/roslog" \
         ros2 run ros_gz_bridge parameter_bridge "${GZ_BRIDGE_TOPICS[@]}" > "$d/bridge.log" 2>&1 ) &
     track "$!"
+}
+
+# ---- live SLAM (--slam, step-16) ----
+SLAM_TOPICS=(/stereo/left/image_raw /stereo/right/image_raw /stereo/imu /learn_slam/orbslam3/odom)
+SLAM_REF=imu
+[[ $SLAM == stereo ]] && SLAM_REF=cam0
+start_slam() {  # dir dom -> sets node_pg, srec_pg (in ACTIVE); 1 if either never got ready
+    local d=$1 dom=$2 s=$1/slam i
+    mkdir -p "$s"
+    ( exec setsid env ROS_DOMAIN_ID="$dom" ROS_LOG_DIR="$d/roslog" "$NODE" --ros-args \
+        -p mode:="$SLAM" -p vocabulary:="$ORB/Vocabulary/ORBvoc.txt" \
+        -p settings:="$REPO/sim/orbslam3/x500_stereo.yaml" -p out_dir:="$s" \
+        -p stats_file:="$s/node_stats.json" -p ready_file:="$s/node.ready" -p idle_exit_s:=5.0 \
+        -p cam0_topic:=/stereo/left/image_raw -p cam1_topic:=/stereo/right/image_raw \
+        -p imu_topic:=/stereo/imu > "$s/node.log" 2>&1 ) &
+    node_pg=$!; ACTIVE+=("$node_pg")
+    ( exec setsid env ROS_DOMAIN_ID="$dom" ROS_LOG_DIR="$d/roslog" python3 "$REPO/tools/odom_recorder.py" \
+        --topic /learn_slam/orbslam3/odom --csv "$s/odom.csv" --images-topic /stereo/left/image_raw \
+        --images-csv "$s/images.csv" --clock-topic /clock --stats "$s/recorder_stats.json" \
+        --ready-file "$s/recorder.ready" > "$s/recorder.log" 2>&1 ) &
+    srec_pg=$!; ACTIVE+=("$srec_pg")
+    for i in $(seq 1 240); do
+        [[ -e $s/node.ready && -e $s/recorder.ready ]] && return 0
+        dead "$node_pg" && return 1
+        dead "$srec_pg" && return 1
+        sleep 0.5
+    done
+    return 1
+}
+finish_slam() {  # dir: the node drains its queue and exits by itself (at most --timeout s), then the recorder
+    local d=$1 i deadline
+    # review: its own deadline from now, not what is left of the flight's
+    deadline=$(( $(date +%s) + TIMEOUT ))
+    while kill -0 "$node_pg" 2>/dev/null && (( $(date +%s) < deadline )); do sleep 0.5; done
+    if kill -0 "$node_pg" 2>/dev/null; then
+        echo "  the SLAM node had not ended by itself: SIGINT" >&2
+        echo timeout > "$d/slam/node_stopped"
+        kill_group "$node_pg" INT 60 || true
+    fi
+    local nrc=0
+    wait "$node_pg" || nrc=$?
+    echo "$nrc" > "$d/slam/node_exit_code"
+    sleep 1
+    kill_group "$srec_pg" INT || true
+}
+evaluate_slam() {  # dir i flight_status
+    local d=$1 i=$2 fst=$3 s=$1/slam
+    [[ -d $s ]] || return 0
+    "$EPY" "$REPO/tools/sim_truth.py" --bag "$d/bag" --out "$s/gt_$SLAM_REF.tum" --frame "$SLAM_REF" \
+        > "$s/truth.log" 2>&1 || true
+    # frames: what the node and the recorder saw (both start before the
+    # simulator); the bag starts after it and misses the first frames
+    if [[ -s $s/gt_$SLAM_REF.tum ]]; then
+        "$EPY" "$REPO/tools/eval_sim_slam.py" --run "$s" --truth "$s/gt_$SLAM_REF.tum" --frames auto \
+            > "$s/eval.log" 2>&1 || true
+    fi
+    "$EPY" - "$s" "$i" "$fst" "$SLAM" <<'PY'
+import json, sys
+from pathlib import Path
+s, i, fst, mode = sys.argv[1:]
+s = Path(s)
+ev = None
+try:
+    ev = json.loads((s / "eval.json").read_text())
+except (OSError, ValueError):
+    pass
+rc = (s / "node_exit_code").read_text().strip() if (s / "node_exit_code").is_file() else "none"
+if fst != "ok":
+    status = "flight_" + fst
+elif not (s / "node.ready").exists():
+    status = "node_failed"
+elif (s / "node_stopped").exists():
+    status = "timeout" if (s / "node_stopped").read_text().strip() == "timeout" else "node_failed"
+elif rc != "0":
+    status = "node_failed"
+elif ev is None:
+    status = "eval_failed"
+elif ev["subscriber"].get("received", 0) == 0:
+    status = "no_odometry"
+else:
+    status = "ok"
+json.dump({"source": "live", "mode": mode, "run": int(i), "status": status, "node_exit_code": rc,
+           "eval": ev}, open(s / "run.json", "w"), indent=2)
+fin = (ev or {}).get("final") or {}
+print(f"  SLAM {mode}: {status}" + (f", final ATE {fin['ate_rmse_m']:.3f} m" if "ate_rmse_m" in fin else ""))
+PY
 }
 
 RUN_NO=0
@@ -162,11 +289,28 @@ run_one() {  # i
     ( exec setsid "$XRCE_AGENT" udp4 -p "$port" > "$d/agent.log" 2>&1 ) &
     agent_pg=$!; ACTIVE+=("$agent_pg")
     SIM_PGS=()
-    local started=yes
-    "start_sim_$SIM" "$d" "$port" "$dom" || started=no
+    local started=yes node_pg="" srec_pg=""
+    # live SLAM first: the node takes seconds to load its vocabulary, and a
+    # frame bridged before it subscribes is never seen (step-16: 31 frames)
+    if [[ -n $SLAM ]] && ! start_slam "$d" "$dom"; then
+        started=no
+        echo "  the SLAM node or its recorder did not start (see $d/slam)" >&2
+        # review: stop both now; the node would never get data to idle-exit on
+        kill_group "$node_pg" INT 20 || true
+        kill_group "$srec_pg" INT || true
+        echo start_failed > "$d/slam/node_stopped"
+        node_pg="" srec_pg=""
+    fi
+    if [[ $started == yes ]]; then "start_sim_$SIM" "$d" "$port" "$dom" || started=no; fi
     # start_gz_world / start_px4 / track put each group in ACTIVE as it starts
-    local topics=("${TOPICS_PX4[@]}")
-    [[ $SIM == gz ]] && topics+=("${TOPICS_GZ[@]}")
+    local topics=("${TOPICS_PX4[@]}") t
+    if [[ $SIM == gz ]]; then
+        for t in "${TOPICS_GZ[@]}"; do
+            # live SLAM: the images go to the node, not into the bag
+            [[ -n $SLAM && $t == */image_raw ]] || topics+=("$t")
+        done
+    fi
+
     ( exec setsid env ROS_DOMAIN_ID="$dom" ROS_LOG_DIR="$d/roslog" ros2 bag record -s mcap \
         -o "$d/bag" "${topics[@]}" > "$d/bag_record.log" 2>&1 ) &
     rec_pg=$!; ACTIVE+=("$rec_pg")
@@ -186,11 +330,19 @@ run_one() {  # i
     if [[ $status != ok ]]; then kill_group "$flight_pg" INT || true; fi
     wait "$flight_pg" || rc=$?
     if [[ $status == ok && $rc -ne 0 ]]; then status=flight_failed; fi
+    if [[ -n $node_pg ]]; then  # G5 evidence while every publisher is still up
+        local tp
+        for tp in "${SLAM_TOPICS[@]}"; do
+            echo "== $tp"
+            env ROS_DOMAIN_ID="$dom" ROS_LOG_DIR="$d/roslog" timeout 30 ros2 topic info -v --no-daemon "$tp" 2>&1 || true
+        done > "$d/slam/qos.txt"
+    fi
     # the recorder first: it writes the bag's metadata on SIGINT
     kill_group "$rec_pg" INT 20 || true
     local g
     for g in "${SIM_PGS[@]}"; do kill_group "$g" INT || true; done
     kill_group "$agent_pg" INT || true
+    if [[ -n $node_pg ]]; then finish_slam "$d"; fi
     kill_active
     t1=$(date +%s.%N)
     local flight='{}'
@@ -206,9 +358,14 @@ run_one() {  # i
         echo "}"
     } > "$d/run.json"
     echo "  status $status ($(awk -v a="$t0" -v b="$t1" 'BEGIN { printf "%.0f", b - a }') s)"
+    if [[ -n $SLAM ]]; then evaluate_slam "$d" "$i" "$status"; fi
 }
 
 for i in $(seq 1 "$RUNS"); do run_one "$i"; done
+if [[ -n $SLAM ]]; then
+    "$EPY" "$REPO/tools/summarize_sim_slam.py" --batch "$OUT" --glob 'run*/slam/run.json' --kind live > /dev/null \
+        || echo "WARNING: the SLAM summary failed" >&2
+fi
 
 check_leftovers || exit 1
 echo "done: $OUT"

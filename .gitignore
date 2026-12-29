@@ -13,3 +13,5 @@ __pycache__/
 .pytest_cache/
 # outputs of scripts/run_orbslam3_euroc.sh and other harnesses
 out/
+# step-16 arena textures: written by tools/make_arena_textures.py (deterministic)
+sim/models/learn_slam_arena/materials/textures/

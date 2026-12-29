@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step 16：Gazebo 影像餵 ORB-SLAM3</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* learn-slam book — shared styles (every chapter inlines this same file).
+   Dark only, desktop, 1080px. Palette after a metro map: each line colour is
+   one kind of actor, fixed for the whole book (see the legend on index.html). */
+:root{
+  color-scheme:dark;
+  --bg:#0e1116; --panel:#161b23; --panel2:#1c2330; --rule:#2a3342;
+  --ink:#e8ecf2; --muted:#9aa6b8; --dim:#6b778a;
+  --ours:#4d8dff;     /* our scripts and tools (blue line)          */
+  --third:#ffb400;    /* third-party programs: evo, CMake, git, curl */
+  --sys:#19c27a;      /* the machine: OS, apt packages, GPU driver   */
+  --ext:#ff5147;      /* outside sources: GitHub, ETH, PyPI          */
+  --ok:#19c27a; --bad:#ff5147; --key:#ffcf5c;
+  --mono:"JetBrains Mono","Noto Sans Mono",ui-monospace,monospace;
+  --sans:"Figtree","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.7 var(--sans);overflow-x:clip}
+.wrap{max-width:67.5rem;margin:0 auto;padding:0 1.25rem}
+a{color:#8fb6ff;text-underline-offset:3px}
+h1,h2,h3,h4{line-height:1.2;margin:2.2em 0 .6em}
+h1{font-size:46px;font-weight:800;line-height:1.05;margin:.3em 0 .4em}
+h2{font-size:30px;font-weight:800;padding-top:.6em;border-top:1px solid var(--rule)}
+h3{font-size:21px;font-weight:700}
+h4{font-size:17px;font-weight:700;color:var(--muted);margin-top:1.6em}
+p,li{margin:.5em 0}
+code{font-family:var(--mono);font-size:.88em;background:var(--panel2);padding:.08em .35em;border-radius:4px;overflow-wrap:anywhere}
+strong.ok{color:var(--ok)} strong.bad{color:var(--bad)} strong.key{color:var(--key)}
+
+/* top and bottom navigation */
+nav.book{display:flex;justify-content:space-between;gap:1rem;padding:14px 0;font-size:15px;border-bottom:1px solid var(--rule)}
+nav.book.bottom{border-bottom:0;border-top:1px solid var(--rule);margin-top:3rem}
+nav.book .off{color:var(--dim)}
+
+/* chapter head */
+.badge{display:inline-block;background:var(--ours);color:#fff;font-weight:800;font-size:14px;padding:3px 12px;border-radius:999px;margin-top:2.2rem}
+.lede{font-size:19px;color:#cfd6e2}
+.guide{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:1.4rem 0}
+.guide div{background:var(--panel);border-radius:10px;padding:14px 16px}
+.guide b{display:block;color:var(--muted);font-size:14px;font-weight:600;margin-bottom:4px}
+
+/* tables */
+.tw{overflow-x:auto;margin:1rem 0}
+table{border-collapse:collapse;width:100%;font-size:15.5px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--rule)}
+th{color:var(--muted);font-weight:600;font-size:14px}
+td.new{color:var(--ours);font-weight:700}
+
+/* boxes */
+.box{background:var(--panel);border-left:4px solid var(--ours);border-radius:0 10px 10px 0;padding:12px 18px;margin:1.2rem 0}
+.box.warn{border-left-color:var(--third)}
+.box.sim{border-left-color:var(--ext)}
+.box > b:first-child{display:block;margin-bottom:2px}
+
+/* command blocks vs output blocks: two different looks, one marker each */
+.cmd,.out{margin:1rem 0;border-radius:10px;overflow:hidden}
+.cmd .lab,.out .lab{font-size:13px;padding:5px 14px;color:var(--muted)}
+.cmd{background:#101a2c;border-left:4px solid var(--ours)}
+.cmd .lab::before{content:"貼上執行 · "; color:var(--ours);font-weight:700}
+.out{background:#0b0d11;border:1px solid var(--rule)}
+.out .lab::before{content:"輸出 · ";color:var(--third);font-weight:700}
+pre{margin:0;padding:12px 16px;overflow-x:auto;font:14px/1.55 var(--mono);color:#dfe5ee}
+.out pre{color:#c9d1dc}
+.n{display:inline-block;min-width:1.45em;height:1.45em;line-height:1.45em;text-align:center;border-radius:50%;background:var(--third);color:#111;font:700 12px var(--sans);margin-left:.4em}
+
+/* source excerpts */
+figure.code{margin:1.2rem 0;background:#0b0d11;border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+figure.code figcaption{font-size:13.5px;color:var(--muted);padding:6px 14px;border-bottom:1px solid var(--rule)}
+figure.code pre{padding:10px 0}
+figure.code .l{display:block;padding:0 16px 0 0}
+figure.code .l::before{content:attr(data-n);display:inline-block;width:3.4em;padding-right:1em;text-align:right;color:var(--dim);user-select:none}
+figure.code .l.hl{background:#1f2a3d;box-shadow:inset 3px 0 0 var(--ours)}
+figure.code .c{color:#7d8aa0}
+
+/* figures */
+figure.fig{margin:1.6rem 0;background:var(--panel);border-radius:12px;padding:14px;overflow-x:auto}
+figure.fig svg{width:100%;height:auto;display:block}
+figure.fig figcaption{font-size:14.5px;color:var(--muted);margin-top:8px}
+.s-box{fill:var(--panel2);stroke:var(--rule);stroke-width:1.5}
+.s-lbl{fill:var(--ink);font:13px var(--sans)}
+.s-sm{fill:var(--muted);font:11.5px var(--sans)}
+.s-mono{fill:var(--muted);font:11.5px var(--mono);font-variant-ligatures:none}
+.s-key{fill:var(--key);font:12.5px var(--mono);font-variant-ligatures:none}
+.s-ours{stroke:var(--ours)} .s-third{stroke:var(--third)} .s-sys{stroke:var(--sys)} .s-ext{stroke:var(--ext)}
+svg a{cursor:pointer} svg a:hover .s-box{stroke:var(--ink)}
+
+/* legend */
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14.5px;margin:.8rem 0}
+.legend span::before{content:"";display:inline-block;width:22px;height:5px;border-radius:3px;margin-right:7px;vertical-align:middle;background:var(--c)}
+
+/* common-mistakes grid */
+.mistakes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:1.2rem 0}
+.mistakes div{background:var(--panel);border-radius:10px;padding:14px 16px;font-size:15.5px}
+.mistakes h4{margin:0 0 6px;color:var(--ink);font-size:16px}
+.mistakes p{margin:.3em 0}
+.mistakes p b{color:var(--muted);font-weight:600}
+
+details{background:var(--panel);border-radius:10px;padding:10px 16px;margin:.6rem 0}
+summary{cursor:pointer;font-weight:600}
+
+/* index page */
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.card{display:block;background:var(--panel);border-radius:12px;padding:16px 18px;text-decoration:none;color:var(--ink);border-left:5px solid var(--ours)}
+.card.off{border-left-color:var(--rule);color:var(--dim)}
+.card b{display:block;font-size:18px;margin-bottom:4px}
+
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step15.html">← Step 15</a><span class="off">Step 17（還沒寫）→</span></nav>
+
+<span class="badge">Step 16</span>
+<h1>Gazebo 影像餵 ORB-SLAM3：先讓模擬世界有東西可看</h1>
+<p class="lede">兩條線在這一步匯流：step-4 那台帶雙目和 IMU 的模擬四軸，加上 step-2、step-3 建好的 ORB-SLAM3 與 ROS 2 節點。目標很單純：在模擬場景裡量出 SLAM 的精度，下游對的是 Gazebo 的<strong class="key">真值</strong>。結果第一件事就是發現 step-4 的世界什麼都看不到；第二件事是發現 step-4 模型的 IMU 雜訊設錯了 22 倍。兩個都修好之後，ORB-SLAM3 在 20 m 的急速方形上 ATE 約 0.1 m，邊飛邊跑也一樣準，位姿比影像晚約 0.1 秒。</p>
+
+<h3>這一章動到的檔案</h3>
+<div class="tw"><table>
+<tr><th>小節</th><th>檔案</th><th>做什麼</th></tr>
+<tr><td><a href="#s2">§2</a></td><td class="new">sim/worlds/learn_slam_arena.sdf、sim/models/learn_slam_arena/、tools/make_arena_textures.py</td><td>有紋理的世界；紋理用程式畫、不進 git</td></tr>
+<tr><td><a href="#s3">§3</a></td><td class="new">sim/orbslam3/x500_stereo.yaml</td><td>ORB-SLAM3 設定，每個數字從模型推</td></tr>
+<tr><td><a href="#s4">§4</a></td><td>sim/models/x500_stereo/model.sdf</td><td>IMU 偏差的隨機漫步照 Gazebo 的公式改正</td></tr>
+<tr><td><a href="#s5">§5</a></td><td class="new">tools/sim_truth.py、tools/eval_sim_slam.py、tools/summarize_sim_slam.py</td><td>真值換座標與內插、評估、彙整</td></tr>
+<tr><td><a href="#s6">§6</a>、<a href="#s7">§7</a></td><td class="new">scripts/run_ros2_sim_replay.sh</td><td>離線重播批次</td></tr>
+<tr><td><a href="#s7">§7</a></td><td>scripts/run_sitl_gps_square.sh、scripts/sitl_common.sh、tools/odom_recorder.py、tools/odom_stats.py</td><td><code>--world arena</code>、<code>--slam</code> 即時模式；recorder 多記模擬時間</td></tr>
+<tr><td><a href="#s8">§8</a></td><td class="new">tests/test_sim_arena.py、tests/test_sim_slam_eval.py、tests/test_run_ros2_sim_replay.py</td><td>世界、紋理、真值、評估、重播批次（假引擎）</td></tr>
+<tr><td>—</td><td>ROADMAP.md、docs/baseline.md、README.md、CLAUDE.md、.gitignore</td><td>打勾與備註、基線與踩坑、進度、慣例</td></tr>
+</table></div>
+
+<div class="guide">
+<div><b>一句話</b>step-4 的世界沒紋理，ORB-SLAM3 零個關鍵幀；加了有紋理的世界、改正 IMU 雜訊之後，方形航線 SE(3) ATE 中位數離線雙目 0.068 m、雙目＋IMU 0.103 m，即時 0.067、0.096 m；即時位姿收到率 100%，延遲中位數模擬時間 90～96 ms。</div>
+<div><b>這一章的互動雙方</b>Gazebo（算圖、IMU、真值）⇄ ros_gz bridge ⇄ ORB-SLAM3 節點（step-3）⇄ 獨立的 recorder；離線時中間換成 <code>ros2 bag play</code>。</div>
+<div><b>這一步不做</b>把位姿送進 PX4（step-17）；處理 ORB-SLAM3 換座標系時的跳動（G16，step-17）；GPU、動態模糊等相機效果。</div>
+</div>
+
+<div class="box"><b>先認識幾個名詞</b>
+<div class="tw"><table>
+<tr><th>名詞</th><th>是什麼</th><th>這一章為什麼碰到它</th></tr>
+<tr><td>真值</td><td>模擬器知道的機體真正位姿（這裡是 <code>/model/x500_stereo_0/pose</code>，模型座標、ENU）</td><td>§5：要換到 SLAM 回報的那個座標才能比</td></tr>
+<tr><td>光學座標</td><td>相機座標的慣例：x 向右、y 向下、z 向前</td><td>§3：Gazebo 的相機看 link 的 +x，兩者差一個固定旋轉</td></tr>
+<tr><td>隨機漫步偏差</td><td>IMU 的偏差不是定值，像醉漢走路一樣慢慢飄；用「密度」σ<sub>rw</sub> 描述</td><td>§4：Gazebo 的參數意思和 step-4 以為的不一樣</td></tr>
+<tr><td>即時倍率</td><td>模擬時間走的速度 ÷ 牆鐘；這台沒有 GPU，約 0.4</td><td>§7：延遲要分牆鐘和模擬時間</td></tr>
+<tr><td>QoS</td><td>DDS 的傳輸約定（可靠或盡力、保留幾筆）；兩邊不相容就靜默收不到（G5）</td><td>§7：bridge 與節點的 QoS</td></tr>
+</table></div></div>
+
+<div class="box"><b>這一章停在哪個版本</b>step-16 的合併 commit <code>MERGE7</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout MERGE7</code>。</div>
+
+<div class="box warn"><b>這一章的數字是在哪台機器量的</b>和前幾章同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、沒有 GPU）。Gazebo 用軟體算圖，錄 bag 時即時倍率 0.46，邊飛邊跑 SLAM 時 0.40～0.43。沒有裝新的套件。</div>
+
+<h2 id="s1">1. step-4 的 bag 什麼都看不到</h2>
+<p>照 ROADMAP，最省事的做法是重播 step-4 錄的 bag。先從 bag 抽幾張左相機影像來看：整張只有上半灰、下半灰，中間一條地平線。PX4 的預設世界 <code>default.sdf</code> 就是一片灰色平面加灰色天空，沒有任何角點。實際重播一次：雙目、雙目＋IMU 都是「Map 0 has 0 KFs」，一個位姿都沒有，ORB-SLAM3 存空軌跡時還當掉了（exit 139）。</p>
+<p>ROADMAP 的後備方案（改用 OpenVINS）有一個條件：「追蹤反覆失敗且<em>原因不在場景紋理</em>」。這裡原因就是紋理，換 SLAM 也沒用，所以換世界。</p>
+
+<h2 id="s2">2. 有紋理的世界</h2>
+<p>新世界 <code>learn_slam_arena.sdf</code> 是 PX4 的 <code>default.sdf</code> 原封不動（物理一步 4 ms、太陽、經緯度原點），只把灰色地面換成一個模型：紋理地面、外圍一圈牆、方形東邊一排柱子、方形裡三個方塊。PX4 起飛後保持航向，前視雙目整趟朝東，所以柱子放東邊：</p>
+<figure>
+<svg viewBox="0 0 560 560" width="100%" style="max-width:560px" role="img" aria-label="有紋理的世界由上往下看：20 公尺的方形航線，東邊 4 到 11 公尺有 8 根柱子，外圍一圈牆；前視雙目整趟朝東">
+<rect x="48.3" y="48.3" width="463.4" height="463.4" fill="var(--panel)" stroke="none"/>
+<rect x="511.7" y="46.6" width="1.7" height="466.8" fill="var(--ink)" opacity="0.9"/>
+<rect x="46.6" y="46.6" width="1.7" height="466.8" fill="var(--ink)" opacity="0.9"/>
+<rect x="46.6" y="46.6" width="466.8" height="1.7" fill="var(--ink)" opacity="0.9"/>
+<rect x="46.6" y="511.7" width="466.8" height="1.7" fill="var(--ink)" opacity="0.9"/>
+<rect x="395.9" y="420.7" width="16.6" height="16.6" fill="var(--third)" opacity="0.9"/>
+<text class="s-sm" x="416.4" y="433.0">6 m</text>
+<rect x="412.4" y="354.5" width="16.6" height="16.6" fill="var(--third)" opacity="0.9"/>
+<text class="s-sm" x="433.0" y="366.8">4 m</text>
+<rect x="391.7" y="304.8" width="16.6" height="16.6" fill="var(--third)" opacity="0.9"/>
+<text class="s-sm" x="412.3" y="317.1">7 m</text>
+<rect x="420.7" y="255.2" width="16.6" height="16.6" fill="var(--third)" opacity="0.9"/>
+<text class="s-sm" x="441.2" y="267.4">5 m</text>
+<rect x="395.9" y="205.5" width="16.6" height="16.6" fill="var(--third)" opacity="0.9"/>
+<text class="s-sm" x="416.4" y="217.8">3 m</text>
+<rect x="416.6" y="147.6" width="16.6" height="16.6" fill="var(--third)" opacity="0.9"/>
+<text class="s-sm" x="437.1" y="159.9">6 m</text>
+<rect x="445.5" y="321.4" width="16.6" height="16.6" fill="var(--third)" opacity="0.9"/>
+<text class="s-sm" x="466.1" y="333.7">8 m</text>
+<rect x="445.5" y="189.0" width="16.6" height="16.6" fill="var(--third)" opacity="0.9"/>
+<text class="s-sm" x="466.1" y="201.2">8 m</text>
+<rect x="273.8" y="315.2" width="12.4" height="12.4" fill="var(--muted)" opacity="0.9"/>
+<rect x="290.3" y="240.7" width="12.4" height="12.4" fill="var(--muted)" opacity="0.9"/>
+<rect x="232.4" y="265.5" width="12.4" height="12.4" fill="var(--muted)" opacity="0.9"/>
+<polyline points="197.2,362.8 197.2,197.2 362.8,197.2 362.8,362.8 197.2,362.8" fill="none" stroke="var(--ours)" stroke-width="2.5" stroke-dasharray="6 4"/>
+<circle cx="197.2" cy="362.8" r="5" fill="var(--ours)"/>
+<text class="s-sm" x="205.2" y="378.8">起降點</text>
+<line x1="213.8" y1="346.2" x2="263.4" y2="346.2" stroke="var(--bad)" stroke-width="1.8" marker-end="url(#a16)"/>
+<line x1="213.8" y1="280.0" x2="263.4" y2="280.0" stroke="var(--bad)" stroke-width="1.8" marker-end="url(#a16)"/>
+<line x1="213.8" y1="213.8" x2="263.4" y2="213.8" stroke="var(--bad)" stroke-width="1.8" marker-end="url(#a16)"/>
+<defs><marker id="a16" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--bad)"/></marker></defs>
+<text class="s-sm" x="213.8" y="272.0">相機朝東</text>
+<text class="s-sm" x="280.0" y="180.7" text-anchor="middle">方形航線 20 m、高 5 m</text>
+<text class="s-sm" x="507.7" y="114.5" text-anchor="end">東牆 10 m 高</text>
+<line x1="73.1" y1="486.9" x2="155.9" y2="486.9" stroke="var(--ink)" stroke-width="2"/>
+<text class="s-sm" x="114.5" y="480.9" text-anchor="middle">10 m</text>
+<text class="s-sm" x="503.4" y="495.2" text-anchor="end">x 東 →</text>
+</svg>
+<figcaption>圖 16.1 — 世界由上往下看。藍色虛線是 step-4 的方形航線（高 5 m），紅色箭頭是相機的方向，橘色是柱子（標了高度），灰色是方塊，黑色是牆。</figcaption>
+</figure>
+<p>為什麼柱子要離航線只有 4～11 m：雙目基線 0.12 m、fx = 320，10 m 外的視差只剩 3.8 像素，ORB-SLAM3 把 7.2 m（60 個基線）以外的點當「遠點」，深度不太可信。牆在 18 m 外、地面從 6.7 m 開始才看得到，所以近的結構要另外放。</p>
+<p>紋理不放圖檔進 git，而是用程式畫：隨機灰階形狀、尺寸對數均勻（從幾公分到幾公尺都有角點），每張紋理一個種子：</p>
+<figure class="code" data-src="tools/make_arena_textures.py" data-rev="WORKTREE"><figcaption><code>tools/make_arena_textures.py:54–84</code>（工作目錄）— 大的先畫、小的後畫；矩形、斜四邊形、圓三種；固定種子，PNG 逐位元組可重現</figcaption><pre data-start="54" data-hl="65,69,81"><code>def draw(w, h, density, smin, smax, seed):
+    rng = np.random.default_rng(seed)
+    # background: bilinear upsampling of a coarse random grid, grey 90..170
+    gx, gy = 9, max(3, int(9 * h / w))
+    coarse = rng.uniform(90, 170, (gy, gx)).astype(np.float32)
+    bg = Image.fromarray(coarse.astype(np.uint8), "L").resize((w, h), Image.BILINEAR)
+    im = bg.copy()
+    d = ImageDraw.Draw(im)
+    short = min(w, h)
+    n = int(density * w * h / 1e6)
+    lo, hi = math.log(smin * short), math.log(smax * short)
+    sizes = np.sort(np.exp(rng.uniform(lo, hi, n)))[::-1]  # large first
+    for s in sizes:
+        cx, cy = rng.uniform(0, w), rng.uniform(0, h)
+        g = int(rng.integers(0, 256))
+        kind = rng.integers(0, 3)
+        a = s * rng.uniform(0.4, 1.0)
+        b = s * rng.uniform(0.4, 1.0)
+        if kind == 0:  # axis-aligned rectangle
+            d.rectangle([cx - a / 2, cy - b / 2, cx + a / 2, cy + b / 2], fill=g)
+        elif kind == 1:  # rotated quadrilateral (corners at odd angles)
+            t = rng.uniform(0, math.pi)
+            pts = []
+            for k in range(4):
+                ang = t + k * math.pi / 2 + rng.uniform(-0.35, 0.35)
+                r = (a if k % 2 == 0 else b) / 2 * rng.uniform(0.7, 1.3)
+                pts.append((cx + r * math.cos(ang), cy + r * math.sin(ang)))
+            d.polygon(pts, fill=g)
+        else:  # disc
+            d.ellipse([cx - a / 2, cy - a / 2, cx + a / 2, cy + a / 2], fill=g)
+    return im
+</code></pre></figure>
+<p>地面和四面牆各一張：四面牆用同一張圖的話，ORB-SLAM3 看到東牆可能以為回到西牆，算出錯的迴環。8 根柱子和 3 個方塊共用 3 張（方塊每一面都一樣）；40 次都沒有迴環或地圖合併，但重複紋理的影響沒有單獨量。</p>
+
+<h2 id="s3">3. 設定檔：每個數字從模型推</h2>
+<p>相機是 640×480、水平視角 90°，所以 fx = 320 / tan 45° = 320，主點在正中央；Gazebo 發的 <code>camera_info</code> 也是這個 K。兩台相機朝向一樣、在同一條水平線上，本來就是校正好的雙目：</p>
+<figure class="code" data-src="sim/orbslam3/x500_stereo.yaml" data-rev="WORKTREE"><figcaption><code>sim/orbslam3/x500_stereo.yaml:26–59</code>（工作目錄）— 兩台相機、無畸變；右相機在左相機的 x 方向 0.12 m</figcaption><pre data-start="26" data-hl="26,49"><code>Camera.type: "PinHole"
+Camera1.fx: 320.0
+Camera1.fy: 320.0
+Camera1.cx: 320.0
+Camera1.cy: 240.0
+Camera1.k1: 0.0
+Camera1.k2: 0.0
+Camera1.p1: 0.0
+Camera1.p2: 0.0
+Camera2.fx: 320.0
+Camera2.fy: 320.0
+Camera2.cx: 320.0
+Camera2.cy: 240.0
+Camera2.k1: 0.0
+Camera2.k2: 0.0
+Camera2.p1: 0.0
+Camera2.p2: 0.0
+# right camera in the left camera's frame (T_c1_c2): 0.12 m along x
+Stereo.T_c1_c2: !!opencv-matrix
+  rows: 4
+  cols: 4
+  dt: f
+  data: [1.0, 0.0, 0.0, 0.12,
+         0.0, 1.0, 0.0, 0.0,
+         0.0, 0.0, 1.0, 0.0,
+         0.0, 0.0, 0.0, 1.0]
+
+Camera.width: 640
+Camera.height: 480
+Camera.fps: 20
+Camera.RGB: 1
+
+# Close/far threshold in baselines (as EuRoC's file): 60 x 0.12 m = 7.2 m
+Stereo.ThDepth: 60.0
+</code></pre></figure>
+<p>這裡用 <code>"PinHole"</code> 加兩台相機，而不是看起來更直接的 <code>"Rectified"</code>：ORB-SLAM3 v1.0 印設定時會去讀第二台相機，<code>Rectified</code> 根本不建它，節點一啟動就 segmentation fault。對這組理想相機，ORB-SLAM3 自己的校正是恆等，輸出的就是左相機。</p>
+<p>相機和 IMU 的外參最容易寫反。IMU 裝在 <code>stereo_link</code> 上，左相機在它的 +y 0.06 m；Gazebo 的相機看 link 的 +x，ORB-SLAM3 用光學座標（z 向前、x 向右、y 向下）：</p>
+<figure class="code" data-src="sim/orbslam3/x500_stereo.yaml" data-rev="WORKTREE"><figcaption><code>sim/orbslam3/x500_stereo.yaml:61–73</code>（工作目錄）— 光學 z（向前）＝機體 x、光學 x（向右）＝機體 −y、光學 y（向下）＝機體 −z</figcaption><pre data-start="61" data-hl="65,66,67,68"><code>IMU.T_b_c1: !!opencv-matrix
+  rows: 4
+  cols: 4
+  dt: f
+  data: [0.0, 0.0, 1.0, 0.0,
+         -1.0, 0.0, 0.0, 0.06,
+         0.0, -1.0, 0.0, 0.0,
+         0.0, 0.0, 0.0, 1.0]
+IMU.NoiseGyro: 1.6968e-04
+IMU.NoiseAcc: 2.0e-03
+IMU.GyroWalk: 1.9393e-05
+IMU.AccWalk: 3.0e-03
+IMU.Frequency: 200.0
+</code></pre></figure>
+<p>怎麼確定沒寫錯：拿真值位姿把每根柱子的 8 個角點投影回左相機影像，畫出來的點落在柱子的角上。內參、外參、真值的座標一起驗過。</p>
+
+<h2 id="s4">4. IMU 雜訊設錯了 22 倍</h2>
+<p>第一個試飛的 bag：雙目 ATE 0.119 m，雙目＋IMU 0.293 m（本節的 ATE 都是 §5 修正真值座標之前量的）。加了 IMU 反而變差，八成是 IMU 的問題。拿真值算出 IMU 應該量到什麼，和 bag 裡的比：陀螺在時間差 0 時相關係數 0.9999，時間沒問題；加速度計每秒平均差 0.3～0.5 m/s²，起飛前在地上是 (0.03, 0.01, 9.94)，降落後是 (−0.35, −0.46, 10.11)，偏差 30 秒漂了半個 m/s²。</p>
+<p>step-4 的模型用 EuRoC 的 IMU 雜訊，偏差的隨機漫步密度 σ<sub>rw</sub>（加速度計 3.0e-3 m/s³/√Hz），填進 Gazebo 的 <code>dynamic_bias_stddev</code> 時，以為那是一階馬可夫過程的<em>穩態</em>標準差，所以乘了 √(τ/2)。讀 gz-sensors 8 的 <code>GaussianNoiseModel.cc</code>：每一步偏差加上 N(0, σ<sub>b</sub>²·τ/2·(1 − e<sup>−2dt/τ</sup>))，dt ≪ τ 時就是 N(0, σ<sub>b</sub>²·dt)。也就是說 σ<sub>b</sub> 本身就是隨機漫步的密度，乘了 √(τ/2) = 22.4 倍。測試直接照 Gazebo 的公式檢查：</p>
+<figure class="code" data-src="tests/test_sim_models.py" data-rev="WORKTREE"><figcaption><code>tests/test_sim_models.py:66–89</code>（工作目錄）— 一個取樣的偏差步長，要等於密度 σ_rw 的隨機漫步在 dt 內走的距離</figcaption><pre data-start="66" data-hl="86,88"><code>def test_imu_noise_follows_gazebos_own_formulas():
+    # step-16: gz-sensors 8 (src/GaussianNoiseModel.cc, ApplyImpl) adds
+    #   white noise N(0, stddev) per sample, and a bias that evolves as
+    #   b &lt;- exp(-dt/tau) b + N(0, sigma_b_d),
+    #   sigma_b_d^2 = sigma_b^2 tau/2 (1 - exp(-2 dt/tau)) ~= sigma_b^2 dt,
+    # so dynamic_bias_stddev (sigma_b) is the random walk's own density,
+    # NOT the steady-state stddev. The step-4 model set sigma_rw*sqrt(tau/2)
+    # (22x too big with tau = 1000 s): the accelerometer bias wandered
+    # 0.4 m/s^2 in 30 s and ORB-SLAM3's stereo-inertial mode did worse than
+    # its stereo mode.
+    imu = next(s for s in root().iter("sensor") if s.get("type") == "imu")
+    assert float(imu.find("update_rate").text) == RATE
+    for kind, (density, walk) in KALIBR.items():
+        for axis in "xyz":
+            n = imu.find(f"imu/{kind}/{axis}/noise")
+            assert abs(float(n.find("stddev").text) - density * RATE ** 0.5) &lt; 1e-4 * density * RATE ** 0.5
+            tau = float(n.find("dynamic_bias_correlation_time").text)
+            sigma_b = float(n.find("dynamic_bias_stddev").text)
+            dt = 1 / RATE
+            import math
+            per_step = math.sqrt(-sigma_b ** 2 * tau / 2 * math.expm1(-2 * dt / tau))
+            # one sample's bias step = what a random walk of density `walk` takes in dt
+            assert abs(per_step - walk * math.sqrt(dt)) &lt; 1e-3 * walk * math.sqrt(dt), (kind, axis, sigma_b)
+            assert tau &gt;= 1000   # long enough to be a random walk over a flight
+</code></pre></figure>
+<p>改成 Kalibr 的值之後，地面靜止時加速度計和真值差 0.01 m/s² 以內；同一種試跑，雙目＋IMU 從 0.293 m 變成 0.143 m。step-4 的 GPS 基線不受影響：PX4 飛的是 x500 自己的 IMU，這顆 <code>vio_imu</code> 只進 bag。</p>
+
+<h2 id="s5">5. 真值要換到對的座標、對的時間</h2>
+<p>Gazebo 發的真值是<em>模型座標</em>的位姿，不是 base_link。這裡第一版就弄錯了：我們的模型合併引入 PX4 的 <code>x500</code>，<code>x500</code> 再合併引入 <code>x500_base</code>，而 <code>x500_base</code> 自己有一行 <code>&lt;pose&gt;0 0 .24 0 0 0&lt;/pose&gt;</code>。所以 base_link 在模型座標上方 0.24 m，相機真值低了 0.24 m。這不是整條軌跡平移：0.24 m 是機體座標裡的槓桿臂，飛機一傾斜（這條航線急停急轉時傾斜二三十度）就變成幾公分到十幾公分的位置誤差，SE(3) 對齊消不掉。自審抓到之後，<code>sim_truth.py</code> 改成照合併的 include 一層層讀出 base_link 的位置：</p>
+<figure class="code" data-src="tools/sim_truth.py" data-rev="WORKTREE"><figcaption><code>tools/sim_truth.py:114–142</code>（工作目錄）— include 有給 &lt;pose&gt; 就用它，沒給就用被引入模型自己的 &lt;pose&gt;</figcaption><pre data-start="114" data-hl="116,126,132,134,142"><code>def base_link_in_model(model_sdf, search, depth=0):
+    """(R, t) of base_link in the frame of the model in model_sdf, following
+    merged includes: a merged model's frame sits at its &lt;include&gt;&lt;pose&gt;, or
+    at the included model's own &lt;pose&gt; when the include gives none."""
+    if depth &gt; 8:
+        raise Fail("includes nested too deep")
+    m = ET.parse(model_sdf).getroot().find("model")
+    for el in m.findall("link"):
+        if el.get("name") == "base_link":
+            pe = el.find("pose")
+            return IDENTITY if pe is None or not (pe.text or "").strip() else pose6(pe.text)
+    for inc in m.findall("include"):
+        if inc.get("merge") != "true":
+            continue
+        sub = find_model(inc.find("uri").text, search)
+        sm = ET.parse(sub).getroot().find("model")
+        ip, mp = inc.find("pose"), sm.find("pose")
+        if ip is not None and (ip.text or "").strip():
+            T = pose6(ip.text)
+        elif mp is not None and (mp.text or "").strip():
+            T = pose6(mp.text)
+        else:
+            T = IDENTITY
+        try:
+            return compose(T, base_link_in_model(sub, search, depth + 1))
+        except Fail as e:
+            if "no base_link" not in str(e):
+                raise
+    raise Fail(f"{model_sdf}: no base_link in it or its merged includes")
+</code></pre></figure>
+<p>修正後全部 40 次重新評估（不重跑 SLAM），ATE 中位數雙目 0.109 → 0.068 m、雙目＋IMU 0.139 → 0.103 m，小了三分之一。ORB-SLAM3 雙目回報的是左相機（光學座標），雙目＋IMU 回報的是 IMU，再從 base_link 往上接，偏移都從模型檔讀，不在程式裡抄數字：</p>
+<figure class="code" data-src="tools/sim_truth.py" data-rev="WORKTREE"><figcaption><code>tools/sim_truth.py:145–154</code>（工作目錄）— T_model_imu 與 T_model_cam0：base_link、stereo_link、左相機 link、感測器自己的 pose 依序接起來</figcaption><pre data-start="145" data-hl="149,154"><code>def frame_offset(sdf_text, frame, base=IDENTITY):
+    """T_model_frame as (R, t); base = T_model_base_link."""
+    if frame == "body":
+        return base
+    T = compose(base, link_pose(sdf_text, "stereo_link", "base_link"))
+    if frame == "imu":
+        return T
+    T = compose(T, link_pose(sdf_text, "left_camera_link", "stereo_link"))
+    T = compose(T, sensor_pose(sdf_text, "left_camera_link", "left"))
+    return T[0] @ R_LINK_OPTICAL, T[1]
+</code></pre></figure>
+<p>時間也要對：真值每 12 ms 一筆，影像在 4 ms 格點上、每 48 或 52 ms 一張。用最近的真值，最多差 6 ms，以 10 m/s 飛就是 6 cm。所以把真值內插到 4 ms 格點，每張影像都有一筆同時刻的真值，評估時配對窗只給 1 ms：</p>
+<figure class="code" data-src="tools/sim_truth.py" data-rev="WORKTREE"><figcaption><code>tools/sim_truth.py:162–187</code>（工作目錄）— 只在兩筆相隔不超過 max_gap 的真值之間內插；位置線性、旋轉 slerp</figcaption><pre data-start="162" data-hl="175,181,185"><code>def resample(t_ns, p, q_xyzw, grid_ns, max_gap_ns):
+    """Interpolate onto multiples of grid_ns lying between two poses at most
+    max_gap_ns apart (and the poses that already lie on the grid)."""
+    order = np.argsort(t_ns, kind="stable")
+    t_ns, p, q_xyzw = t_ns[order], p[order], q_xyzw[order]
+    keep = np.concatenate([[True], np.diff(t_ns) &gt; 0])  # duplicate stamps: keep the first
+    t_ns, p, q_xyzw = t_ns[keep], p[keep], q_xyzw[keep]
+    g0 = -(-t_ns[0] // grid_ns) * grid_ns
+    grid = np.arange(g0, t_ns[-1] + 1, grid_ns, dtype=np.int64)
+    i = np.searchsorted(t_ns, grid, side="right") - 1  # t[i] &lt;= g
+    i = np.clip(i, 0, len(t_ns) - 1)
+    exact = t_ns[i] == grid
+    j = np.minimum(i + 1, len(t_ns) - 1)
+    ok = exact | ((j &gt; i) &amp; (t_ns[j] - t_ns[i] &lt;= max_gap_ns))
+    grid, i, j, exact = grid[ok], i[ok], j[ok], exact[ok]
+    w = np.where(exact, 0.0, (grid - t_ns[i]) / np.maximum(t_ns[j] - t_ns[i], 1))
+    pos = p[i] + (p[j] - p[i]) * w[:, None]
+    rots = Rotation.from_quat(q_xyzw)
+    quat = np.empty((len(grid), 4))
+    for k in range(len(grid)):  # pairwise slerp (scipy's Slerp needs increasing times)
+        if exact[k] or i[k] == j[k]:
+            quat[k] = q_xyzw[i[k]]
+        else:
+            s = Slerp([0.0, 1.0], Rotation.concatenate([rots[i[k]], rots[j[k]]]))
+            quat[k] = s([w[k]]).as_quat()[0]
+    return grid, pos, quat
+</code></pre></figure>
+<p>影像的時間戳是不是拍攝的時刻？把估計整體平移 −12～+12 ms（每 4 ms）再算 ATE，3 次雙目都在 −4 ms 最小、0 ms 次之，差 1～5%（例：0.0553 對 0.0558 m），±8 ms 以外明顯變大。影像可能比時間戳晚 0～4 ms（一個物理步）拍到，沒有再查；評估照原定用 0 ms。</p>
+<p>評估有三種看法（和 step-3 一樣）：<code>final</code> 是 ORB-SLAM3 結束時存的 <code>f_traj.txt</code>；<code>online</code> 是 recorder 收到的全部位姿；<code>online_last</code> 是最後一次換座標系之後的那段。都用 SE(3) 對齊。</p>
+
+<h2 id="s6">6. 離線：3 個 bag × 每種模式 5 次</h2>
+<p>新世界裡用 step-4 的同一支腳本、同一條方形航線錄 3 個 bag（<code>run_sitl_gps_square.sh --world arena</code>，3/3 成功），再用 <code>run_ros2_sim_replay.sh</code> 每個 bag、每種模式重播 5 次：</p>
+<div class="out"><div class="lab">雲端容器上實跑：scripts/run_ros2_sim_replay.sh（3 個 bag × 雙目、雙目＋IMU × 5 次），tools/summarize_sim_slam.py 的 summary.json，用 step16_table.py 排成幾行（只排版不改數字）</div><pre>模式        bag    成功    final ATE [m]            online ATE [m]         收到位姿/影像幀
+雙目         run1   5/5    0.060（0.050～0.259）      0.08（0.07～0.35）       1.000
+雙目         run2   5/5    0.070（0.054～0.233）      0.09（0.07～0.26）       0.999
+雙目         run3   5/5    0.067（0.053～0.085）      0.09（0.07～0.10）       0.999
+雙目         全部   15/15  0.068（0.050～0.259）      0.09（0.07～0.35）       0.999
+雙目＋IMU     run1   5/5    0.103（0.101～0.110）      9.81（3.64～17.97）      0.771
+雙目＋IMU     run2   5/5    0.086（0.080～0.090）      3.03（2.03～8.20）       0.776
+雙目＋IMU     run3   5/5    0.107（0.098～0.114）      5.91（1.61～12.49）      0.775
+雙目＋IMU     全部   15/15  0.103（0.080～0.114）      5.91（1.61～17.97）      0.775  <span class="n">1</span></pre></div>
+<figure>
+<svg viewBox="0 0 560 520" width="100%" style="max-width:560px" role="img" aria-label="一個 bag 由上往下看：雙目與雙目加 IMU 都貼著真值的方形，轉角處偏開約 0.2 公尺（ATE 雙目 0.070、雙目加 IMU 0.086 公尺）">
+<polyline points="110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.0,399.6 110.1,399.6 110.1,399.7 110.2,399.7 110.2,399.7 110.3,399.7 110.4,399.7 110.5,399.7 110.6,399.7 110.7,399.7 110.8,399.7 110.9,399.7 111.0,399.7 111.0,399.7 111.1,399.6 111.1,399.6 111.1,399.6 111.1,399.5 111.0,399.5 111.0,399.5 110.9,399.5 110.9,399.5 110.8,399.5 110.8,399.5 110.7,399.5 110.7,399.5 110.6,399.6 110.6,399.6 110.5,399.6 110.5,399.6 110.4,399.6 110.4,399.6 110.4,399.6 110.3,399.6 110.3,399.5 110.3,399.5 110.3,399.5 110.3,399.4 110.2,399.4 110.2,399.4 110.2,399.3 110.2,399.3 110.1,399.2 110.1,399.2 110.1,399.1 110.0,399.1 110.0,399.1 109.9,399.0 109.9,399.0 109.8,399.0 109.8,399.0 109.8,399.0 109.7,398.8 109.6,397.8 109.5,396.3 109.3,394.4 109.1,391.7 108.7,388.0 108.4,382.9 107.9,376.6 107.4,368.7 106.9,359.5 106.5,348.8 106.1,336.9 105.7,323.9 105.5,309.9 105.3,295.0 105.2,279.4 105.2,263.2 105.3,246.8 105.4,230.4 105.6,214.1 105.9,198.1 106.2,182.6 106.5,167.8 106.9,153.8 107.3,140.8 107.7,128.8 108.1,117.9 108.5,108.1 109.0,99.4 109.4,91.7 109.8,85.0 110.2,79.3 110.7,74.3 111.9,69.9 113.6,66.2 115.7,63.3 118.8,60.8 122.9,58.6 128.2,56.6 134.8,54.9 142.8,53.3 152.2,51.9 162.9,50.8 174.9,49.9 188.0,49.2 202.0,48.8 216.9,48.6 232.5,48.6 248.7,48.8 265.0,49.2 281.3,49.7 297.5,50.2 313.4,50.9 328.7,51.5 343.4,52.1 357.2,52.7 370.1,53.3 382.0,53.7 392.9,54.1 402.7,54.4 411.4,54.6 419.1,54.7 425.9,54.8 431.6,54.8 436.6,54.8 440.8,55.4 444.3,56.8 447.1,58.6 449.5,61.2 451.6,64.7 453.4,69.5 455.0,75.6 456.3,83.0 457.4,92.0 458.3,102.3 459.0,113.8 459.5,126.5 459.8,140.2 460.0,154.8 460.0,170.2 459.8,186.3 459.6,202.7 459.2,219.3 458.8,235.9 458.5,252.3 458.1,268.4 457.7,283.8 457.4,298.5 457.2,312.2 457.1,324.9 457.0,336.5 457.1,347.0 457.3,356.4 457.6,364.7 457.9,371.9 458.3,378.2 458.2,383.6 457.3,388.2 455.9,392.1 453.7,395.4 450.7,398.3 446.6,400.9 441.2,403.1 434.4,405.1 426.3,406.7 416.8,408.0 405.9,408.9 393.9,409.6 380.9,410.1 366.8,410.2 351.9,410.2 336.2,409.9 320.0,409.5 303.5,408.9 287.0,408.3 270.4,407.6 254.1,406.9 238.2,406.3 223.0,405.7 208.6,405.2 195.1,404.8 182.7,404.5 171.3,404.4 161.1,404.3 151.9,404.4 143.9,404.5 136.9,404.7 130.8,405.0 125.4,405.3 120.2,405.5 115.6,405.7 111.2,405.9 107.0,406.0 102.9,406.0 98.9,405.8 94.9,405.6 91.1,405.3 87.4,405.0 83.9,404.5 80.7,403.9 77.7,403.4 75.0,402.7 72.5,402.1 70.4,401.4 68.5,400.7 66.7,400.0 65.2,399.3 63.8,398.7 62.5,398.1 61.2,397.5 60.1,397.0 58.9,396.5 57.8,396.1 56.8,395.7 55.8,395.4 54.8,395.1 53.8,394.8 52.9,394.6 52.1,394.5 51.4,394.4 50.7,394.3 50.1,394.2 49.6,394.2 49.3,394.1 49.0,394.1 48.8,394.0 48.6,394.0 48.6,393.9 48.6,393.8 48.7,393.8 48.8,393.7 49.0,393.6 49.2,393.6 49.5,393.5 49.7,393.5 50.0,393.5 50.3,393.4 50.6,393.4 51.0,393.5 51.3,393.5 51.6,393.5 51.9,393.5 52.2,393.6 52.4,393.6 52.7,393.7 52.9,393.7 53.1,393.8 53.3,393.8 53.5,393.9 53.6,393.9 53.8,394.0 53.9,394.1 54.0,394.3 54.1,394.4 54.2,394.5 54.2,394.7 54.3,394.9 54.4,395.1 54.4,395.3 54.5,395.5 54.5,395.7 54.6,395.9 54.6,396.1 54.6,396.3 54.6,396.5 54.6,396.6 54.6,396.8 54.6,396.9 54.6,397.0 54.6,397.1 54.5,397.2 54.5,397.3 54.5,397.3 54.5,397.3 54.5,397.3 54.5,397.3 54.5,397.3 54.5,397.3 54.5,397.3 54.5,397.3 54.6,397.3 54.6,397.3 54.6,397.3 54.6,397.3 54.6,397.3 54.6,397.3 54.6,397.3 54.6,397.3 54.6,397.3 54.6,397.3 54.6,397.3 54.6,397.3 54.6,397.3 54.6,397.3 54.6,397.3 54.6,397.3 54.6,397.3 54.6,397.3 54.6,397.3 54.6,397.3 54.6,397.3 54.6,397.3 54.6,397.3 54.6,397.3 54.6,397.3 54.6,397.3" fill="none" stroke="var(--muted)" stroke-width="4" opacity="0.9"/>
+<polyline points="110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.5,399.5 110.6,399.5 110.6,399.5 110.7,399.5 110.7,399.5 110.8,399.5 110.9,399.5 111.0,399.6 111.1,399.5 111.2,399.5 111.4,399.6 111.5,399.5 111.5,399.5 111.3,399.5 111.4,399.5 111.4,399.4 111.4,399.4 111.4,399.4 111.3,399.4 111.2,399.5 111.2,399.4 111.2,399.4 111.2,399.4 111.1,399.5 111.1,399.4 111.0,399.4 110.9,399.5 110.8,399.6 110.7,399.6 110.8,399.6 110.7,399.6 110.7,399.5 110.7,399.6 110.7,399.5 110.6,399.6 110.5,399.5 110.5,399.5 110.5,399.4 110.5,399.4 110.4,399.4 110.4,399.3 110.4,399.2 110.4,399.2 110.4,399.2 110.2,399.3 110.3,399.2 110.2,399.2 110.2,399.1 110.1,399.1 110.1,399.0 110.0,399.0 110.0,399.1 109.8,398.0 109.5,396.3 109.5,394.3 109.3,391.8 108.9,388.1 108.4,383.2 107.8,377.0 107.6,368.9 107.2,359.6 106.5,349.0 106.2,337.1 105.8,324.0 105.3,310.4 105.1,295.5 105.0,279.9 105.0,263.7 105.2,247.2 105.3,230.8 105.7,214.9 106.2,198.9 106.5,183.5 106.9,168.7 107.1,155.1 107.7,142.3 107.9,130.5 108.1,119.7 108.8,110.0 109.3,101.3 109.5,93.9 109.9,87.1 110.2,81.5 110.8,76.8 111.9,72.5 113.4,68.8 115.5,65.9 118.5,63.4 122.5,61.3 127.6,59.4 134.1,57.7 142.0,56.0 151.2,54.7 161.9,53.6 173.6,52.7 186.6,52.0 200.5,51.6 215.3,51.3 231.0,51.3 247.1,51.5 263.5,51.8 279.7,52.1 296.1,52.8 312.5,53.1 326.8,52.1 342.3,53.6 356.4,54.7 369.4,54.8 381.0,55.1 391.8,55.9 401.6,55.7 410.1,56.2 417.6,56.4 424.6,56.1 430.2,56.2 435.2,56.2 439.3,56.8 442.8,58.0 445.6,59.8 448.0,62.3 449.9,65.7 451.7,70.5 453.1,76.6 454.4,84.1 455.7,93.0 456.6,103.2 457.4,114.7 457.5,127.2 458.0,140.8 458.3,155.5 458.2,170.8 458.0,186.8 457.8,203.2 457.6,219.7 457.3,236.3 456.8,252.7 456.4,268.7 456.1,284.2 455.9,298.9 455.6,312.6 455.6,325.3 455.7,336.9 455.7,347.5 455.9,356.9 456.3,365.1 456.7,372.3 457.1,378.6 457.0,383.9 456.3,388.4 455.0,392.1 453.1,395.1 450.0,398.1 445.8,401.0 440.4,403.2 433.9,405.1 425.7,406.7 416.2,408.1 405.8,408.6 393.5,409.7 380.4,410.3 367.2,409.6 351.7,410.5 336.5,409.2 320.1,409.2 304.1,408.2 286.7,408.4 270.2,407.7 254.5,406.0 238.1,406.0 223.0,405.4 208.6,405.0 195.2,404.6 182.8,404.3 171.4,404.2 161.2,404.2 152.1,404.3 144.0,404.5 137.0,404.7 131.0,405.0 125.6,405.2 120.5,405.6 115.9,405.8 111.5,405.8 107.3,406.0 103.3,405.7 99.4,405.8 95.2,405.5 91.5,405.4 87.7,405.0 84.3,404.4 81.0,403.9 78.0,403.3 75.3,402.7 73.0,402.2 70.8,401.4 68.8,400.6 67.2,399.9 65.7,399.3 64.3,398.5 62.8,398.0 61.8,397.3 60.6,396.7 59.4,396.1 58.4,395.7 57.4,395.2 56.6,394.8 55.4,394.5 54.5,394.3 53.6,393.9 52.6,393.8 52.0,393.9 51.3,393.6 50.6,393.6 50.0,393.4 49.6,393.3 49.4,393.2 49.2,393.1 49.0,393.0 48.9,392.9 48.9,392.7 49.0,392.8 49.0,392.7 49.2,392.5 49.5,392.4 49.7,392.4 50.0,392.4 50.2,392.3 50.6,392.3 50.9,392.4 51.2,392.4 51.5,392.4 51.7,392.2 52.1,392.3 52.3,392.4 52.6,392.5 52.8,392.5 53.1,392.6 53.3,392.6 53.5,392.7 53.7,392.7 53.8,392.8 54.0,392.9 54.1,393.0 54.2,393.1 54.3,393.2 54.4,393.4 54.4,393.6 54.6,393.8 54.6,394.0 54.7,394.2 54.7,394.4 54.8,394.6 54.8,394.9 54.8,395.1 54.8,395.2 54.8,395.5 54.8,395.6 54.8,395.7 54.8,395.9 54.8,396.0 54.7,396.1 54.7,396.2 54.7,396.2 54.7,396.2 54.7,396.2 54.7,396.2 54.7,396.2 54.8,396.2 54.7,396.2 54.8,396.2 54.8,396.2 54.8,396.2 54.8,396.2 54.8,396.2 54.8,396.3 54.8,396.2 54.8,396.3 54.8,396.3 54.8,396.3 54.8,396.3 54.8,396.3 54.8,396.3 54.8,396.3 54.8,396.3 54.8,396.3 54.8,396.3 54.8,396.3 54.8,396.3 54.8,396.3 54.8,396.3 54.8,396.3 54.8,396.3 54.8,396.3 54.8,396.3 54.8,396.3 54.8,396.3 54.8,396.3" fill="none" stroke="var(--ours)" stroke-width="1.6" opacity="0.9"/>
+<polyline points="110.3,400.7 110.4,400.7 110.4,400.7 110.5,400.8 110.5,400.8 110.6,400.8 110.7,400.9 110.8,400.9 111.0,400.9 111.1,400.8 111.0,400.9 111.1,400.8 111.3,400.9 111.2,400.9 111.3,400.9 111.3,400.8 111.3,400.9 111.3,400.9 111.3,400.7 111.3,400.6 111.3,400.6 111.1,400.8 111.0,400.8 111.0,400.9 111.0,400.8 110.9,400.8 110.9,400.9 110.6,400.9 110.6,400.9 110.5,400.9 110.5,400.9 110.5,400.9 110.4,400.9 110.4,400.9 110.5,400.8 110.5,400.8 110.6,400.8 110.3,400.7 110.3,400.7 110.4,400.6 110.4,400.6 110.5,400.5 110.2,400.5 110.2,400.5 110.2,400.4 110.3,400.4 110.3,400.3 109.9,400.4 110.0,400.3 110.0,400.3 110.1,400.2 109.8,400.2 110.0,399.2 109.5,397.7 109.3,395.8 109.0,393.1 108.7,389.4 108.3,384.5 107.8,378.2 107.4,370.5 106.8,361.3 106.4,350.8 105.9,339.0 105.6,326.1 105.2,312.3 105.0,297.5 104.9,282.0 104.9,265.9 104.9,249.6 105.0,233.2 105.2,216.9 105.3,200.8 105.6,185.3 106.0,170.4 106.3,156.4 106.7,143.3 107.1,131.3 107.5,120.3 107.9,110.5 108.3,101.9 108.7,94.2 109.1,87.5 109.5,81.7 110.0,77.0 111.3,72.4 112.9,68.7 115.1,65.8 118.0,63.4 122.0,61.3 127.2,59.4 133.8,57.6 141.7,56.0 151.1,54.7 161.7,53.6 173.5,52.7 186.5,52.0 200.5,51.6 215.3,51.4 230.9,51.4 247.0,51.6 263.3,52.0 279.7,52.5 295.9,53.1 311.7,53.7 327.1,54.4 341.8,55.0 355.8,55.6 368.8,56.2 380.7,56.6 391.7,57.0 401.5,57.3 410.3,57.6 418.1,57.7 425.0,57.7 430.7,57.8 435.6,57.7 440.0,58.3 443.5,59.5 446.2,61.2 448.7,63.7 450.7,67.1 452.5,71.7 454.0,77.7 455.3,85.0 456.4,93.8 457.3,104.0 458.0,115.5 458.4,128.1 458.8,141.7 458.9,156.2 458.9,171.5 458.6,187.6 458.3,204.1 457.9,220.6 457.6,237.0 457.2,253.3 456.8,269.3 456.4,284.8 456.1,299.5 455.9,313.1 455.7,325.7 455.7,337.4 455.7,347.9 455.9,357.3 456.2,365.6 456.4,372.9 456.8,379.2 456.7,384.6 455.8,389.2 454.5,393.1 452.4,396.5 449.4,399.4 445.4,401.8 440.1,403.9 433.6,405.6 425.6,407.1 416.3,408.2 405.6,409.0 393.8,409.5 380.1,411.2 366.1,411.4 351.3,411.4 335.6,411.1 319.5,410.7 303.1,410.2 286.6,409.6 270.1,408.9 253.9,408.2 238.0,407.6 222.7,407.0 208.3,406.5 194.8,406.1 182.4,405.8 171.0,405.7 160.8,405.7 151.6,405.7 143.5,405.8 136.5,406.0 130.5,406.2 125.2,406.5 120.1,406.8 115.8,407.2 111.6,407.4 106.9,407.2 103.0,407.2 99.1,407.1 95.7,406.9 91.3,406.5 87.7,406.1 84.3,405.7 81.2,405.1 78.3,404.5 75.7,403.8 73.4,403.1 71.3,402.4 69.5,401.6 67.9,400.9 66.5,400.1 65.1,399.4 63.9,398.7 62.8,398.1 61.7,397.4 60.7,396.8 59.8,396.2 58.8,395.7 57.8,395.1 56.8,394.7 55.9,394.4 55.1,394.0 54.3,393.6 53.6,393.3 52.9,393.1 52.3,392.8 51.7,392.7 51.2,392.5 50.9,392.3 50.6,392.2 50.5,392.0 50.4,391.8 50.2,391.7 50.4,391.5 50.4,391.4 50.5,391.3 50.7,391.2 50.9,391.1 51.1,391.1 51.4,391.0 51.6,391.0 52.0,390.9 52.2,390.9 52.5,390.9 52.7,391.0 53.0,391.0 53.3,391.0 53.5,391.0 53.7,391.1 54.0,391.1 54.2,391.1 54.3,391.2 54.4,391.3 54.5,391.3 54.8,391.4 54.9,391.5 55.0,391.6 55.1,391.7 55.3,391.9 55.3,392.1 55.4,392.3 55.4,392.5 55.5,392.7 55.5,392.9 55.6,393.1 55.6,393.3 55.6,393.5 55.6,393.7 55.6,393.9 55.6,394.0 55.6,394.2 55.6,394.3 55.6,394.4 55.5,394.5 55.5,394.6 55.5,394.7 55.5,394.7 55.5,394.6 55.5,394.6 55.5,394.7 55.5,394.7 55.5,394.7 55.5,394.7 55.5,394.7 55.5,394.7 55.5,394.7 55.5,394.7 55.5,394.7 55.5,394.7 55.5,394.7 55.5,394.7 55.5,394.7 55.5,394.7 55.5,394.7 55.5,394.7 55.5,394.7 55.5,394.7 55.5,394.7 55.5,394.7 55.5,394.7 55.5,394.7 55.5,394.7 55.5,394.7 55.5,394.7 55.5,394.7 55.5,394.7 55.5,394.7 55.6,394.7 55.6,394.7 55.6,394.7" fill="none" stroke="var(--third)" stroke-width="1.6" stroke-dasharray="4 3" opacity="0.9"/>
+<line x1="40" y1="490" x2="64" y2="490" stroke="var(--muted)" stroke-width="4"/>
+<text class="s-sm" x="70" y="494">真值</text>
+<line x1="110" y1="490" x2="134" y2="490" stroke="var(--ours)" stroke-width="1.6"/>
+<text class="s-sm" x="140" y="494">雙目（ATE 0.070 m）</text>
+<line x1="310" y1="490" x2="334" y2="490" stroke="var(--third)" stroke-width="1.6" stroke-dasharray="4 3"/>
+<text class="s-sm" x="340" y="494">雙目＋IMU（ATE 0.086 m）</text>
+<line x1="434.1" y1="40" x2="520.0" y2="40" stroke="var(--ink)" stroke-width="2"/>
+<text class="s-sm" x="477.1" y="34" text-anchor="middle">5 m</text>
+</svg>
+<figcaption>圖 16.2 — run2 這個 bag 由上往下看（ATE 接近中位數的兩次）。灰色粗線是真值（左相機），藍色是雙目，橘色虛線是雙目＋IMU（各自對自己的真值座標 SE(3) 對齊；IMU 和左相機只差 6 cm）。</figcaption>
+</figure>
+<figure>
+<svg viewBox="0 0 720 340" width="100%" role="img" aria-label="每一次的 ATE：雙目大多在 0.05 到 0.10 公尺、離線有兩次 0.23 以上；雙目加 IMU 在 0.08 到 0.11 公尺、即時有一次 0.16；離線與即時差不多">
+<line x1="70" y1="280.0" x2="700" y2="280.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="284.0" text-anchor="end">0.00 m</text>
+<line x1="70" y1="236.7" x2="700" y2="236.7" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="240.7" text-anchor="end">0.05 m</text>
+<line x1="70" y1="193.3" x2="700" y2="193.3" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="197.3" text-anchor="end">0.10 m</text>
+<line x1="70" y1="150.0" x2="700" y2="150.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="154.0" text-anchor="end">0.15 m</text>
+<line x1="70" y1="106.7" x2="700" y2="106.7" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="110.7" text-anchor="end">0.20 m</text>
+<line x1="70" y1="63.3" x2="700" y2="63.3" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="67.3" text-anchor="end">0.25 m</text>
+<line x1="70" y1="20.0" x2="700" y2="20.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="24.0" text-anchor="end">0.30 m</text>
+<circle cx="130.8" cy="236.6" r="4" fill="var(--ours)" opacity="0.8"/>
+<circle cx="139.8" cy="234.1" r="4" fill="var(--ours)" opacity="0.8"/>
+<circle cx="148.8" cy="233.5" r="4" fill="var(--ours)" opacity="0.8"/>
+<circle cx="157.8" cy="232.9" r="4" fill="var(--ours)" opacity="0.8"/>
+<circle cx="166.8" cy="231.6" r="4" fill="var(--ours)" opacity="0.8"/>
+<circle cx="130.8" cy="228.2" r="4" fill="var(--ours)" opacity="0.8"/>
+<circle cx="139.8" cy="222.1" r="4" fill="var(--ours)" opacity="0.8"/>
+<circle cx="148.8" cy="220.8" r="4" fill="var(--ours)" opacity="0.8"/>
+<circle cx="157.8" cy="220.1" r="4" fill="var(--ours)" opacity="0.8"/>
+<circle cx="166.8" cy="218.9" r="4" fill="var(--ours)" opacity="0.8"/>
+<circle cx="130.8" cy="211.6" r="4" fill="var(--ours)" opacity="0.8"/>
+<circle cx="139.8" cy="206.6" r="4" fill="var(--ours)" opacity="0.8"/>
+<circle cx="148.8" cy="205.5" r="4" fill="var(--ours)" opacity="0.8"/>
+<circle cx="157.8" cy="77.7" r="4" fill="var(--ours)" opacity="0.8"/>
+<circle cx="166.8" cy="55.5" r="4" fill="var(--ours)" opacity="0.8"/>
+<line x1="114.8" y1="220.8" x2="182.8" y2="220.8" stroke="var(--ink)" stroke-width="2"/>
+<text class="s-sm" x="186.8" y="224.8">0.068</text>
+<text class="s-sm" x="148.8" y="302" text-anchor="middle">離線 雙目</text>
+<text class="s-sm" x="148.8" y="320" text-anchor="middle">15 次</text>
+<circle cx="288.2" cy="210.5" r="4" fill="var(--third)" opacity="0.8"/>
+<circle cx="297.2" cy="205.9" r="4" fill="var(--third)" opacity="0.8"/>
+<circle cx="306.2" cy="205.3" r="4" fill="var(--third)" opacity="0.8"/>
+<circle cx="315.2" cy="205.2" r="4" fill="var(--third)" opacity="0.8"/>
+<circle cx="324.2" cy="202.3" r="4" fill="var(--third)" opacity="0.8"/>
+<circle cx="288.2" cy="195.3" r="4" fill="var(--third)" opacity="0.8"/>
+<circle cx="297.2" cy="192.4" r="4" fill="var(--third)" opacity="0.8"/>
+<circle cx="306.2" cy="191.1" r="4" fill="var(--third)" opacity="0.8"/>
+<circle cx="315.2" cy="190.6" r="4" fill="var(--third)" opacity="0.8"/>
+<circle cx="324.2" cy="190.0" r="4" fill="var(--third)" opacity="0.8"/>
+<circle cx="288.2" cy="190.0" r="4" fill="var(--third)" opacity="0.8"/>
+<circle cx="297.2" cy="187.1" r="4" fill="var(--third)" opacity="0.8"/>
+<circle cx="306.2" cy="185.8" r="4" fill="var(--third)" opacity="0.8"/>
+<circle cx="315.2" cy="184.3" r="4" fill="var(--third)" opacity="0.8"/>
+<circle cx="324.2" cy="180.9" r="4" fill="var(--third)" opacity="0.8"/>
+<line x1="272.2" y1="191.1" x2="340.2" y2="191.1" stroke="var(--ink)" stroke-width="2"/>
+<text class="s-sm" x="344.2" y="195.1">0.103</text>
+<text class="s-sm" x="306.2" y="302" text-anchor="middle">離線 雙目＋IMU</text>
+<text class="s-sm" x="306.2" y="320" text-anchor="middle">15 次</text>
+<circle cx="445.8" cy="229.6" r="4" fill="var(--ours)" opacity="0.8"/>
+<circle cx="454.8" cy="224.6" r="4" fill="var(--ours)" opacity="0.8"/>
+<circle cx="463.8" cy="221.7" r="4" fill="var(--ours)" opacity="0.8"/>
+<circle cx="472.8" cy="216.3" r="4" fill="var(--ours)" opacity="0.8"/>
+<circle cx="481.8" cy="193.8" r="4" fill="var(--ours)" opacity="0.8"/>
+<line x1="429.8" y1="221.7" x2="497.8" y2="221.7" stroke="var(--ink)" stroke-width="2"/>
+<text class="s-sm" x="501.8" y="225.7">0.067</text>
+<text class="s-sm" x="463.8" y="302" text-anchor="middle">即時 雙目</text>
+<text class="s-sm" x="463.8" y="320" text-anchor="middle">5 次</text>
+<circle cx="603.2" cy="203.5" r="4" fill="var(--third)" opacity="0.8"/>
+<circle cx="612.2" cy="201.5" r="4" fill="var(--third)" opacity="0.8"/>
+<circle cx="621.2" cy="196.5" r="4" fill="var(--third)" opacity="0.8"/>
+<circle cx="630.2" cy="191.8" r="4" fill="var(--third)" opacity="0.8"/>
+<circle cx="639.2" cy="139.7" r="4" fill="var(--third)" opacity="0.8"/>
+<line x1="587.2" y1="196.5" x2="655.2" y2="196.5" stroke="var(--ink)" stroke-width="2"/>
+<text class="s-sm" x="659.2" y="200.5">0.096</text>
+<text class="s-sm" x="621.2" y="302" text-anchor="middle">即時 雙目＋IMU</text>
+<text class="s-sm" x="621.2" y="320" text-anchor="middle">5 次</text>
+</svg>
+<figcaption>圖 16.3 — 每一次的 ATE（SE(3)、<code>f_traj.txt</code>），黑線是中位數。離線每種模式 15 次（3 個 bag × 5），即時每種模式 5 次。</figcaption>
+</figure>
+<ul>
+<li><b>30 次全部追到底</b>。雙目每一幀都有位姿；雙目＋IMU 前約 170 幀在地上等「夠大的加速度」才初始化，所以只有 77%。</li>
+<li><b>雙目比雙目＋IMU 準</b>：0.068 對 0.103 m。誤差最大的地方都在方形的轉角：這條航線最快 10 m/s，轉角是急停急轉。雙目＋IMU 在一個 bag 上降落後高度低了約 0.13 m，原因沒查。</li>
+<li><b>雙目有兩次特別差</b>（0.26、0.23 m）：同一個 bag 的其他 4 次都在 0.05～0.09 m，所以是 ORB-SLAM3 多執行緒的非決定性（step-2 的 G2），不是資料。</li>
+<li><b>雙目＋IMU 的即時位姿會跳</b>（<span class="n">1</span>）：IMU 初始化和兩次細化時，ORB-SLAM3 重新定義世界座標，節點照原樣發出去，收到的全部一起對齊 ATE 就是幾公尺；換完座標系之後那段是 0.05～0.13 m。step-3 在 EuRoC 也看過（G16），step-17 處理。</li>
+</ul>
+<p>跳動是怎麼判的：相鄰兩個收到的位姿差超過門檻就算。step-3 的門檻是照 EuRoC 定的 0.5 m，這裡一飛快就超過（相鄰兩幀最多 0.53 m），雙目每次被誤判 3～12 個跳動。改成 1.0 m 之後雙目 0 個，全部 40 次重新評估（不重跑 SLAM）。</p>
+
+<h2 id="s7">7. 即時：邊飛邊跑</h2>
+<p><code>run_sitl_gps_square.sh --slam MODE</code>：節點和 recorder 在 bridge 上直接收影像。順序有講究：試跑時先起模擬器、後起節點，節點載完詞彙表（約 7 秒）之前 bridge 已經發了 31 幀。所以改成先起節點：</p>
+<figure class="code" data-src="scripts/run_sitl_gps_square.sh" data-rev="WORKTREE"><figcaption><code>scripts/run_sitl_gps_square.sh:293–304</code>（工作目錄）— 節點與 recorder 都 ready 了才起 Gazebo、PX4 與 bridge</figcaption><pre data-start="293" data-hl="295,304"><code>    # live SLAM first: the node takes seconds to load its vocabulary, and a
+    # frame bridged before it subscribes is never seen (step-16: 31 frames)
+    if [[ -n $SLAM ]] &amp;&amp; ! start_slam "$d" "$dom"; then
+        started=no
+        echo "  the SLAM node or its recorder did not start (see $d/slam)" &gt;&amp;2
+        # review: stop both now; the node would never get data to idle-exit on
+        kill_group "$node_pg" INT 20 || true
+        kill_group "$srec_pg" INT || true
+        echo start_failed &gt; "$d/slam/node_stopped"
+        node_pg="" srec_pg=""
+    fi
+    if [[ $started == yes ]]; then "start_sim_$SIM" "$d" "$port" "$dom" || started=no; fi
+</code></pre></figure>
+<div class="out"><div class="lab">雲端容器上實跑：scripts/run_sitl_gps_square.sh --world arena --slam stereo / stereo_inertial，各 5 次，用 step16_table.py 排成幾行</div><pre>模式        成功   final ATE [m]          位姿 收到/發出   影像 節點收到/有發     延遲中位數/p95 牆鐘 [ms]   模擬時間 [ms]
+雙目         5/5    0.067（0.058～0.100）      1.000～1.000      0.999～1.000          92 / 124                    90 / 100
+雙目＋IMU     5/5    0.096（0.088～0.162）      1.000～1.000      0.974～1.000          100 / 134                    96 / 100</pre></div>
+<ul>
+<li><b>收到率</b>：節點發出的每一筆位姿，獨立的 recorder 都收到了（10 次都 100%）。節點收到的影像有一次少了 21 幀（97.4%），少的都在起飛前；推論是模擬器剛起、DDS 還沒配對好（沒有驗證）。</li>
+<li><b>延遲</b>：位姿到 recorder 的時間減掉同一張影像到 recorder 的時間，牆鐘中位數 92～100 ms。PX4 在 lockstep 裡用的是模擬時間，所以 recorder 也記 <code>/clock</code>：模擬時間的延遲中位數 90～96 ms、p95 100 ms（兩幀）。其中約 49 ms 是影像進 ROS 之前 Gazebo 自己的（step-4 量到的），剩下是節點配對、等 IMU、追蹤與傳輸。step-17 設外部視覺的延遲時要用這個數字。</li>
+<li><b>和離線一樣準</b>：雙目 0.067 對 0.068 m、雙目＋IMU 0.096 對 0.103 m。同一台機器多跑了 Gazebo 和 PX4，追蹤時間從 28 ms 變 39 ms，即時倍率降到 0.4，但節點不丟幀，慢了就排隊。</li>
+<li><b>QoS（G5）</b>：每次飛完存一份 <code>ros2 topic info -v</code>：bridge 的影像與 IMU 是 RELIABLE／VOLATILE，節點訂 RELIABLE，相容；位姿也是 RELIABLE 對 RELIABLE，recorder 的不相容事件 0 次。</li>
+</ul>
+
+<h2 id="s8">8. 測試與驗收</h2>
+<p>IMU 公式、模擬時間延遲、評估與彙整工具、跳動門檻、即時的幀數，以及自審抓到的 base_link 位置，都是先寫測試、先紅再改。紋理工具與真值工具是試跑時先寫的，測試後補；重播批次用 step-3 的假引擎和自己寫的 Gazebo 形狀的小 bag：bag 裡的真值故意造成「左相機剛好等於假引擎的位姿」，雙目 ATE ≈ 0 才代表腳本、節點、真值的 topic、座標與時間都對上。</p>
+<div class="out"><div class="lab">雲端容器上實跑：pytest -v tests/test_sim_models.py tests/test_sim_arena.py tests/test_sim_slam_eval.py</div><pre>test_sim_models.py::test_includes_x500_merged PASSED
+test_sim_models.py::test_two_cameras_with_the_documented_parameters_and_baseline PASSED
+test_sim_models.py::test_own_imu_has_explicit_noise_and_bias PASSED
+test_sim_models.py::test_imu_noise_follows_gazebos_own_formulas PASSED
+test_sim_models.py::test_no_odometry_publisher_and_a_pose_publisher PASSED
+test_sim_models.py::test_px4_patch_adds_the_stereo_airframe_and_lists_it PASSED
+test_sim_models.py::test_px4_patch_applies_to_the_pinned_tree PASSED
+test_sim_arena.py::test_world_is_px4_default_with_the_arena_instead_of_the_grey_plane PASSED
+test_sim_arena.py::test_every_arena_surface_but_the_outer_plane_has_its_own_texture_file PASSED
+test_sim_arena.py::test_pillars_are_east_of_the_square_and_clear_of_it PASSED
+test_sim_arena.py::test_textures_are_deterministic_and_listed_with_their_hashes PASSED
+test_sim_arena.py::test_check_says_whether_the_directory_is_up_to_date PASSED
+test_sim_arena.py::test_textures_have_corners_at_every_scale PASSED
+test_sim_arena.py::test_texture_usage_errors PASSED
+test_sim_arena.py::test_base_link_sits_where_the_merged_includes_put_it PASSED
+test_sim_arena.py::test_a_pose_relative_to_an_unexpected_frame_is_refused PASSED
+test_sim_arena.py::test_frame_offsets_come_from_the_model_files PASSED
+test_sim_arena.py::test_offset_is_applied_in_the_body_frame PASSED
+test_sim_arena.py::test_resample_hits_the_grid_and_skips_gaps PASSED
+test_sim_arena.py::test_cli_reads_a_bag_and_refuses_bad_input PASSED
+test_sim_slam_eval.py::test_perfect_estimate_in_another_world_frame_has_zero_error PASSED
+test_sim_slam_eval.py::test_noise_shows_up_and_the_sim_latency_is_passed_on PASSED
+test_sim_slam_eval.py::test_last_segment_starts_at_the_last_map_change PASSED
+test_sim_slam_eval.py::test_missing_final_or_no_odometry_is_reported_not_fatal PASSED
+test_sim_slam_eval.py::test_eval_usage_and_input_errors PASSED
+test_sim_slam_eval.py::test_summary_medians_ranges_and_statuses PASSED
+test_sim_slam_eval.py::test_summary_refuses_an_empty_batch PASSED
+test_sim_slam_eval.py::test_summary_of_a_live_batch_reads_the_runs_under_slam PASSED
+test_sim_slam_eval.py::test_fast_flight_is_not_a_jump PASSED
+test_sim_slam_eval.py::test_update_run_json_puts_the_new_evaluation_into_it PASSED
+test_sim_slam_eval.py::test_frames_auto_counts_what_the_subscribers_saw PASSED
+test_sim_slam_eval.py::test_summary_has_the_transport_and_image_receive_ratios PASSED
+test_sim_slam_eval.py::test_frames_auto_skips_a_cut_off_last_image_row PASSED</pre></div>
+<div class="box"><b>對照 ROADMAP 的驗收標準</b>① 方形航線 ATE 對 Gazebo 真值，5 次中位數記入基線：SE(3)，離線雙目 0.068 m、雙目＋IMU 0.103 m（各 15 次），即時 0.067、0.096 m（各 5 次），過。② 即時模式下訂閱端收到率與延遲分布記入基線：位姿收到 100%、延遲中位數模擬時間 90～96 ms、p95 100 ms，過。§0 的 0.5 m 是 EKF2 定點的漂移，不是 SLAM 的 ATE，要到 step-18 才比得上。</div>
+
+<h2 id="s9">9. 常見錯誤</h2>
+<div class="mistakes">
+<div><h4>拿預設世界跑視覺 SLAM</h4><p><b>症狀：</b>SLAM 一直「沒初始化」，或零個關鍵幀。</p><p><b>後果：</b>以為 SLAM 或設定壞了。</p><p><b>正解：</b>先抽一張影像來看；沒紋理就加紋理（§1、§2）。</p></div>
+<div><h4>照字面理解模擬器的雜訊參數</h4><p><b>症狀：</b>加了 IMU 反而比純視覺差。</p><p><b>後果：</b>VIO 的結論全錯。</p><p><b>正解：</b>讀模擬器的原始碼，照它的公式寫測試；拿真值對 IMU（§4）。</p></div>
+<div><h4>模擬器的位姿當成 base_link</h4><p><b>症狀：</b>ATE 比該有的大，急轉、傾斜的地方特別大。</p><p><b>後果：</b>SLAM 看起來比實際差三分之一。</p><p><b>正解：</b>Gazebo 的模型位姿是模型座標；把合併的 include 裡每一層的 &lt;pose&gt; 都接上（§5）。</p></div>
+<div><h4>真值用最近的一筆</h4><p><b>症狀：</b>ATE 多了幾公分，快的地方特別多。</p><p><b>後果：</b>基線偏大、不同航速不能比。</p><p><b>正解：</b>內插到影像的時刻（§5）。</p></div>
+<div><h4>Gazebo 相機座標當光學座標</h4><p><b>症狀：</b>雙目＋IMU 一初始化就飛走。</p><p><b>後果：</b>外參錯 90°。</p><p><b>正解：</b>Gazebo 相機看 +x；ORB-SLAM3 要 z 向前，中間差一個固定旋轉（§3）。</p></div>
+<div><h4>沿用別的資料集定的門檻</h4><p><b>症狀：</b>每次都「跳動」好幾次。</p><p><b>後果：</b>最後一段只剩降落，數字看起來很好但沒意義。</p><p><b>正解：</b>門檻要大於真正的運動（§6）。</p></div>
+</div>
+
+<h2 id="s10">10. 小結與下一步</h2>
+<ul>
+<li>PX4 預設世界沒有紋理；加了有紋理的世界，ORB-SLAM3 才看得到東西。</li>
+<li>step-4 模型的 IMU 偏差參數換算錯了 22 倍；照 Gazebo 的公式改正。</li>
+<li>方形航線 SE(3) ATE：離線雙目 0.068 m、雙目＋IMU 0.103 m；即時 0.067、0.096 m。即時位姿收到率 100%，延遲中位數模擬時間 90～96 ms。</li>
+</ul>
+<p><b>下一步（step-17）</b>：把 SLAM 位姿轉成 NED/FRD 送進 EKF2，處理 IMU 初始化時的座標跳動，延遲用這裡量到的約 0.1 秒。</p>
+
+<h3>自我測驗</h3>
+<details><summary>1. 為什麼 step-4 的 bag 不能直接拿來跑 ORB-SLAM3？</summary><p>那個世界是灰色平面加灰色天空，影像裡沒有角點，ORB-SLAM3 抓不到特徵，連一個關鍵幀都建不起來。</p></details>
+<details><summary>2. 柱子為什麼要放在離航線只有 4～11 m 的地方？</summary><p>雙目基線只有 0.12 m，遠處的視差太小、深度不準；ORB-SLAM3 把 7.2 m 以外的點當遠點。近的結構才給得出可靠的深度。</p></details>
+<details><summary>3. Gazebo 的 dynamic_bias_stddev 是什麼？</summary><p>偏差隨機漫步的密度本身：每一步偏差加上變異數約 σ²·dt 的雜訊。它不是穩態標準差，不用再乘 √(τ/2)。</p></details>
+<details><summary>4. 為什麼真值要內插到影像的時刻？</summary><p>真值每 12 ms 一筆，最近的一筆可能差 6 ms；飛 10 m/s 時就是 6 cm 的假誤差。</p></details>
+<details><summary>5. 即時模式的延遲為什麼要用模擬時間？</summary><p>這台機器的即時倍率約 0.4，牆鐘的 100 ms 不等於模擬裡的 100 ms；PX4 在 lockstep 下用的是模擬時間，step-17 要用的是那個數字。</p></details>
+
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step15.html">← Step 15</a><span class="off">Step 17（還沒寫）→</span></nav>
+</div>
+<script>
+// Line numbers for source excerpts: line i of an excerpt shows (data-start + i),
+// i.e. the line number in the original file. Drawn with ::before, so copying
+// the code does not copy the numbers. Whole-line comments are dimmed.
+document.addEventListener("DOMContentLoaded", () => {
+  for (const pre of document.querySelectorAll("figure.code pre[data-start]")) {
+    const start = +pre.dataset.start;
+    const hl = new Set((pre.dataset.hl || "").split(",").filter(Boolean).map(Number));
+    const code = pre.querySelector("code");
+    const lines = code.innerHTML.split("\n");
+    if (lines.at(-1) === "") lines.pop();
+    code.innerHTML = lines.map((html, i) => {
+      const n = start + i;
+      const cls = "l" + (hl.has(n) ? " hl" : "");
+      const body = /^\s*#/.test(html) ? `<span class="c">${html}</span>` : html;
+      return `<span class="${cls}" data-n="${n}">${body || " "}</span>`;
+    }).join("");
+  }
+});
+
+</script>
+</body>
+</html>

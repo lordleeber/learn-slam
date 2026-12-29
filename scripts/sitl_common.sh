@@ -91,13 +91,16 @@ gz_genv() {  # partition [models dir, default the repo's sim/models] -> sets GEN
 # dies before its clock topic appears is started again, up to 3 tries in
 # all; the count goes to <run>/gz_start_attempts. A world that dies later is
 # a failed run as before.
+# world: a name in PX4's worlds directory (default) or a path to an .sdf file
+# (the repo's sim/worlds, step-16); the world's name must be the file's stem.
 start_gz_world() {  # dir world [rendering yes|no] -> appends the group to SIM_PGS (and ACTIVE); 1 if it never came up
-    local d=$1 world=$2 rendering=${3:-yes} i up=no topics try g
+    local d=$1 world=$2 rendering=${3:-yes} i up=no topics try g file
+    if [[ $world == */* ]]; then file=$world; world=$(basename "$world" .sdf); else file=$PX4_GZ_WORLDS/$world.sdf; fi
     local -a flags=(-s -r -v 2)
     [[ $rendering == yes ]] && flags+=(--headless-rendering)
     for try in 1 2 3; do
         echo "$try" > "$d/gz_start_attempts"
-        ( exec setsid env "${GENV[@]}" gz sim "${flags[@]}" "$PX4_GZ_WORLDS/$world.sdf" \
+        ( exec setsid env "${GENV[@]}" gz sim "${flags[@]}" "$file" \
             > "$d/gz.log" 2>&1 ) &
         g=$!
         ACTIVE+=("$g")
