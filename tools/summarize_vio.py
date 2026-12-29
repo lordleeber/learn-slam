@@ -54,6 +54,7 @@ def main(argv=None):
     f = lambda s, k="median", fmt="{:.4f}": "—" if s[k] is None else fmt.format(s[k])
     err = f"time offset {meta['dt_s']} s, rig rotation {meta['rot_deg']} deg about IMU {meta['rot_axis']}" \
         if meta["dt_s"] or meta["rot_deg"] else "calibration as given"
+    err += ", online calibration " + meta.get("online_calib", "on")
     lines = [f"OpenVINS stereo + IMU, {err}; ATE after SE(3) alignment", "",
              "| sequence | runs ok | ATE median (min–max) [m] | ms/frame median | ms/frame mean | init after [s] "
              "| dt error end [ms] | rotation error end [deg] |", "|---|---|---|---|---|---|---|---|"]

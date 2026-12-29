@@ -9,11 +9,15 @@ error (ROADMAP step-15: "time offset +20 ms, extrinsic rotation +2 deg").
   p_CinI' = p_cam0 + D (p_CinI - p_cam0), D = R(axis, A). cam0 keeps its
   position and the stereo pair keeps its own relative pose: the error is the
   rig's orientation relative to the IMU.
+--online-calib off: estimator_config.yaml gets calib_cam_extrinsics: false and
+  calib_cam_timeoffset: false (OpenVINS then keeps the given extrinsics and
+  time offset fixed); intrinsics calibration is left as it is.
 The other files are copied byte for byte. perturbation.json records what was
 done. The imu-camera file is the one estimator_config.yaml names in
 relative_config_imucam (default kalibr_imucam_chain.yaml).
 
 Usage: perturb_openvins_config.py --src DIR --out DIR [--dt-s DT] [--rot-deg A] [--rot-axis x|y|z]
+                                  [--online-calib on|off]
 Exit: 0 written, 1 bad input (missing src, existing out, no T_imu_cam), 2 usage.
 """
 import argparse
@@ -108,6 +112,7 @@ def main(argv=None):
     ap.add_argument("--dt-s", type=finite, default=None)
     ap.add_argument("--rot-deg", type=finite, default=None)
     ap.add_argument("--rot-axis", choices=["x", "y", "z"], default="x")
+    ap.add_argument("--online-calib", choices=["on", "off"], default="on")
     a = ap.parse_args(argv)
     try:
         if not (a.src / "estimator_config.yaml").is_file():
@@ -120,15 +125,24 @@ def main(argv=None):
         if not (a.src / name).is_file():
             raise Fail(f"{a.src}: no {name}")
         D = axis_rot(a.rot_axis, a.rot_deg) if a.rot_deg else None
-        new = edit((a.src / name).read_text(), a.dt_s, D)
+        src_imucam = (a.src / name).read_text()
+        new = edit(src_imucam, a.dt_s, D) if (D is not None or a.dt_s is not None) else src_imucam
+        new_cfg = cfg
+        if a.online_calib == "off":
+            for key in ("calib_cam_extrinsics", "calib_cam_timeoffset"):
+                new_cfg, n = re.subn(rf"^({key}:\s*)true\b", r"\1false", new_cfg, flags=re.M)
+                if n != 1 and not re.search(rf"^{key}:\s*false\b", new_cfg, re.M):
+                    raise Fail(f"{a.src}/estimator_config.yaml has no '{key}: true' line to switch off")
         tmp = a.out.with_name(a.out.name + ".partial")
         if tmp.exists():
             shutil.rmtree(tmp)
         shutil.copytree(a.src, tmp)
         (tmp / name).write_text(new)
+        (tmp / "estimator_config.yaml").write_text(new_cfg)
         (tmp / "perturbation.json").write_text(json.dumps(
             {"tool": "perturb_openvins_config", "src": str(a.src), "imucam_file": name, "dt_s": a.dt_s or 0,
-             "rot_deg": a.rot_deg or 0, "rot_axis": a.rot_axis}, indent=1) + "\n")
+             "rot_deg": a.rot_deg or 0, "rot_axis": a.rot_axis,
+             "online_calib": a.online_calib}, indent=1) + "\n")
         tmp.rename(a.out)
     except Fail as e:
         print(f"perturb_openvins_config: {e}", file=sys.stderr)

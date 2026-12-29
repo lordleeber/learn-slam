@@ -5,7 +5,8 @@
 #
 # Config: OpenVINS's own config/euroc_mav (OPENVINS_CONFIG). With --dt-s or
 # --rot-deg, tools/perturb_openvins_config.py first writes a copy with that
-# camera-IMU calibration error to <out>/config_perturbed/ and every run uses
+# camera-IMU calibration error (or, --online-calib off, with that calibration
+# fixed) to <out>/config_perturbed/ and every run uses
 # it; the original stays the --true-config the runner measures against.
 # Per run (out/<seq>/run<i>/):
 #   1. build/vio/openvins_euroc in its own process group under `timeout`:
@@ -19,9 +20,12 @@
 # OpenVINS has no seed: the runs differ only by its own thread timing.
 #
 # Usage: scripts/run_openvins_euroc.sh [--runs N] [--seqs "SEQ ..."] [--dt-s DT]
-#            [--rot-deg A] [--rot-axis x|y|z] [--timeout SECONDS] [--out DIR]
+#            [--rot-deg A] [--rot-axis x|y|z] [--online-calib on|off]
+#            [--timeout SECONDS] [--out DIR]
 #   defaults: --runs 5 --seqs "V1_01_easy V2_03_difficult" --dt-s 0 --rot-deg 0
-#             --rot-axis x --timeout 1800 --out out/openvins_euroc
+#             --rot-axis x --online-calib on --timeout 1800 --out out/openvins_euroc
+#   --online-calib off: OpenVINS keeps the (given) extrinsics and time offset
+#   fixed instead of estimating them, to see what the online calibration buys.
 #   --out must not hold an earlier batch: use a new one.
 # Env: VIO_BUILD (default build/vio), EUROC_DIR (default datasets/euroc),
 #      OPENVINS_CONFIG (default third_party/src/openvins/config/euroc_mav),
@@ -42,6 +46,7 @@ SEQS="V1_01_easy V2_03_difficult"
 DT=0
 ROT=0
 AXIS=x
+CALIB=on
 TIMEOUT=1800
 OUT=$REPO/out/openvins_euroc
 
@@ -57,6 +62,7 @@ while (($#)); do
         --dt-s)     [[ $# -ge 2 ]] || usage "$1 needs a value"; DT=$2; shift 2 ;;
         --rot-deg)  [[ $# -ge 2 ]] || usage "$1 needs a value"; ROT=$2; shift 2 ;;
         --rot-axis) [[ $# -ge 2 ]] || usage "$1 needs a value"; AXIS=$2; shift 2 ;;
+        --online-calib) [[ $# -ge 2 ]] || usage "$1 needs a value"; CALIB=$2; shift 2 ;;
         --timeout)  [[ $# -ge 2 ]] || usage "$1 needs a value"; TIMEOUT=$2; shift 2 ;;
         --out)      [[ $# -ge 2 ]] || usage "$1 needs a value"; OUT=$2; shift 2 ;;
         *) usage "unknown argument '$1'" ;;
@@ -67,6 +73,7 @@ posint "$TIMEOUT" || usage "--timeout must be a positive integer, got '$TIMEOUT'
 number "$DT" || usage "--dt-s must be a decimal number, got '$DT'"
 number "$ROT" || usage "--rot-deg must be a decimal number, got '$ROT'"
 [[ $AXIS == x || $AXIS == y || $AXIS == z ]] || usage "--rot-axis must be x, y or z, got '$AXIS'"
+[[ $CALIB == on || $CALIB == off ]] || usage "--online-calib must be on or off, got '$CALIB'"
 [[ -n ${SEQS// /} ]] || usage "--seqs is empty"
 for s in $SEQS; do [[ $s =~ ^[A-Za-z0-9_]+$ ]] || usage "a sequence name is letters, digits and _, got '$s'"; done
 
@@ -119,10 +126,11 @@ mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 TRUE_CFG=$CONFIG/estimator_config.yaml
 USE_CFG=$TRUE_CFG
-if [[ $DT != 0 || $ROT != 0 ]]; then
+if [[ $DT != 0 || $ROT != 0 || $CALIB == off ]]; then
     rm -rf -- "${OUT:?}/config_perturbed"
     "$PY" "$REPO/tools/perturb_openvins_config.py" --src "$CONFIG" --out "$OUT/config_perturbed" \
-        --dt-s "$DT" --rot-deg "$ROT" --rot-axis "$AXIS" > /dev/null || die "could not write the perturbed config"
+        --dt-s "$DT" --rot-deg "$ROT" --rot-axis "$AXIS" --online-calib "$CALIB" > /dev/null \
+        || die "could not write the perturbed config"
     USE_CFG=$OUT/config_perturbed/estimator_config.yaml
 fi
 {
@@ -133,7 +141,7 @@ fi
     echo "  \"openvins_commit\": \"$(git -C "$REPO/third_party/src/openvins" rev-parse HEAD 2>/dev/null || printf unknown)\","
     echo "  \"nproc\": $(nproc), \"runs\": $RUNS, \"timeout_s\": $TIMEOUT, \"seqs\": \"$SEQS\","
     echo "  \"config\": \"$USE_CFG\", \"true_config\": \"$TRUE_CFG\","
-    echo "  \"dt_s\": $DT, \"rot_deg\": $ROT, \"rot_axis\": \"$AXIS\", \"align\": \"se3\""
+    echo "  \"dt_s\": $DT, \"rot_deg\": $ROT, \"rot_axis\": \"$AXIS\", \"online_calib\": \"$CALIB\", \"align\": \"se3\""
     echo "}"
 } > "$OUT/meta.json"
 

@@ -186,7 +186,25 @@ def test_the_real_euroc_config_can_be_perturbed(tmp_path):
     assert abs(angle_deg(D) - 2.0) < 1e-6
 
 
-@pytest.mark.parametrize("args,code", [((), 2), (("--rot-axis", "w"), 2), (("--rot-deg", "x"), 2), (("--dt-s", "nan"), 2)])
+def test_online_calibration_can_be_switched_off(cfg, tmp_path):
+    (cfg / "estimator_config.yaml").write_text((cfg / "estimator_config.yaml").read_text()
+                                              + "calib_cam_extrinsics: true # comment kept\ncalib_cam_intrinsics: true\n"
+                                              + "calib_cam_timeoffset: true\n")
+    out = tmp_path / "out"
+    assert perturb("--src", cfg, "--out", out, "--online-calib", "off").returncode == 0
+    t = (out / "estimator_config.yaml").read_text()
+    assert "calib_cam_extrinsics: false # comment kept" in t and "calib_cam_timeoffset: false" in t
+    assert "calib_cam_intrinsics: true" in t  # intrinsics stay as they were
+    assert (out / "kalibr_imucam_chain.yaml").read_text() == IMUCAM  # nothing else asked
+    assert json.loads((out / "perturbation.json").read_text())["online_calib"] == "off"
+    # a config that does not say it cannot be switched off
+    cfg2 = tmp_path / "cfg2"
+    shutil.copytree(cfg, cfg2)
+    (cfg2 / "estimator_config.yaml").write_text('%YAML:1.0\nrelative_config_imucam: "kalibr_imucam_chain.yaml"\n')
+    assert perturb("--src", cfg2, "--out", tmp_path / "o2", "--online-calib", "off").returncode == 1
+
+
+@pytest.mark.parametrize("args,code", [((), 2), (("--rot-axis", "w"), 2), (("--rot-deg", "x"), 2), (("--dt-s", "nan"), 2), (("--online-calib", "maybe"), 2)])
 def test_perturb_usage_errors(cfg, tmp_path, args, code):
     base = () if not args else ("--src", cfg, "--out", tmp_path / "o")
     assert perturb(*base, *args).returncode == code
@@ -254,7 +272,8 @@ def bench(tmp_path):
     (build / "openvins_euroc").chmod(0o755)
     cfg = tmp_path / "cfg"
     cfg.mkdir()
-    (cfg / "estimator_config.yaml").write_text('%YAML:1.0\nrelative_config_imucam: "kalibr_imucam_chain.yaml"\n')
+    (cfg / "estimator_config.yaml").write_text('%YAML:1.0\nrelative_config_imucam: "kalibr_imucam_chain.yaml"\n'
+                                             'calib_cam_extrinsics: true\ncalib_cam_timeoffset: true\n')
     (cfg / "kalibr_imucam_chain.yaml").write_text(IMUCAM)
     (cfg / "kalibr_imu_chain.yaml").write_text("%YAML:1.0\n")
     env = {"VIO_BUILD": str(build), "EUROC_DIR": str(euroc), "OPENVINS_CONFIG": str(cfg),
@@ -300,6 +319,15 @@ def test_a_perturbed_batch_uses_its_own_config_and_reports_the_calibration(bench
     assert meta["dt_s"] == 0.02 and meta["rot_deg"] == 2 and meta["rot_axis"] == "x"
 
 
+def test_a_batch_without_online_calibration(bench):
+    p = go(bench, "--runs", "1", "--seqs", "V1_01_easy", "--online-calib", "off")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert (bench["out"] / "config_perturbed" / "perturbation.json").is_file()
+    meta = json.loads((bench["out"] / "meta.json").read_text())
+    assert meta["online_calib"] == "off" and meta["dt_s"] == 0
+    assert "online calibration off" in (bench["out"] / "summary.md").read_text()
+
+
 def test_a_crash_and_a_run_that_never_initialises_are_counted_not_fatal(bench):
     p = go(bench, "--runs", "2", "--seqs", "V1_01_easy", mode="crash1")
     assert p.returncode == 0, p.stdout + p.stderr
@@ -322,6 +350,7 @@ def test_refuses_an_earlier_batch_and_missing_inputs(bench):
     assert p.returncode == 1 and "openvins_euroc" in p.stderr, p.stderr
 
 
-@pytest.mark.parametrize("args", [["--runs", "0"], ["--runs", "x"], ["--rot-axis", "w"], ["--dt-s", "abc"], ["--bogus"]])
+@pytest.mark.parametrize("args", [["--runs", "0"], ["--runs", "x"], ["--rot-axis", "w"], ["--dt-s", "abc"], ["--bogus"],
+                                  ["--online-calib", "maybe"]])
 def test_batch_usage_errors_exit_2(bench, args):
     assert go(bench, *args).returncode == 2
