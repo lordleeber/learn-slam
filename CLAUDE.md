@@ -61,6 +61,7 @@ scripts/run_sitl_gps_square.sh --world arena --slam MODE --ev [--ev-ctrl N]   # 
 tools/sitl_slam_ev_report.py <batch> # step-17：cs_ev_pos、外部視覺 innovation、GPS／SLAM／EKF 對 base_link 真值、航向、重設前後（PX4 的 ULog）
 scripts/run_sitl_slam_ev_hold.sh [--slam stereo|stereo_inertial]   # step-18：最終鏈路。run_sitl_gps_square.sh --world arena --slam MODE --ev --hold 90 --gps-off-at 30：GPS＋SLAM 起飛、定點 30 s 後 `param set EKF2_GPS_CTRL 0`、只靠 SLAM 再定點 60 s；--print-command 只印指令
 tools/sitl_slam_hold_report.py <batch> # step-18：關 GPS 之後的水平漂移（base_link 真值）、EKF 估計的漂移（扣掉自己的重設）、旗標、有沒有離開 Position 模式；--threshold 0.5
+scripts/run_sitl_slam_ev_hold.sh --fault dt=100|rot=2[:y]|drop=80:3   # step-19：tools/slam_to_px4.py 故意加的故障（--fault-dt-ms、--fault-rot-deg、--fault-drop），經 run_sitl_gps_square.sh --ev-fault；報告多了延遲、拒收、影像中斷前後的旗標與漂移
 scripts/build_vision.sh              # step-9：vision/（相機模型、標定、兩視圖）建到 build/vision；vision_tests（GoogleTest，對 OpenCV）、calib_run、two_view_run、degeneracy_run（JSON）
 ```
 

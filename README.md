@@ -27,7 +27,8 @@
 | 16 | Gazebo 影像餵 ORB-SLAM3（不進飛控） | 完成。step-4 的世界沒有紋理，ORB-SLAM3 一個關鍵幀都建不起來，所以加了有紋理的世界重錄方形航線；也修了 step-4 模型 IMU 偏差的換算（漂移快 22 倍）。SE(3) ATE 中位數：離線雙目 0.068 m、雙目＋IMU 0.103 m（各 15 次），即時 0.067、0.096 m（各 5 次）；即時位姿收到率 100%，延遲中位數模擬時間 90～96 ms |
 | 17 | SLAM 位姿送進 EKF2，GPS 與外部視覺並存 | 完成。`tools/slam_to_px4.py` 把 ORB-SLAM3 的位姿轉成 FRD、送到 `/fmu/in/vehicle_visual_odometry`，換世界時加 `reset_counter`。融合的 10 次 `cs_ev_pos` 都 100% 為真，PX4 端延遲中位數 96～100 ms；水平誤差 GPS 0.03 m、SLAM 0.08～0.09 m、EKF 不融合 0.042 m、融合雙目＋IMU 0.055 m、融合雙目 0.302 m（EKF2 記住了起飛前約 6° 的航向誤差） |
 | 18 | 關 GPS，只靠 SLAM 定點 60 秒（最終鏈路） | 完成。GPS＋SLAM 起飛、定點 30 s 後 `param set EKF2_GPS_CTRL 0`、只靠 SLAM 再定點 60 s：雙目 5/5，水平漂移中位數 0.8～3.2 cm、最大 1.9～5.3 cm；雙目＋IMU 5/5，最大 10.3～13.5 cm（懸停時 IMU 初始化不了，每幾秒重設地圖）。step-5 完美視覺最大 3.6～12.4 mm；全部 < 0.5 m，門檻維持 |
-| 19–20 | 見 ROADMAP §6 | 未開始 |
+| 19 | 故障注入特性化：時間戳偏移、外參誤差、影像中斷 | 完成。在 step-18 的最終鏈路上每種 3 次，都沒有離開 Position 模式：時間戳 +100 ms 被 PX4 截成「延遲 0」（實際只偏 96 ms），外參 +2° 被 EKF2 的姿態誤差濾波器吸收，兩者懸停時都看不出來；影像中斷 3 s 時 0.55 s 停融合、純慣性推算 2.7 s、只漂 0.8～2.0 cm。要修的 5 項排成 step-21 |
+| 20–21 | 見 ROADMAP §6 | 未開始 |
 
 step-1 已驗證與未驗證的部分：
 
@@ -194,6 +195,14 @@ step-18 已驗證與未驗證的部分：
 | `tools/sitl_slam_hold_report.py`（關 GPS 後的漂移、EKF 估計、旗標） | 跑完、結果在 `docs/baseline.md` step-18 段 |
 | 其他定點位置與世界、更長的定點、移動中只靠 SLAM、雙目＋IMU 先運動再懸停、工作站上的數字 | 還沒做 |
 
+step-19 已驗證與未驗證的部分：
+
+| 項目 | 狀態 |
+|---|---|
+| `tools/slam_to_px4.py` 的 `--fault-dt-ms`、`--fault-rot-deg`、`--fault-drop`（`run_sitl_slam_ev_hold.sh --fault`） | 單元測試；三種各飛 3 次，結果在 `docs/baseline.md` step-19 段 |
+| `tools/sitl_slam_hold_report.py` 的延遲、拒收、影像中斷前後 | 跑完三批 |
+| 移動中的故障、其他大小與軸、更長的中斷 | 還沒做（ROADMAP step-21） |
+
 ## 快速開始
 
 在 repo 根目錄：
@@ -246,6 +255,7 @@ scripts/run_sitl_gps_square.sh --world arena --slam stereo_inertial --ev --runs 
 .venv/bin/python tools/sitl_slam_ev_report.py out/s17_ev_si    # cs_ev_pos、innovation、GPS／SLAM／EKF 對真值（PX4 的 ULog）
 scripts/run_sitl_slam_ev_hold.sh --out out/s18_st      # step-18：最終鏈路，雙目 5 次（GPS＋SLAM 起飛、關 GPS、定點 60 s），約 25 分鐘；--slam stereo_inertial 換模式
 .venv/bin/python tools/sitl_slam_hold_report.py out/s18_st    # 關 GPS 後的水平漂移（中位數、最大）對 0.5 m
+scripts/run_sitl_slam_ev_hold.sh --runs 3 --fault drop=80:3 --out out/s19_drop3   # step-19：故障注入（dt=100、rot=2:y、drop=80:3），每種約 15 分鐘
 .venv/bin/python tools/compare_vo.py --base out/vo_euroc --test out/vo_ba3 --out-dir out/vo_ba3_compare   # 同種子一對一比
 ```
 

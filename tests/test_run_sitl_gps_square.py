@@ -61,10 +61,24 @@ def go(*args, env=None, timeout=60):
                                   ["--hold", "30", "--gps-off-at", "30", "--ev", "--world", "arena",
                                    "--slam", "stereo"],
                                   ["--hold", "30", "--gps-off-at", "-1", "--ev", "--world", "arena",
-                                   "--slam", "stereo"]])
+                                   "--slam", "stereo"],
+                                  # step-19: --ev-fault goes to tools/slam_to_px4.py, so it needs --ev
+                                  ["--ev-fault", "dt=100"],
+                                  ["--ev", "--world", "arena", "--slam", "stereo", "--ev-fault", "bogus=1"],
+                                  ["--ev", "--world", "arena", "--slam", "stereo", "--ev-fault", "dt=fast"],
+                                  ["--ev", "--world", "arena", "--slam", "stereo", "--ev-fault", "rot=2:w"],
+                                  ["--ev", "--world", "arena", "--slam", "stereo", "--ev-fault", "drop=80"],
+                                  ["--ev", "--world", "arena", "--slam", "stereo", "--ev-fault", "drop=80:0"]])
 def test_usage_errors(args, tmp_path):
     r = go(*args, "--out", str(tmp_path / "o"))
     assert r.returncode == 2, r.stdout + r.stderr
+
+
+def test_an_option_is_not_taken_as_a_value(tmp_path):
+    # review (step-19): "--ev-fault --hold 30" took --hold as the fault spec
+    r = go("--ev", "--world", "arena", "--slam", "stereo", "--ev-fault", "--hold", "30",
+           "--out", str(tmp_path / "o"))
+    assert r.returncode == 2 and "--ev-fault needs a value" in r.stderr
 
 
 def test_missing_px4_build_fails_with_hint(tmp_path):

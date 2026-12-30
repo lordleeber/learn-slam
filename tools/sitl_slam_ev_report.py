@@ -216,6 +216,13 @@ def transport(sent_us, logged_us):
             "lost_inside": int(len(np.setdiff1d(inside, logged))), "logged": int(len(logged))}
 
 
+def transport_comparable(ev_stats):
+    """False when tools/slam_to_px4.py ran with a time fault (step-19): the
+    sent timestamp_sample carries the offset and PX4 caps it at arrival, so
+    sent and logged cannot be matched (review)."""
+    return not ((ev_stats.get("fault") or {}).get("dt_ms") or 0)
+
+
 def jump_across(t, err_xy, at, half_s):
     t, err_xy = np.asarray(t, float), np.asarray(err_xy, float)
     b, a = np.flatnonzero(t <= at - half_s), np.flatnonzero(t >= at + half_s)
@@ -300,9 +307,15 @@ def report_run(run_dir, min_samples):
               "latency_ms": stats(lat_ms), "resets": [{"px4_s": float(ev_t[i]), "reset_counter": int(rc[i])} for i in steps],
               "first_px4_s": float(ev_t[0])}
         sent_csv = run_dir / "slam" / "ev_sent.csv"
-        if sent_csv.is_file():
+        try:
+            ev_stats = json.loads((run_dir / "slam" / "ev_stats.json").read_text())
+        except (OSError, ValueError):
+            ev_stats = {}
+        if sent_csv.is_file() and transport_comparable(ev_stats):
             sent = np.genfromtxt(sent_csv, delimiter=",", names=True, dtype=None, encoding=None)
             ev["transport"] = transport(np.atleast_1d(sent["timestamp_sample_us"]), vo["timestamp_sample"])
+        elif sent_csv.is_file():
+            ev["transport"] = {"not_compared": "time fault: PX4 caps the shifted timestamp_sample"}
     rep["vision_input"] = ev or {"n": 0}
     # flags
     fl = u["estimator_status_flags"]

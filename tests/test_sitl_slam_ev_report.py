@@ -198,3 +198,11 @@ def test_one_broken_run_does_not_sink_the_batch(rp, tmp_path, monkeypatch):
     assert rp.main([str(tmp_path)]) == 0
     out = json.loads((tmp_path / "ev_report.json").read_text())
     assert out["summary"]["reported"] == 1 and "TypeError" in out["runs"][0]["error"]
+
+
+def test_transport_is_not_compared_with_a_time_fault(rp):
+    # review (step-19): with --fault-dt-ms the sent timestamp_sample carries
+    # the offset and PX4 clamps it, so the two columns cannot be matched
+    assert rp.transport_comparable({"fault": {"dt_ms": 100.0}}) is False
+    assert rp.transport_comparable({"fault": {"dt_ms": 0.0}}) is True
+    assert rp.transport_comparable({}) is True

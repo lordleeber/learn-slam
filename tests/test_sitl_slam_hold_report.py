@@ -187,3 +187,76 @@ def test_no_before_stretch_when_the_cut_is_at_the_start(rp):
     assert rp.drift_or_none(t, xy, 5.0, 5.02) is None
     assert rp.drift_or_none(t, xy, 5.0, 4.0) is None
     assert rp.drift_or_none(t, xy, 0.0, 5.0)["max"] == 0.0
+
+
+# ---- step-19: the EKF2 response to an injected fault -------------------------
+
+def test_vision_gaps(rp):
+    t = np.r_[np.arange(0, 10, 0.05), np.arange(13, 20, 0.05)]
+    g = rp.vision_gaps(t, 0.5, after=0.0, before=20.0)
+    assert len(g) == 1
+    assert g[0]["start_s"] == pytest.approx(9.95) and g[0]["length_s"] == pytest.approx(3.05)
+    assert rp.vision_gaps(np.arange(0, 10, 0.05), 0.5, 0.0, 10.0) == []
+
+
+def test_first_true_after(rp):
+    t = np.array([0, 1, 2, 3.0])
+    assert rp.first_true_after(t, np.array([1, 0, 0, 1]), 0.5) == 3.0
+    assert rp.first_true_after(t, np.array([1, 0, 0, 0]), 0.5) is None
+
+
+def test_gap_response(rp):
+    # the flag goes false 1 s into a 3 s gap and back 0.2 s after it; the
+    # truth moves 2 cm during the gap and 1 cm more in the 5 s after
+    tf = np.array([0.0, 11.0, 13.2])
+    ev = np.array([1, 0, 1])
+    tg = np.linspace(0, 20, 2001)
+    xy = np.c_[np.clip((tg - 10) * 0.02 / 3, 0, 0.02) + np.clip((tg - 13) * 0.002, 0, 0.01), np.zeros_like(tg)]
+    r = rp.gap_response({"start_s": 10.0, "length_s": 3.0}, tf, ev, tg, xy, after_s=5.0)
+    assert r["ev_pos_false_after_s"] == pytest.approx(1.0)
+    assert r["ev_pos_back_after_end_s"] == pytest.approx(0.2)
+    assert r["drift_in_gap_m"] == pytest.approx(0.02, abs=1e-3)
+    assert r["drift_gap_and_after_m"] == pytest.approx(0.03, abs=1e-3)
+
+
+def test_no_back_time_when_the_flag_never_went_false(rp):
+    # review: a short gap the flag rode through gave a negative "back" time
+    tf = np.array([0.0])
+    ev = np.array([1])
+    tg = np.linspace(0, 20, 201)
+    xy = np.zeros((201, 2))
+    r = rp.gap_response({"start_s": 10.0, "length_s": 0.52}, tf, ev, tg, xy)
+    assert r["ev_pos_false_after_s"] is None and r["ev_pos_back_after_end_s"] is None
+    # and a flag that went false only after the gap is not this gap's
+    r = rp.gap_response({"start_s": 10.0, "length_s": 0.52}, np.array([0.0, 15.0, 16.0]),
+                        np.array([1, 0, 1]), tg, xy)
+    assert r["ev_pos_false_after_s"] is None and r["ev_pos_back_after_end_s"] is None
+
+
+def test_gap_response_with_no_truth_inside(rp):
+    tg = np.array([0.0, 20.0])
+    r = rp.gap_response({"start_s": 10.0, "length_s": 0.6}, np.array([0.0]), np.array([1]), tg, np.zeros((2, 2)))
+    assert r["drift_in_gap_m"] is None
+
+
+def test_a_gap_across_the_window_edge_is_found(rp):
+    # review: the samples were cut to the window first, hiding a gap that
+    # straddles the GPS cut
+    t = np.r_[np.arange(0, 10, 0.05), np.arange(13, 20, 0.05)]
+    g = rp.vision_gaps(t, 0.5, after=11.0, before=20.0)
+    assert len(g) == 1 and g[0]["start_s"] == pytest.approx(9.95)
+    assert rp.vision_gaps(t, 0.5, after=14.0, before=20.0) == []
+
+
+def test_the_summary_takes_every_gap_figure_from_one_gap(rp):
+    # review: the response came from the first gap, the length from the longest
+    short = {"start_s": 60.0, "length_s": 0.6, "ev_pos_false_after_s": 0.55, "ev_pos_back_after_end_s": 0.2,
+             "drift_in_gap_m": 0.001, "drift_gap_and_after_m": 0.002, "xy_valid_min": 1.0}
+    long_ = {"start_s": 80.0, "length_s": 3.0, "ev_pos_false_after_s": 0.56, "ev_pos_back_after_end_s": 0.21,
+             "drift_in_gap_m": 0.02, "drift_gap_and_after_m": 0.03, "xy_valid_min": 1.0}
+    assert rp.main_gap([short, long_]) is long_
+    assert rp.main_gap([]) is None
+    run = {"drift_truth": {"median": 0.01, "max": 0.05, "end": 0.01},
+           "est_drift_error": {"median": 0.01, "max": 0.02, "end": 0.01}, "vision_gaps": [short, long_]}
+    s = rp.summarize([run], 0.5)
+    assert s["gap_length_s"]["median"] == 3.0 and s["gap_drift_in_gap_m"]["median"] == 0.02

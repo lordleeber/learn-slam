@@ -24,7 +24,12 @@ which in lockstep SITL is Gazebo's:
   EV / GNSS flag was true, how long cs_gnss_pos took to go false after the
   cut; whether PX4 left POSCTL before the planned end; xy_valid share;
 - vision in the window: vehicle_visual_odometry samples and reset_counter
-  steps, the EV position innovations (|innovation|, test ratio, fused share).
+  steps, latency (PX4's arrival - timestamp_sample), the EV position
+  innovations (|innovation|, test ratio, fused and rejected shares);
+- step-19, per gap over 0.5 s between vision samples in the window: when
+  cs_ev_pos went false and came back, the truth's drift during the gap and
+  5 s past it, xy_valid's lowest value, EKF resets after it; the batch's
+  injected faults (meta.json's ev_faults).
 Writes <run>/hold_report.json and hold_drift.csv (truth and estimate
 displacement since the cut, 10 Hz), <batch>/hold_report.json and hold_summary.md
 (with the verdict against --threshold, §0's 0.5 m); prints the summary.
@@ -44,7 +49,7 @@ HERE = Path(__file__).resolve().parent
 GPS_CUT = "param set EKF2_GPS_CTRL 0"
 EV_FLAGS = ("cs_ev_pos", "cs_ev_hgt")
 GNSS_FLAGS = ("cs_gnss_pos", "cs_gnss_vel", "cs_gps_hgt")
-OTHER_FLAGS = ("cs_baro_hgt", "cs_mag_hdg", "cs_mag_3d")   # which height and heading EKF2 fell back on
+OTHER_FLAGS = ("cs_baro_hgt", "cs_mag_hdg", "cs_mag_3d", "cs_inertial_dead_reckoning")   # which height and heading EKF2 fell back on
 
 
 def _load(name):
@@ -125,6 +130,50 @@ def first_false_after(t, v, after):
     t, v = np.asarray(t, float), np.asarray(v, float)
     i = np.flatnonzero((t >= after) & (v < 0.5))
     return float(t[i[0]]) if len(i) else None
+
+
+def first_true_after(t, v, after):
+    t, v = np.asarray(t, float), np.asarray(v, float)
+    i = np.flatnonzero((t >= after) & (v > 0.5))
+    return float(t[i[0]]) if len(i) else None
+
+
+def vision_gaps(t, min_gap, after, before):
+    """Gaps over min_gap s between vision samples (timestamp_sample, PX4
+    time) that overlap [after, before]: start = the last sample before the
+    gap (review: the samples are no longer cut to the window first, which
+    hid a gap across its edge)."""
+    t = np.sort(np.asarray(t, float))
+    d = np.diff(t)
+    return [{"start_s": float(t[i]), "length_s": float(d[i])} for i in np.flatnonzero(d > min_gap)
+            if t[i] + d[i] >= after and t[i] <= before]
+
+
+def main_gap(gaps):
+    """The longest gap of a run: every gap figure of the summary comes from
+    this one (review)."""
+    return max(gaps, key=lambda g: g["length_s"]) if gaps else None
+
+
+def gap_response(gap, tf, ev_pos, tg, xy, after_s=5.0):
+    """EKF2 and the vehicle around one vision gap (step-19): when cs_ev_pos
+    went false after the gap began, when it came back after the gap ended,
+    and how far the truth moved from the gap's start, during the gap and up
+    to after_s past it."""
+    a, b = gap["start_s"], gap["start_s"] + gap["length_s"]
+    off = first_false_after(tf, ev_pos, a)
+    if off is not None and off > b:   # review: a later drop is not this gap's
+        off = None
+    back = None if off is None else first_true_after(tf, ev_pos, off)
+    tg, xy = np.asarray(tg, float), np.asarray(xy, float)
+    p0 = np.r_[np.interp(a, tg, xy[:, 0]), np.interp(a, tg, xy[:, 1])]
+
+    def d(t1):   # None when no truth sample falls inside (review)
+        w = (tg >= a) & (tg <= t1)
+        return float(np.max(np.linalg.norm(xy[w] - p0, axis=1))) if w.any() else None
+    return {"ev_pos_false_after_s": None if off is None else round(off - a, 3),
+            "ev_pos_back_after_end_s": None if back is None else round(back - b, 3),
+            "drift_in_gap_m": d(b), "drift_gap_and_after_m": d(b + after_s)}
 
 
 def verdict(max_drifts, threshold):
@@ -218,6 +267,18 @@ def report_run(run_dir):
         vrc = vo["reset_counter"].astype(int)
         vw = (ev_t >= cut) & (ev_t <= h1)
         vsteps = np.flatnonzero(np.diff(vrc) != 0) + 1
+        lat = (vo["timestamp"] - vo["timestamp_sample"]) * 1e-3
+        rep["vision_latency_ms"] = {"median": float(np.median(lat[vw])), "min": float(lat[vw].min()),
+                                    "max": float(lat[vw].max())} if vw.any() else None
+        rep["vision_gaps"] = []
+        for gp in vision_gaps(ev_t, 0.5, cut, h1):
+            gp.update(gap_response(gp, tf, fl["cs_ev_pos"], tg, truth[:, :2]))
+            gp["after_cut_s"] = round(gp["start_s"] - cut, 3)
+            gp["est_resets_after_end_s"] = [round(float(te[i] - gp["start_s"] - gp["length_s"]), 3)
+                                            for i in steps if gp["start_s"] <= te[i] <= gp["start_s"] + gp["length_s"] + 5]
+            xv = est["xy_valid"][(te >= gp["start_s"]) & (te <= gp["start_s"] + gp["length_s"])]
+            gp["xy_valid_min"] = float(np.min(xv)) if len(xv) else None
+            rep["vision_gaps"].append(gp)
         rep["vision"] = {"n": int(vw.sum()),
                          "resets_after_cut_s": [round(float(ev_t[i] - cut), 3) for i in vsteps if cut <= ev_t[i] <= h1],
                          "resets_before_cut": int(sum(1 for i in vsteps if ev_t[i] < cut))}
@@ -251,6 +312,16 @@ def summarize(reps, threshold):
          "vision_resets_in_window": g(lambda r: None if "vision" not in r else len(r["vision"]["resets_after_cut_s"])),
          "ev_pos_innovation_median_m": g(lambda r: (r.get("ev_pos_innovation") or {}).get("norm", {}).get("median")),
          "ev_pos_fused_share": g(lambda r: (r.get("ev_pos_innovation") or {}).get("fused_share")),
+         "ev_pos_rejected_share": g(lambda r: (r.get("ev_pos_innovation") or {}).get("rejected_share")),
+         "ev_pos_test_ratio_max": g(lambda r: (r.get("ev_pos_innovation") or {}).get("test_ratio_max")),
+         "vision_latency_ms_median": g(lambda r: (r.get("vision_latency_ms") or {}).get("median")),
+         "vision_gaps": g(lambda r: None if "vision_gaps" not in r else len(r["vision_gaps"])),
+         "gap_length_s": g(lambda r: (main_gap(r.get("vision_gaps") or []) or {}).get("length_s")),
+         "gap_ev_pos_false_after_s": g(lambda r: (main_gap(r.get("vision_gaps") or []) or {}).get("ev_pos_false_after_s")),
+         "gap_ev_pos_back_after_end_s": g(lambda r: (main_gap(r.get("vision_gaps") or []) or {}).get("ev_pos_back_after_end_s")),
+         "gap_drift_in_gap_m": g(lambda r: (main_gap(r.get("vision_gaps") or []) or {}).get("drift_in_gap_m")),
+         "gap_drift_and_5s_after_m": g(lambda r: (main_gap(r.get("vision_gaps") or []) or {}).get("drift_gap_and_after_m")),
+         "gap_xy_valid_min": g(lambda r: (main_gap(r.get("vision_gaps") or []) or {}).get("xy_valid_min")),
          "left_posctl": sum(1 for r in ok if r.get("left_posctl"))}
     planned = [r.get("planned_window_s") for r in ok if r.get("planned_window_s")]
     s["verdict"] = batch_verdict(reps, threshold, hold_s=min(planned) if planned else None)
@@ -275,13 +346,18 @@ def main(argv=None):
             rep = {"run": rj.parent.name, "error": f"{type(e).__name__}: {e}"}
         reps.append(rep)
     s = summarize(reps, a.threshold)
+    try:
+        s["ev_faults"] = json.loads((a.batch / "meta.json").read_text()).get("ev_faults")
+    except (OSError, ValueError):
+        s["ev_faults"] = None
     (a.batch / "hold_report.json").write_text(json.dumps({"summary": s, "runs": reps}, indent=2) + "\n")
     if not s["reported"]:
         print(f"error: no run in {a.batch} could be reported", file=sys.stderr)
         return 1
     f = lambda x: f"{x['median']:.4f} ({x['min']:.4f}–{x['max']:.4f})"
     lines = [f"# Position hold on the SLAM, GPS cut: {a.batch.name}", "",
-             f"{s['reported']}/{s['runs']} runs reported; median (min–max) over runs.", "",
+             f"{s['reported']}/{s['runs']} runs reported; median (min–max) over runs."
+             + (f" Injected faults: {', '.join(s['ev_faults'])}." if s.get("ev_faults") else ""), "",
              "| quantity | value |", "|---|---|"]
     for k, v in s.items():
         if isinstance(v, dict) and "median" in v:

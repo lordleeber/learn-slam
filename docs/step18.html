@@ -118,7 +118,7 @@ summary{cursor:pointer;font-weight:600}
 </head>
 <body>
 <div class="wrap">
-<nav class="book"><a href="index.html">↑ 目錄</a><a href="step17.html">← Step 17</a><span class="off">Step 19（還沒寫）→</span></nav>
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step17.html">← Step 17</a><a href="step19.html">Step 19 →</a></nav>
 
 <span class="badge">Step 18</span>
 <h1>關 GPS，只靠 SLAM 定點 60 秒：最終鏈路</h1>
@@ -385,7 +385,7 @@ test_sitl_slam_hold_report.py::test_no_before_stretch_when_the_cut_is_at_the_sta
 <details><summary>4. 為什麼雙目只靠 SLAM 定點，比同一趟 GPS＋SLAM 時還穩？</summary><p>GPS 開著時視覺的變異數下限是 0.5 m，EKF 主要跟著 GPS；關掉後 SLAM 幾毫米的 innovation 直接拿來定位。前 30 秒也可能含起飛的餘震。</p></details>
 <details><summary>5. 基線遠低於 0.5 m，為什麼不收緊門檻？</summary><p>模擬的感測器幾乎沒有雜訊、只有一個世界和一個定點位置；用它收緊 §0 等於把模擬的理想寫進專案目標。模擬用的回歸門檻可以另訂。</p></details>
 
-<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step17.html">← Step 17</a><span class="off">Step 19（還沒寫）→</span></nav>
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step17.html">← Step 17</a><a href="step19.html">Step 19 →</a></nav>
 </div>
 <script>
 // Line numbers for source excerpts: line i of an excerpt shows (data-start + i),

@@ -29,7 +29,7 @@
 # Usage: scripts/run_sitl_gps_square.sh [--sim gz|sih] [--runs N]
 #            [--timeout SECONDS] [--out DIR] [--side M] [--alt M]
 #            [--world default|arena] [--slam stereo|stereo_inertial]
-#            [--ev [--ev-ctrl N]] [--hold S [--gps-off-at T]]
+#            [--ev [--ev-ctrl N] [--ev-fault SPEC]...] [--hold S [--gps-off-at T]]
 #   defaults: --sim gz --runs 3 --timeout 600 --out out/sitl_gps_square
 #             --side 20 --alt 5 --world default
 #   --world arena (step-16): sim/worlds/learn_slam_arena.sdf, PX4's default
@@ -69,6 +69,11 @@
 #             the SLAM is EKF2's only horizontal aiding from then on.
 #             scripts/run_sitl_slam_ev_hold.sh runs this. Evaluation:
 #             tools/sitl_slam_hold_report.py.
+#   --ev-fault SPEC (step-19, needs --ev; repeatable): a fault injected by
+#             tools/slam_to_px4.py: dt=MS (timestamp_sample + MS ms),
+#             rot=DEG[:x|y|z] (the converter's extrinsic turned by DEG about
+#             that body axis, default y), drop=AT:DUR (nothing sent for image
+#             stamps in [AT, AT+DUR) simulated s). meta.json lists them.
 #   --out must not hold an earlier batch.
 # Env: PX4_BUILD, XRCE_AGENT (see scripts/px4_env.sh), PX4_HOME_LAT/LON/ALT
 #      (PX4's own defaults if unset)
@@ -79,10 +84,10 @@ set -euo pipefail
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SIM=gz RUNS=3 TIMEOUT=600 OUT=$REPO/out/sitl_gps_square SIDE=20 ALT=5 WORLD=default SLAM= EV=0 EV_CTRL=
-HOLD= GPS_OFF=
+HOLD= GPS_OFF= EV_FAULTS=() CONV_FAULT=()
 usage() { sed -n '/^# Usage:/,/^# Env:/p' "$0" >&2; echo "error: $*" >&2; exit 2; }
 die() { echo "ERROR: $*" >&2; exit 1; }
-need() { [[ $# -ge 2 && -n $2 ]] || usage "$1 needs a value"; }
+need() { [[ $# -ge 2 && -n $2 && $2 != --* ]] || usage "$1 needs a value"; }   # review: "--ev-fault --hold" took --hold
 while (($#)); do
     case $1 in
         --sim) need "$@"; SIM=$2; shift 2 ;;
@@ -97,6 +102,7 @@ while (($#)); do
         --ev-ctrl) need "$@"; EV_CTRL=$2; shift 2 ;;
         --hold) need "$@"; HOLD=$2; shift 2 ;;
         --gps-off-at) need "$@"; GPS_OFF=$2; shift 2 ;;
+        --ev-fault) need "$@"; EV_FAULTS+=("$2"); shift 2 ;;
         *) usage "unknown argument '$1'" ;;
     esac
 done
@@ -120,6 +126,23 @@ if [[ -n $GPS_OFF ]]; then
     { [[ $GPS_OFF =~ $num ]] && awk -v e="$GPS_OFF" -v h="$HOLD" 'BEGIN { exit !(e < h) }'; } \
         || usage "--gps-off-at must be a number of seconds below --hold"
 fi
+sdec='^-?([1-9][0-9]*|0)(\.[0-9]+)?$'
+for f in "${EV_FAULTS[@]}"; do
+    (( EV )) || usage "--ev-fault needs --ev (the fault is injected by tools/slam_to_px4.py)"
+    case $f in
+        dt=*) [[ ${f#dt=} =~ $sdec ]] || usage "--ev-fault dt=MS: MS must be a number"
+              CONV_FAULT+=(--fault-dt-ms "${f#dt=}") ;;
+        rot=*) v=${f#rot=} ax=y
+               if [[ $v == *:* ]]; then ax=${v#*:} v=${v%%:*}; fi
+               { [[ $v =~ $sdec ]] && [[ $ax == [xyz] ]]; } || usage "--ev-fault rot=DEG[:x|y|z]"
+               CONV_FAULT+=(--fault-rot-deg "$v" --fault-rot-axis "$ax") ;;
+        drop=*) v=${f#drop=}
+                { [[ $v == *:* && ${v%%:*} =~ $num && ${v#*:} =~ $num ]] \
+                  && awk -v d="${v#*:}" 'BEGIN { exit !(d > 0) }'; } || usage "--ev-fault drop=AT:DUR (AT >= 0, DUR > 0 s)"
+                CONV_FAULT+=(--fault-drop "$v") ;;
+        *) usage "--ev-fault must be dt=MS, rot=DEG[:x|y|z] or drop=AT:DUR" ;;
+    esac
+done
 [[ $RUNS =~ ^[1-9][0-9]*$ ]] || usage "--runs must be a positive integer"
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || usage "--timeout must be a positive integer (s)"
 # plain positive decimals: they go into meta.json as JSON numbers
@@ -188,6 +211,7 @@ OUT=$(cd "$OUT" && pwd)
     echo "  \"timeout_s\": $TIMEOUT, \"side_m\": $SIDE, \"alt_m\": $ALT, \"nproc\": $(nproc), \"world\": \"$WORLD\", \"slam\": \"$SLAM\","
     echo "  \"ev\": $( ((EV)) && echo true || echo false ), \"ev_ctrl\": ${EV_CTRL:-null},"
     echo "  \"flight\": \"$([[ -n $HOLD ]] && echo hold || echo square)\", \"hold_s\": ${HOLD:-null}, \"gps_off_at_s\": ${GPS_OFF:-null},"
+    printf '  "ev_faults": ['; sep=; for f in "${EV_FAULTS[@]}"; do printf '%s"%s"' "$sep" "$f"; sep=", "; done; echo '],'
     echo "  \"px4_commit\": \"$(git -C "$PX4_BUILD/../.." rev-parse HEAD 2>/dev/null || printf unknown)\","
     echo "  \"world_origin\": [$HOME_LAT, $HOME_LON, $HOME_ALT], \"gz_sim\": \"$(gz sim --versions 2>/dev/null | head -1 || true)\""
     echo "}"
@@ -266,6 +290,7 @@ start_slam() {  # dir dom -> sets node_pg, srec_pg (in ACTIVE); 1 if either neve
     if (( EV )); then
         ( exec setsid env ROS_DOMAIN_ID="$dom" ROS_LOG_DIR="$d/roslog" python3 "$REPO/tools/slam_to_px4.py" \
             --mode "$SLAM" --csv "$s/ev_sent.csv" --stats "$s/ev_stats.json" --ready-file "$s/ev.ready" \
+            "${CONV_FAULT[@]}" \
             > "$s/ev.log" 2>&1 ) &
         conv_pg=$!; ACTIVE+=("$conv_pg")
     fi
