@@ -70,11 +70,15 @@
 #             the SLAM is EKF2's only horizontal aiding from then on.
 #             scripts/run_sitl_slam_ev_hold.sh runs this. Evaluation:
 #             tools/sitl_slam_hold_report.py.
-#   --ev-heading-sync DEG (step-21, needs --ev; default 1): passed to
+#   --ev-heading-sync DEG (step-21, needs --ev; default 2): passed to
 #             tools/slam_to_px4.py as --heading-sync-deg: once EKF yaw - vision
 #             yaw has moved DEG away from what EKF2 captured and is steady, the
 #             converter steps reset_counter so EKF2 captures the converged
 #             heading (step-17: a 6 deg error kept from the ground). 0 = off.
+#             2, not 1: with 1 the moving faults of step-21 (+100 ms) and the
+#             slow creep before step-17's square fired syncs on 1.0-1.4 deg
+#             changes, each a reset of EKF2's position after the GPS cut;
+#             the convergence itself is 4-6 deg.
 #   --hold-square AT:LEG:STICK (step-21, needs --hold; repeatable): AT s
 #             into the hold, four stick legs of LEG s at |STICK| (forward,
 #             right, back, left; 2 s centred between them; tools/
@@ -144,7 +148,7 @@ if [[ -n $HSYNC ]]; then
     (( EV )) || usage "--ev-heading-sync needs --ev"
     [[ $HSYNC =~ $num ]] || usage "--ev-heading-sync must be a number of degrees >= 0"
 fi
-HSYNC=${HSYNC:-1}
+HSYNC=${HSYNC:-2}
 for q in "${SQUARES[@]}"; do
     [[ -n $HOLD ]] || usage "--hold-square needs --hold"
     IFS=: read -r qa ql qs qx <<< "$q"
