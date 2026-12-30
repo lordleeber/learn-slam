@@ -2162,3 +2162,88 @@ ATE 是 SE(3)、5 次的中位數（最小～最大），單位 m。
 - EKF 垂直誤差約 0.2 m 的來源（真值與 EKF 的高度原點）沒釐清。
 - 沒有 GPU，即時倍率約 0.4；真的即時下的延遲沒量。只有一條航線、一個世界。
 - 工作站上的數字還沒量；`docs/step17.html` 的渲染沒有人眼看過。
+
+## step-18：關 GPS，只靠 SLAM 定點 60 秒（最終鏈路，2026-12-30）
+
+**機器**：和 step-17 同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、沒有 GPU，CPU Xeon @ 2.60GHz）。PX4 v1.17.0、ROS 2 Jazzy、ORB-SLAM3 v1.0、step-16 的有紋理世界、step-17 的轉換節點與參數。本段數字都在 `step-18` 分支上量。證據在 `/mnt/project-files/learn-slam/step18-evidence/`（不進 repo）。沒有裝新的套件、沒有改白名單。
+
+### 1. 關 GPS 的那一刻，EKF2 做什麼（讀 v1.17.0 `ev_pos_control.cpp`）
+
+- GPS 開著時，FRD 的視覺位置先用姿態誤差濾波器轉進 EKF 的座標，再走偏差估計器（`_ev_pos_b_est`，step-17）：融合的是「視覺減偏差」，變異數至少 0.5 m。
+- `param set EKF2_GPS_CTRL 0` 之後 `cs_gnss_pos` 變假，偏差估計器跟著停（`setFusionInactive`）。這個變化算成一次重設（`bias_estimator_change`），沒有 GPS 時重設就是 `resetHorizontalPositionTo(視覺)`：EKF 的水平位置直接跳到視覺的位置，之後視覺就是唯一的水平參考。
+- 之後 `reset_counter` 每變一次，也是直接重設位置（不再只是重設偏差）。Position 模式的設定點跟著 EKF 的位置重設平移（`delta_xy`），所以機體不會被拉去新的位置。
+- 高度參考：`EKF2_HGT_REF 1`（GPS）不能用了，EKF2 改用氣壓計（`cs_baro_hgt`）；航向一直是磁力計（`cs_mag_3d`）。10 次都是 100%。
+
+### 2. 怎麼量
+
+- `scripts/run_sitl_slam_ev_hold.sh`：`run_sitl_gps_square.sh --world arena --slam MODE --ev --hold 90 --gps-off-at 30` 的包裝。`--hold` 是這一步加的：飛行節點換成 step-5 的 `tools/px4_hold_flight.py`（offboard 起飛到 5 m、Position 模式、搖桿置中），`--gps-off-at 30` 在定點第 30 s 下 `param set EKF2_GPS_CTRL 0`（step-5 驗證過的飛行中關法；`failure gps off` 在 Gazebo Harmonic 沒有作用）。前 30 s 讓 SLAM 和 GPS 一起融合，量的是關 GPS 之後的 60 s。
+- `tools/sitl_slam_hold_report.py <batch>`：全部從 PX4 的 ULog。關 GPS 的時刻＝飛行節點記下的指令完成時刻，換到 PX4 的時間。漂移＝base_link 真值（step-17 的換法）離關 GPS 那一點的水平距離。EKF 的估計：`vehicle_local_position` 扣掉自己的重設（每次 `xy_reset_counter` 變的 `delta_xy`），比較「EKF 以為移了多少」和「真的移了多少」。
+- 兩批各 5 次：雙目（`out/s18_st`）、雙目＋IMU（`out/s18_si`）。10/10 成功，每次牆鐘 261～305 s，結束時沒有殘留程序。
+
+### 3. 試飛：雙目＋IMU 在懸停時一直初始化不了
+
+第一次試飛用雙目＋IMU（`out/s18_try1`）：定點成功，關 GPS 後 60 s 最大漂移 0.12 m；但 SLAM 在 60 s 內換了 20 次世界。節點的 log 每隔幾秒就是 `Not enough motion for initializing. Reseting...`、`TRACK: Reset map because local mapper set the bad imu flag`（`out/s18_si` 第 1 次的 log 裡這兩種訊息有 69 行）：ORB-SLAM3 的 IMU 初始化需要加速度的變化，起飛後直接懸停給不了，初始化一失敗就把整張地圖重設。換世界的間隔大多是 2.7 s，加上 0.1 s 內連兩次的重設。step-16、17 的方形航線有足夠的運動，所以沒有這個問題。
+
+因此腳本預設改用雙目（改預設前先改測試、先紅）；決策 2 的「整合用雙目＋IMU」沒有改，兩種模式都各跑 5 次。
+
+### 4. 結果（驗收）
+
+關 GPS 之後 60 s（每批 5 次的中位數，括號是 5 次的範圍）：
+
+| | 雙目 | 雙目＋IMU |
+|---|---|---|
+| 成功 | 5/5 | 5/5 |
+| 機體水平漂移 中位數 | **1.1 cm**（0.8～3.2） | **4.8 cm**（2.6～8.2） |
+| 機體水平漂移 最大 | **3.4 cm**（1.9～5.3） | **11.7 cm**（10.3～13.5） |
+| 結束時的漂移 | 1.1 cm（0.6～2.8） | 6.9 cm（1.6～12.3） |
+| EKF 以為的移動與真的移動之差 最大 | 1.4 cm（1.2～2.6） | 8.9 cm（8.3～10.8） |
+| `cs_ev_pos` 為真 | 100% | 100% |
+| GPS 旗標變假（指令後） | 0.03 s（0.02～0.13） | 0.03 s（0.02～0.23） |
+| 關 GPS 時 EKF 位置重設 | 1.3～5.3 cm | 0.11～2.3 m |
+| 窗內 SLAM 換世界 | 0 次 | 20 次（19～25） |
+| 外部視覺 innovation 中位數 | 3.2 mm | 5.1 mm |
+| 離開 Position 模式 | 0 次 | 0 次 |
+
+並列的上限與參考（都是最大漂移）：
+
+| | 最大水平漂移 | 量的範圍 |
+|---|---|---|
+| step-5 完美視覺，開機就關 GPS | 3.6～4.5 mm | 定點的 60 s（模型座標真值） |
+| step-5 完美視覺，飛行中關 GPS | 12.4 mm（1 次） | 定點的 60 s |
+| 這一步，關 GPS 之前（GPS＋SLAM 一起） | 雙目 5.7～8.7 cm、雙目＋IMU 5.5～9.7 cm | 定點開始到關 GPS 的 30 s |
+| 這一步，關 GPS 之後 | 雙目 1.9～5.3 cm、雙目＋IMU 10.3～13.5 cm | 60 s |
+| §0 暫定門檻 | 0.5 m | |
+
+- 雙目定點比「GPS＋SLAM」還穩：GPS 開著時視覺的變異數下限是 0.5 m，EKF 主要跟著 GPS（Gazebo 的 GPS 也有小雜訊）；關了之後 SLAM 的 3 mm 級 innovation 直接拿來定位。關 GPS 前的 30 s 從剛進 Position 模式算，可能也包含起飛的餘震（沒有分開量）。
+- 雙目＋IMU 每 2.7 s 左右換一次世界，EKF 的位置每次直接重設到新世界（最大一次跳 6.2 m），設定點跟著平移，機體幾乎不動，但每次都帶一點誤差進來（「EKF 以為的移動」差到 9 cm）。
+- 和 step-5 不完全同一把尺：step-5 的真值是模型座標、範圍從定點開始算；這裡是 base_link、從關 GPS 算。量級的差（mm 對 cm）不受影響。
+
+### 5. 門檻
+
+全部 10 次都在 0.5 m 以下，最大 0.135 m。基線沒有顯示 0.5 m 不合理，所以維持（ROADMAP §4 決策 6）：這裡的數字來自幾乎沒有雜訊的模擬（G10）、一個有紋理的世界、一個定點位置，用它收緊 §0 等於把模擬的理想寫進專案目標。要一條模擬回歸用的門檻可以另訂（例如雙目 0.1 m），還沒訂。
+
+### 6. 測試
+
+先紅後綠：`tests/test_run_sitl_slam_ev_hold.py`（用法錯誤、`--print-command` 的參數轉換、預設值）、`tests/test_run_sitl_gps_square.py` 的 `--hold`、`--gps-off-at` 用法錯誤、`tests/test_sitl_slam_hold_report.py`（關 GPS 時刻、扣掉 EKF 自己的重設含 8 位元繞回、從關 GPS 算的漂移、估計漂移誤差、門檻判定、一次壞的不拖累整批）。在 main 上跑這幾個新測試：14 failed、12 errors（證據 `01`；用法錯誤有幾條在 main 上也會因為「不認得的參數」回 2 而過，不算紅過）；分支上 56 passed（`02`）。預設改成雙目時先改測試，1 failed 再改腳本。
+
+### 踩坑（原本以為 → 實際）
+
+- **雙目＋IMU 在哪都比較好** → 懸停給不了 IMU 初始化需要的運動，ORB-SLAM3 每幾秒重設地圖；step-17 的方形航線沒有這個問題。
+- **關 GPS 時 EKF 會慢慢轉到視覺** → 是一次直接重設（偏差估計器停掉算成重設），0.1 s 內完成。
+- **位置重設會把機體拉過去** → Position 模式的設定點跟著 `delta_xy` 平移；雙目＋IMU 一次跳 6 m 也沒動。
+- **關 GPS 之後高度沒有參考** → EKF2 自己改用氣壓計（`EKF2_HGT_REF` 不用改）。
+
+### 驗收（ROADMAP step-18）
+
+| 標準 | 結果 |
+|---|---|
+| `scripts/run_sitl_slam_ev_hold.sh` 自動完成起飛、關 GPS（step-5 的方式）、Position 模式定點 60 秒、降落，連續 5 次 | 雙目 5/5、雙目＋IMU 5/5；沒有離開 Position 模式，GPS 旗標 0.02～0.23 s 內變假（§4） |
+| 水平漂移相對 Gazebo 真值的中位數與最大值記入基線，與 step-5 的完美視覺上限並列，和 0.5 m 比較 | §4、§5：雙目中位數 0.8～3.2 cm、最大 1.9～5.3 cm；雙目＋IMU 2.6～8.2 cm、10.3～13.5 cm；step-5 3.6～12.4 mm；全部 < 0.5 m，門檻維持 |
+
+### 沒驗到的
+
+- 只有一個定點位置、一個世界、一個高度（5 m），60 s；更長的定點、紋理少的地方、風都沒試。
+- 雙目＋IMU 在懸停前先做一段運動（讓 IMU 初始化成功）再關 GPS，沒有試。
+- step-17 的 6° 航向誤差在這裡沒有影響（定點不移動），但關 GPS 之後要移動時會有；沒有量。
+- Gazebo 的 GPS、磁力計、氣壓計都很乾淨；真實感測器下的數字沒有。
+- 沒有 GPU，即時倍率約 0.4；工作站上的數字還沒量；`docs/step18.html` 沒有人用瀏覽器看過。
