@@ -149,7 +149,7 @@ summary{cursor:pointer;font-weight:600}
 <tr><td><code>delta_xy</code></td><td>EKF 的位置重設時，PX4 公布的跳動量</td><td>§4：算 EKF 以為自己移了多少</td></tr>
 </table></div></div>
 
-<div class="box"><b>這一章停在哪個版本</b>step-18 的合併 commit <code>MERGE7</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout MERGE7</code>。</div>
+<div class="box"><b>這一章停在哪個版本</b>step-18 的合併 commit <code>dee684c</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout dee684c</code>。</div>
 
 <div class="box warn"><b>這一章的數字是在哪台機器量的</b>和 step-17 同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、沒有 GPU，Xeon @ 2.60GHz）。Gazebo 軟體算圖，即時倍率約 0.4。沒有裝新的套件。</div>
 
@@ -184,7 +184,7 @@ summary{cursor:pointer;font-weight:600}
 <figcaption>圖 18.1 — 一次飛行的四段。前 30 秒 GPS 和 SLAM 一起融合，讓 SLAM 先追一陣子；紅線那一刻關 GPS，量的是之後的 60 秒。</figcaption>
 </figure>
 <p>step-17 的 <code>run_sitl_gps_square.sh</code> 已經會起 SLAM、轉換節點、帶參數開機的 PX4。這一步讓它可以不飛方形、改飛 step-5 的定點，並在定點中下指令關 GPS：</p>
-<figure class="code" data-src="scripts/run_sitl_gps_square.sh" data-rev="WORKTREE"><figcaption><code>scripts/run_sitl_gps_square.sh:387–392</code>（工作目錄）— --hold 換成定點節點；--gps-off-at 加一個「定點第 T 秒執行的 PX4 指令」</figcaption><pre data-start="387" data-hl="390,392"><code>    local fly=("$REPO/tools/px4_square_flight.py" --out "$d/flight.json" --side "$SIDE" --alt "$ALT"
+<figure class="code" data-src="scripts/run_sitl_gps_square.sh" data-rev="dee684cda0358c096948e2a5d41e4d1109d70d81"><figcaption><code>scripts/run_sitl_gps_square.sh:387–392</code>（dee684c）— --hold 換成定點節點；--gps-off-at 加一個「定點第 T 秒執行的 PX4 指令」</figcaption><pre data-start="387" data-hl="390,392"><code>    local fly=("$REPO/tools/px4_square_flight.py" --out "$d/flight.json" --side "$SIDE" --alt "$ALT"
                --timeout "$TIMEOUT")
     if [[ -n $HOLD ]]; then
         fly=("$REPO/tools/px4_hold_flight.py" --out "$d/flight.json" --alt "$ALT" --hold "$HOLD"
@@ -192,7 +192,7 @@ summary{cursor:pointer;font-weight:600}
         [[ -z $GPS_OFF ]] || fly+=(--event "$GPS_OFF:param set EKF2_GPS_CTRL 0")
 </code></pre></figure>
 <p>關 GPS 用的是 step-5 驗證過的方法：<code>failure gps off</code> 在 Gazebo Harmonic 沒有人處理，<code>param set EKF2_GPS_CTRL 0</code> 才有效，而且不用重開。<code>run_sitl_slam_ev_hold.sh</code> 只是把這些選項組好：</p>
-<figure class="code" data-src="scripts/run_sitl_slam_ev_hold.sh" data-rev="WORKTREE"><figcaption><code>scripts/run_sitl_slam_ev_hold.sh:59–60</code>（工作目錄）— 定點總長＝SETTLE＋HOLD（預設 30＋60 秒），在第 SETTLE 秒關 GPS</figcaption><pre data-start="59" data-hl="60"><code>CMD=("$REPO/scripts/run_sitl_gps_square.sh" --sim gz --world arena --slam "$SLAM" --ev
+<figure class="code" data-src="scripts/run_sitl_slam_ev_hold.sh" data-rev="dee684cda0358c096948e2a5d41e4d1109d70d81"><figcaption><code>scripts/run_sitl_slam_ev_hold.sh:59–60</code>（dee684c）— 定點總長＝SETTLE＋HOLD（預設 30＋60 秒），在第 SETTLE 秒關 GPS</figcaption><pre data-start="59" data-hl="60"><code>CMD=("$REPO/scripts/run_sitl_gps_square.sh" --sim gz --world arena --slam "$SLAM" --ev
      --hold "$TOTAL" --gps-off-at "$SETTLE" --alt "$ALT" --runs "$RUNS" --timeout "$TIMEOUT" --out "$OUT")
 </code></pre></figure>
 
@@ -207,7 +207,7 @@ TRACK: Reset map because local mapper set the bad imu flag</pre></div>
 <li><b>機體漂移</b>（驗收要的）：base_link 真值離「關 GPS 那一刻的位置」的水平距離，取 60 秒裡的中位數與最大。關 GPS 的時刻用飛行節點記下的「指令做完」的時間，換到 PX4 的時鐘。</li>
 <li><b>EKF 以為自己移了多少</b>：<code>vehicle_local_position</code> 每次重設都會跳，PX4 會在 <code>delta_xy</code> 公布跳了多少；把這些跳動扣掉，才看得出 EKF 以為的移動和真的移動差多少。</li>
 </ul>
-<figure class="code" data-src="tools/sitl_slam_hold_report.py" data-rev="WORKTREE"><figcaption><code>tools/sitl_slam_hold_report.py:67–78</code>（工作目錄）— 計數器每變一次，就把那一次的跳動從之後所有的位置扣掉（計數器是 8 位元，會繞回）</figcaption><pre data-start="67" data-hl="77"><code>def without_resets(xy, reset_counter, delta_xy):
+<figure class="code" data-src="tools/sitl_slam_hold_report.py" data-rev="dee684cda0358c096948e2a5d41e4d1109d70d81"><figcaption><code>tools/sitl_slam_hold_report.py:67–78</code>（dee684c）— 計數器每變一次，就把那一次的跳動從之後所有的位置扣掉（計數器是 8 位元，會繞回）</figcaption><pre data-start="67" data-hl="77"><code>def without_resets(xy, reset_counter, delta_xy):
     """The estimate with its own resets taken out: at each step of the
     (8-bit, wrapping) reset counter, PX4 reports the jump in delta_xy, which
     holds until the next reset; subtract the jumps so far."""
