@@ -149,7 +149,7 @@ summary{cursor:pointer;font-weight:600}
 <tr><td>test ratio</td><td>innovation 平方除以它的容許變異數；超過 1 就拒收</td><td>§4：為什麼 EKF2 看不出幾公分的錯</td></tr>
 </table></div></div>
 
-<div class="box"><b>這一章停在哪個版本</b>step-19 的合併 commit <code>MERGE7</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout MERGE7</code>。</div>
+<div class="box"><b>這一章停在哪個版本</b>step-19 的合併 commit <code>752040f</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout 752040f</code>。</div>
 
 <div class="box warn"><b>這一章的數字是在哪台機器量的</b>和 step-17、18 同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、沒有 GPU）。Gazebo 軟體算圖，即時倍率約 0.4。沒有裝新的套件。</div>
 
@@ -162,7 +162,7 @@ summary{cursor:pointer;font-weight:600}
 
 <h2 id="s2">2. 在轉換節點裡製造錯誤</h2>
 <p>三種故障都加在 <code>slam_to_px4.py</code>，預設全關。外參錯誤的定義和 step-15 擾動 OpenVINS 時一樣：轉換節點以為相機繞機體某個軸多轉了幾度，相機中心不動。中斷時世界編號照樣追，恢復後如果 ORB-SLAM3 換過世界，<code>reset_counter</code> 不會漏加：</p>
-<figure class="code" data-src="tools/slam_to_px4.py" data-rev="WORKTREE"><figcaption><code>tools/slam_to_px4.py:194–203</code>（工作目錄）— 先追世界編號再判斷要不要丟；時間偏移只加在 timestamp_sample，偏成負的就不送</figcaption><pre data-start="194" data-hl="195,198"><code>        self.epoch = e
+<figure class="code" data-src="tools/slam_to_px4.py" data-rev="752040fe691d0315280a371279f57fe7001e983e"><figcaption><code>tools/slam_to_px4.py:194–203</code>（752040f）— 先追世界編號再判斷要不要丟；時間偏移只加在 timestamp_sample，偏成負的就不送</figcaption><pre data-start="194" data-hl="195,198"><code>        self.epoch = e
         if self.fault.dropped(stamp_ns):
             self.dropped += 1
             return None
@@ -271,7 +271,7 @@ xy_valid 最小值              1（1＝一直有效）</pre></div>
 <figcaption>圖 19.2 — 影像中斷前後 15 秒，3 次飛行裡機體離「中斷開始那一點」的水平距離。橘色條是 <code>cs_ev_pos</code> 為假的時間（3 次幾乎一樣），也就是 EKF2 只靠 IMU 推算的時間。</figcaption>
 </figure>
 <p>報告工具找視覺時間戳之間超過 0.5 秒的空檔，再看旗標和真值：</p>
-<figure class="code" data-src="tools/sitl_slam_hold_report.py" data-rev="WORKTREE"><figcaption><code>tools/sitl_slam_hold_report.py:158–176</code>（工作目錄）— 中斷開始後旗標何時變假、結束後何時回來、這段時間機體漂多遠</figcaption><pre data-start="158" data-hl="164"><code>def gap_response(gap, tf, ev_pos, tg, xy, after_s=5.0):
+<figure class="code" data-src="tools/sitl_slam_hold_report.py" data-rev="752040fe691d0315280a371279f57fe7001e983e"><figcaption><code>tools/sitl_slam_hold_report.py:158–176</code>（752040f）— 中斷開始後旗標何時變假、結束後何時回來、這段時間機體漂多遠</figcaption><pre data-start="158" data-hl="164"><code>def gap_response(gap, tf, ev_pos, tg, xy, after_s=5.0):
     """EKF2 and the vehicle around one vision gap (step-19): when cs_ev_pos
     went false after the gap began, when it came back after the gap ended,
     and how far the truth moved from the gap's start, during the gap and up
