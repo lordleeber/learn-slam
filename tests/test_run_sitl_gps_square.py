@@ -52,7 +52,16 @@ def go(*args, env=None, timeout=60):
                                   ["--ev-ctrl", "3", "--world", "arena", "--slam", "stereo"],
                                   ["--ev", "--ev-ctrl", "16", "--world", "arena", "--slam", "stereo"],
                                   ["--ev", "--ev-ctrl", "x", "--world", "arena", "--slam", "stereo"],
-                                  ["--ev", "--ev-ctrl", "--world", "arena", "--slam", "stereo"]])
+                                  ["--ev", "--ev-ctrl", "--world", "arena", "--slam", "stereo"],
+                                  # step-18: --hold flies the Position-mode hold (Gazebo's /clock)
+                                  ["--hold", "0"], ["--hold", "ten"], ["--hold"],
+                                  ["--hold", "30", "--sim", "sih"],
+                                  # --gps-off-at cuts the GPS fusion: only with --hold and --ev
+                                  ["--gps-off-at", "10"], ["--hold", "30", "--gps-off-at", "10"],
+                                  ["--hold", "30", "--gps-off-at", "30", "--ev", "--world", "arena",
+                                   "--slam", "stereo"],
+                                  ["--hold", "30", "--gps-off-at", "-1", "--ev", "--world", "arena",
+                                   "--slam", "stereo"]])
 def test_usage_errors(args, tmp_path):
     r = go(*args, "--out", str(tmp_path / "o"))
     assert r.returncode == 2, r.stdout + r.stderr

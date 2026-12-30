@@ -235,7 +235,8 @@ cd learn-slam</pre></div>
 <a class="card" href="step15.html"><b>Step 15　VIO 對照基線：OpenVINS</b>不用 ROS 讓 OpenVINS 在 EuRoC 上跑：V1_01 6.5 cm、V2_03 11.7 cm，每幀約 10 ms。再故意給它錯的標定（時間差 20 ms、安裝角差 2°）：線上標定開著時都撐住，關掉就發散。</a>
 <a class="card" href="step16.html"><b>Step 16　Gazebo 影像餵 ORB-SLAM3</b>step-4 的世界一片灰，ORB-SLAM3 什麼都看不到：加一個有紋理的世界，再修好設錯 22 倍的 IMU 雜訊。急速方形上 ATE 約 0.1 m，邊飛邊跑一樣準，位姿比影像晚約 0.1 秒。</a>
 <a class="card" href="step17.html"><b>Step 17　SLAM 位姿送進 EKF2</b>座標用 FRD、時間用影像那一刻、換世界就告訴 EKF2：10 次飛行全程融合。GPS 很準時融合沒有變好，雙目還讓 EKF 記住了起飛前 6° 的航向誤差。</a>
-<div class="card off"><b>Step 18　關 GPS，只靠 SLAM 定點</b>還沒寫</div>
+<a class="card" href="step18.html"><b>Step 18　關 GPS，只靠 SLAM 定點</b>最終鏈路：GPS 關掉後只靠雙目 SLAM 定點 60 秒，5 次最大漂移 1.9～5.3 cm，門檻 0.5 m 維持。雙目＋IMU 在懸停時連 IMU 初始化都做不起來。</a>
+<div class="card off"><b>Step 19　故障注入</b>還沒寫</div>
 </div>
 
 <nav class="book bottom"><span><a href="index.html">↑ 目錄</a></span><span class="off">← 沒有上一章</span><a href="step01.html">Step 1 →</a></nav>

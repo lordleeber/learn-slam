@@ -14,7 +14,8 @@
 #   3. ros2 bag record (MCAP) of the PX4 topics (and with gz the bridged
 #      stereo images, IMU, clock and truth pose);
 #   4. tools/px4_square_flight.py: offboard take-off to --alt, the square,
-#      NAV_LAND, ends when landed and disarmed (flight.json);
+#      NAV_LAND, ends when landed and disarmed (flight.json); with --hold,
+#      tools/px4_hold_flight.py instead (step-18, see below);
 #   5. the recorder gets SIGINT first (it closes the bag), then PX4, then the
 #      agent; each group must be gone (rule 8). A run not finished after
 #      --timeout s is stopped the same way (status timeout).
@@ -28,7 +29,7 @@
 # Usage: scripts/run_sitl_gps_square.sh [--sim gz|sih] [--runs N]
 #            [--timeout SECONDS] [--out DIR] [--side M] [--alt M]
 #            [--world default|arena] [--slam stereo|stereo_inertial]
-#            [--ev [--ev-ctrl N]]
+#            [--ev [--ev-ctrl N]] [--hold S [--gps-off-at T]]
 #   defaults: --sim gz --runs 3 --timeout 600 --out out/sitl_gps_square
 #             --side 20 --alt 5 --world default
 #   --world arena (step-16): sim/worlds/learn_slam_arena.sdf, PX4's default
@@ -59,6 +60,15 @@
 #             (<run>/px4_params.json; a wrong reboot parameter is a start
 #             failure). --ev-ctrl 0 keeps everything but the fusion: the
 #             control batch. Evaluation: tools/sitl_slam_ev_report.py.
+#   --hold S (step-18, needs --sim gz: the node runs on Gazebo's /clock):
+#             tools/px4_hold_flight.py instead of the square: offboard
+#             take-off to --alt, Position mode with centred sticks for S
+#             simulated seconds, NAV_LAND (--side is not used).
+#   --gps-off-at T (needs --hold and --ev; 0 <= T < S): T s into the hold
+#             `param set EKF2_GPS_CTRL 0`, step-5's verified in-flight cut;
+#             the SLAM is EKF2's only horizontal aiding from then on.
+#             scripts/run_sitl_slam_ev_hold.sh runs this. Evaluation:
+#             tools/sitl_slam_hold_report.py.
 #   --out must not hold an earlier batch.
 # Env: PX4_BUILD, XRCE_AGENT (see scripts/px4_env.sh), PX4_HOME_LAT/LON/ALT
 #      (PX4's own defaults if unset)
@@ -69,6 +79,7 @@ set -euo pipefail
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SIM=gz RUNS=3 TIMEOUT=600 OUT=$REPO/out/sitl_gps_square SIDE=20 ALT=5 WORLD=default SLAM= EV=0 EV_CTRL=
+HOLD= GPS_OFF=
 usage() { sed -n '/^# Usage:/,/^# Env:/p' "$0" >&2; echo "error: $*" >&2; exit 2; }
 die() { echo "ERROR: $*" >&2; exit 1; }
 need() { [[ $# -ge 2 && -n $2 ]] || usage "$1 needs a value"; }
@@ -84,6 +95,8 @@ while (($#)); do
         --slam) need "$@"; SLAM=$2; shift 2 ;;
         --ev) EV=1; shift ;;
         --ev-ctrl) need "$@"; EV_CTRL=$2; shift 2 ;;
+        --hold) need "$@"; HOLD=$2; shift 2 ;;
+        --gps-off-at) need "$@"; GPS_OFF=$2; shift 2 ;;
         *) usage "unknown argument '$1'" ;;
     esac
 done
@@ -96,6 +109,17 @@ case $SLAM in ""|stereo|stereo_inertial) ;; *) usage "--slam must be stereo or s
 [[ -z $EV_CTRL ]] || (( EV )) || usage "--ev-ctrl needs --ev"
 [[ -z $EV_CTRL ]] || { [[ $EV_CTRL =~ ^[0-9]+$ ]] && (( 10#$EV_CTRL <= 15 )); } || usage "--ev-ctrl must be 0-15"
 [[ -z $EV_CTRL ]] || EV_CTRL=$((10#$EV_CTRL))   # review: "03" would be no JSON number in meta.json
+num='^([1-9][0-9]*|0)(\.[0-9]+)?$'
+if [[ -n $HOLD ]]; then
+    { [[ $HOLD =~ $num ]] && awk -v h="$HOLD" 'BEGIN { exit !(h > 0) }'; } || usage "--hold must be a positive number (s)"
+    [[ $SIM == gz ]] || usage "--hold needs --sim gz (the hold node runs on Gazebo's /clock)"
+fi
+if [[ -n $GPS_OFF ]]; then
+    [[ -n $HOLD ]] || usage "--gps-off-at needs --hold"
+    (( EV )) || usage "--gps-off-at needs --ev (without the SLAM, EKF2 would have no horizontal aiding)"
+    { [[ $GPS_OFF =~ $num ]] && awk -v e="$GPS_OFF" -v h="$HOLD" 'BEGIN { exit !(e < h) }'; } \
+        || usage "--gps-off-at must be a number of seconds below --hold"
+fi
 [[ $RUNS =~ ^[1-9][0-9]*$ ]] || usage "--runs must be a positive integer"
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || usage "--timeout must be a positive integer (s)"
 # plain positive decimals: they go into meta.json as JSON numbers
@@ -163,6 +187,7 @@ OUT=$(cd "$OUT" && pwd)
     echo "  \"date_utc\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\", \"sim\": \"$SIM\", \"runs\": $RUNS,"
     echo "  \"timeout_s\": $TIMEOUT, \"side_m\": $SIDE, \"alt_m\": $ALT, \"nproc\": $(nproc), \"world\": \"$WORLD\", \"slam\": \"$SLAM\","
     echo "  \"ev\": $( ((EV)) && echo true || echo false ), \"ev_ctrl\": ${EV_CTRL:-null},"
+    echo "  \"flight\": \"$([[ -n $HOLD ]] && echo hold || echo square)\", \"hold_s\": ${HOLD:-null}, \"gps_off_at_s\": ${GPS_OFF:-null},"
     echo "  \"px4_commit\": \"$(git -C "$PX4_BUILD/../.." rev-parse HEAD 2>/dev/null || printf unknown)\","
     echo "  \"world_origin\": [$HOME_LAT, $HOME_LON, $HOME_ALT], \"gz_sim\": \"$(gz sim --versions 2>/dev/null | head -1 || true)\""
     echo "}"
@@ -359,8 +384,14 @@ run_one() {  # i
     ( exec setsid env ROS_DOMAIN_ID="$dom" ROS_LOG_DIR="$d/roslog" ros2 bag record -s mcap \
         -o "$d/bag" "${topics[@]}" > "$d/bag_record.log" 2>&1 ) &
     rec_pg=$!; ACTIVE+=("$rec_pg")
-    ( exec setsid env ROS_DOMAIN_ID="$dom" ROS_LOG_DIR="$d/roslog" python3 "$REPO/tools/px4_square_flight.py" \
-        --out "$d/flight.json" --side "$SIDE" --alt "$ALT" --timeout "$TIMEOUT" \
+    local fly=("$REPO/tools/px4_square_flight.py" --out "$d/flight.json" --side "$SIDE" --alt "$ALT"
+               --timeout "$TIMEOUT")
+    if [[ -n $HOLD ]]; then
+        fly=("$REPO/tools/px4_hold_flight.py" --out "$d/flight.json" --alt "$ALT" --hold "$HOLD"
+             --timeout "$TIMEOUT" --px4-bin "$PX4_BUILD/bin" --px4-cwd "$d/px4")
+        [[ -z $GPS_OFF ]] || fly+=(--event "$GPS_OFF:param set EKF2_GPS_CTRL 0")
+    fi
+    ( exec setsid env ROS_DOMAIN_ID="$dom" ROS_LOG_DIR="$d/roslog" python3 "${fly[@]}" \
         > "$d/flight.log" 2>&1 ) &
     flight_pg=$!; ACTIVE+=("$flight_pg")
     if [[ $started == no ]]; then status=start_failed; echo "  the simulator did not start (see $d)" >&2; fi

@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step 18：關 GPS，只靠 SLAM 定點</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* learn-slam book — shared styles (every chapter inlines this same file).
+   Dark only, desktop, 1080px. Palette after a metro map: each line colour is
+   one kind of actor, fixed for the whole book (see the legend on index.html). */
+:root{
+  color-scheme:dark;
+  --bg:#0e1116; --panel:#161b23; --panel2:#1c2330; --rule:#2a3342;
+  --ink:#e8ecf2; --muted:#9aa6b8; --dim:#6b778a;
+  --ours:#4d8dff;     /* our scripts and tools (blue line)          */
+  --third:#ffb400;    /* third-party programs: evo, CMake, git, curl */
+  --sys:#19c27a;      /* the machine: OS, apt packages, GPU driver   */
+  --ext:#ff5147;      /* outside sources: GitHub, ETH, PyPI          */
+  --ok:#19c27a; --bad:#ff5147; --key:#ffcf5c;
+  --mono:"JetBrains Mono","Noto Sans Mono",ui-monospace,monospace;
+  --sans:"Figtree","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.7 var(--sans);overflow-x:clip}
+.wrap{max-width:67.5rem;margin:0 auto;padding:0 1.25rem}
+a{color:#8fb6ff;text-underline-offset:3px}
+h1,h2,h3,h4{line-height:1.2;margin:2.2em 0 .6em}
+h1{font-size:46px;font-weight:800;line-height:1.05;margin:.3em 0 .4em}
+h2{font-size:30px;font-weight:800;padding-top:.6em;border-top:1px solid var(--rule)}
+h3{font-size:21px;font-weight:700}
+h4{font-size:17px;font-weight:700;color:var(--muted);margin-top:1.6em}
+p,li{margin:.5em 0}
+code{font-family:var(--mono);font-size:.88em;background:var(--panel2);padding:.08em .35em;border-radius:4px;overflow-wrap:anywhere}
+strong.ok{color:var(--ok)} strong.bad{color:var(--bad)} strong.key{color:var(--key)}
+
+/* top and bottom navigation */
+nav.book{display:flex;justify-content:space-between;gap:1rem;padding:14px 0;font-size:15px;border-bottom:1px solid var(--rule)}
+nav.book.bottom{border-bottom:0;border-top:1px solid var(--rule);margin-top:3rem}
+nav.book .off{color:var(--dim)}
+
+/* chapter head */
+.badge{display:inline-block;background:var(--ours);color:#fff;font-weight:800;font-size:14px;padding:3px 12px;border-radius:999px;margin-top:2.2rem}
+.lede{font-size:19px;color:#cfd6e2}
+.guide{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:1.4rem 0}
+.guide div{background:var(--panel);border-radius:10px;padding:14px 16px}
+.guide b{display:block;color:var(--muted);font-size:14px;font-weight:600;margin-bottom:4px}
+
+/* tables */
+.tw{overflow-x:auto;margin:1rem 0}
+table{border-collapse:collapse;width:100%;font-size:15.5px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--rule)}
+th{color:var(--muted);font-weight:600;font-size:14px}
+td.new{color:var(--ours);font-weight:700}
+
+/* boxes */
+.box{background:var(--panel);border-left:4px solid var(--ours);border-radius:0 10px 10px 0;padding:12px 18px;margin:1.2rem 0}
+.box.warn{border-left-color:var(--third)}
+.box.sim{border-left-color:var(--ext)}
+.box > b:first-child{display:block;margin-bottom:2px}
+
+/* command blocks vs output blocks: two different looks, one marker each */
+.cmd,.out{margin:1rem 0;border-radius:10px;overflow:hidden}
+.cmd .lab,.out .lab{font-size:13px;padding:5px 14px;color:var(--muted)}
+.cmd{background:#101a2c;border-left:4px solid var(--ours)}
+.cmd .lab::before{content:"貼上執行 · "; color:var(--ours);font-weight:700}
+.out{background:#0b0d11;border:1px solid var(--rule)}
+.out .lab::before{content:"輸出 · ";color:var(--third);font-weight:700}
+pre{margin:0;padding:12px 16px;overflow-x:auto;font:14px/1.55 var(--mono);color:#dfe5ee}
+.out pre{color:#c9d1dc}
+.n{display:inline-block;min-width:1.45em;height:1.45em;line-height:1.45em;text-align:center;border-radius:50%;background:var(--third);color:#111;font:700 12px var(--sans);margin-left:.4em}
+
+/* source excerpts */
+figure.code{margin:1.2rem 0;background:#0b0d11;border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+figure.code figcaption{font-size:13.5px;color:var(--muted);padding:6px 14px;border-bottom:1px solid var(--rule)}
+figure.code pre{padding:10px 0}
+figure.code .l{display:block;padding:0 16px 0 0}
+figure.code .l::before{content:attr(data-n);display:inline-block;width:3.4em;padding-right:1em;text-align:right;color:var(--dim);user-select:none}
+figure.code .l.hl{background:#1f2a3d;box-shadow:inset 3px 0 0 var(--ours)}
+figure.code .c{color:#7d8aa0}
+
+/* figures */
+figure.fig{margin:1.6rem 0;background:var(--panel);border-radius:12px;padding:14px;overflow-x:auto}
+figure.fig svg{width:100%;height:auto;display:block}
+figure.fig figcaption{font-size:14.5px;color:var(--muted);margin-top:8px}
+.s-box{fill:var(--panel2);stroke:var(--rule);stroke-width:1.5}
+.s-lbl{fill:var(--ink);font:13px var(--sans)}
+.s-sm{fill:var(--muted);font:11.5px var(--sans)}
+.s-mono{fill:var(--muted);font:11.5px var(--mono);font-variant-ligatures:none}
+.s-key{fill:var(--key);font:12.5px var(--mono);font-variant-ligatures:none}
+.s-ours{stroke:var(--ours)} .s-third{stroke:var(--third)} .s-sys{stroke:var(--sys)} .s-ext{stroke:var(--ext)}
+svg a{cursor:pointer} svg a:hover .s-box{stroke:var(--ink)}
+
+/* legend */
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14.5px;margin:.8rem 0}
+.legend span::before{content:"";display:inline-block;width:22px;height:5px;border-radius:3px;margin-right:7px;vertical-align:middle;background:var(--c)}
+
+/* common-mistakes grid */
+.mistakes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:1.2rem 0}
+.mistakes div{background:var(--panel);border-radius:10px;padding:14px 16px;font-size:15.5px}
+.mistakes h4{margin:0 0 6px;color:var(--ink);font-size:16px}
+.mistakes p{margin:.3em 0}
+.mistakes p b{color:var(--muted);font-weight:600}
+
+details{background:var(--panel);border-radius:10px;padding:10px 16px;margin:.6rem 0}
+summary{cursor:pointer;font-weight:600}
+
+/* index page */
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.card{display:block;background:var(--panel);border-radius:12px;padding:16px 18px;text-decoration:none;color:var(--ink);border-left:5px solid var(--ours)}
+.card.off{border-left-color:var(--rule);color:var(--dim)}
+.card b{display:block;font-size:18px;margin-bottom:4px}
+
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step17.html">← Step 17</a><span class="off">Step 19（還沒寫）→</span></nav>
+
+<span class="badge">Step 18</span>
+<h1>關 GPS，只靠 SLAM 定點 60 秒：最終鏈路</h1>
+<p class="lede">這是整個專案 §0 要的那條鏈：Gazebo 的雙目相機 → ORB-SLAM3 → 轉換節點 → uXRCE-DDS → PX4 的 EKF2，<strong class="key">GPS 關掉</strong>，Position 模式定點 60 秒，和 Gazebo 真值比水平漂移。step-17 已經讓 EKF2 融合 SLAM，這一步只多做兩件事：在飛行中把 GPS 的融合關掉，以及量關掉之後機體到底動了多少。雙目 5 次最大漂移 1.9～5.3 cm，遠低於 0.5 m 的門檻；但一開始想用的雙目＋IMU 在懸停時連 IMU 初始化都做不起來。</p>
+
+<h3>這一章動到的檔案</h3>
+<div class="tw"><table>
+<tr><th>小節</th><th>檔案</th><th>做什麼</th></tr>
+<tr><td><a href="#s2">§2</a></td><td class="new">scripts/run_sitl_slam_ev_hold.sh</td><td>最終鏈路的一鍵批次：step-17 的飛行腳本加上定點與關 GPS</td></tr>
+<tr><td><a href="#s2">§2</a></td><td>scripts/run_sitl_gps_square.sh</td><td><code>--hold</code>（換成定點飛行節點）、<code>--gps-off-at</code>（飛行中關 GPS）</td></tr>
+<tr><td><a href="#s4">§4</a>～<a href="#s6">§6</a></td><td class="new">tools/sitl_slam_hold_report.py</td><td>從 PX4 的 ULog 算關 GPS 之後的漂移、EKF 的估計、旗標</td></tr>
+<tr><td><a href="#s7">§7</a></td><td class="new">tests/test_run_sitl_slam_ev_hold.py、tests/test_sitl_slam_hold_report.py</td><td>腳本的參數、報告工具的每個算法</td></tr>
+<tr><td>—</td><td>ROADMAP.md、docs/baseline.md、README.md、CLAUDE.md</td><td>驗收與決策 6（門檻維持 0.5 m）、基線、進度、慣例</td></tr>
+</table></div>
+
+<div class="guide">
+<div><b>一句話</b>GPS 和 SLAM 一起起飛、定點 30 秒後 <code>param set EKF2_GPS_CTRL 0</code>，再只靠 SLAM 定點 60 秒：雙目 5/5、最大漂移 1.9～5.3 cm；雙目＋IMU 5/5、10.3～13.5 cm。step-5 的完美視覺是 3.6～12.4 mm。</div>
+<div><b>這一章的互動雙方</b>step-17 的整條鏈（ORB-SLAM3 節點 ⇄ <code>slam_to_px4.py</code> ⇄ EKF2）；step-5 的定點飛行節點下 PX4 shell 指令關 GPS。</div>
+<div><b>這一步不做</b>關 GPS 之後移動（step-17 的航向誤差會出現）；時間戳偏移、外參誤差、影像中斷（step-19）；真實感測器的雜訊。</div>
+</div>
+
+<div class="box"><b>先認識幾個名詞</b>
+<div class="tw"><table>
+<tr><th>名詞</th><th>是什麼</th><th>這一章為什麼碰到它</th></tr>
+<tr><td>Position 模式</td><td>PX4 的定點模式：搖桿置中就停在原地，靠 EKF 的水平位置</td><td>§2：驗收要的模式</td></tr>
+<tr><td><code>EKF2_GPS_CTRL</code></td><td>EKF2 融合 GPS 哪些量；0＝都不用</td><td>§1：step-5 驗證過可以在飛行中改</td></tr>
+<tr><td>偏差估計器</td><td>GPS 開著時，EKF2 把視覺當相對量融合，另外估它和 GPS 之間的位移</td><td>§1：關 GPS 時它會停掉</td></tr>
+<tr><td><code>delta_xy</code></td><td>EKF 的位置重設時，PX4 公布的跳動量</td><td>§4：算 EKF 以為自己移了多少</td></tr>
+</table></div></div>
+
+<div class="box"><b>這一章停在哪個版本</b>step-18 的合併 commit <code>MERGE7</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout MERGE7</code>。</div>
+
+<div class="box warn"><b>這一章的數字是在哪台機器量的</b>和 step-17 同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、沒有 GPU，Xeon @ 2.60GHz）。Gazebo 軟體算圖，即時倍率約 0.4。沒有裝新的套件。</div>
+
+<h2 id="s1">1. 關 GPS 的那一刻，EKF2 做什麼</h2>
+<p>先讀 v1.17.0 的 <code>ev_pos_control.cpp</code>。GPS 開著時，視覺位置走 step-17 說過的偏差估計器：EKF2 融合的是「視覺減偏差」，變異數至少 0.5 m，所以主要還是跟著 GPS。把 <code>EKF2_GPS_CTRL</code> 設成 0 之後：</p>
+<ul>
+<li><code>cs_gnss_pos</code> 變假，偏差估計器跟著停。程式把這個變化算成一次<b>重設</b>：沒有 GPS 時，重設就是把 EKF 的水平位置直接設成視覺的位置（<code>resetHorizontalPositionTo</code>）。從這一刻起，視覺就是唯一的水平參考。</li>
+<li>之後 <code>reset_counter</code> 每變一次，也是直接重設位置。Position 模式的設定點會跟著 EKF 的重設平移，所以機體不會被拉去新的地方。</li>
+<li>高度參考原本是 GPS（<code>EKF2_HGT_REF 1</code>），關掉後 EKF2 自己改用氣壓計；航向一直是磁力計。實飛 10 次，<code>cs_baro_hgt</code>、<code>cs_mag_3d</code> 都是 100%。</li>
+</ul>
+
+<h2 id="s2">2. 怎麼飛：起飛、定點、關 GPS、再定點 60 秒</h2>
+<figure>
+<svg viewBox="0 0 880 230" width="100%" role="img" aria-label="一次飛行的四段：offboard 起飛約 10 秒、Position 模式定點 30 秒時 GPS 和 SLAM 一起融合、關 GPS 之後只靠 SLAM 定點 60 秒、降落">
+<rect x="30.0" y="70" width="71.3" height="44" rx="6" fill="var(--muted)" opacity="0.35" stroke="var(--muted)" stroke-width="2"/>
+<text class="s-sm" x="65.7" y="97" text-anchor="middle">起飛</text>
+<rect x="101.3" y="70" width="213.9" height="44" rx="6" fill="var(--third)" opacity="0.35" stroke="var(--third)" stroke-width="2"/>
+<text class="s-sm" x="208.3" y="97" text-anchor="middle">定點：GPS＋SLAM（30 s）</text>
+<rect x="315.2" y="70" width="427.8" height="44" rx="6" fill="var(--ours)" opacity="0.35" stroke="var(--ours)" stroke-width="2"/>
+<text class="s-sm" x="529.1" y="97" text-anchor="middle">定點：只有 SLAM（量這 60 s）</text>
+<rect x="743.0" y="70" width="107.0" height="44" rx="6" fill="var(--muted)" opacity="0.35" stroke="var(--muted)" stroke-width="2"/>
+<text class="s-sm" x="796.5" y="97" text-anchor="middle">降落</text>
+<text class="s-sm" x="30.0" y="134" text-anchor="middle">0 s</text>
+<text class="s-sm" x="101.3" y="134" text-anchor="middle">10 s</text>
+<text class="s-sm" x="315.2" y="134" text-anchor="middle">40 s</text>
+<text class="s-sm" x="743.0" y="134" text-anchor="middle">100 s</text>
+<line x1="315.2" y1="40" x2="315.2" y2="118" stroke="var(--bad)" stroke-width="2.5"/>
+<text class="s-lbl" x="315.2" y="32" text-anchor="middle">param set EKF2_GPS_CTRL 0</text>
+<text class="s-sm" x="325.2" y="166">EKF2：視覺偏差估計器停掉 → 位置重設到視覺（0.02～0.23 s 內）</text>
+<text class="s-sm" x="440" y="206" text-anchor="middle">模擬時間，從起飛指令算；起飛約 10 s，降落沒有另外計時</text>
+</svg>
+<figcaption>圖 18.1 — 一次飛行的四段。前 30 秒 GPS 和 SLAM 一起融合，讓 SLAM 先追一陣子；紅線那一刻關 GPS，量的是之後的 60 秒。</figcaption>
+</figure>
+<p>step-17 的 <code>run_sitl_gps_square.sh</code> 已經會起 SLAM、轉換節點、帶參數開機的 PX4。這一步讓它可以不飛方形、改飛 step-5 的定點，並在定點中下指令關 GPS：</p>
+<figure class="code" data-src="scripts/run_sitl_gps_square.sh" data-rev="WORKTREE"><figcaption><code>scripts/run_sitl_gps_square.sh:387–392</code>（工作目錄）— --hold 換成定點節點；--gps-off-at 加一個「定點第 T 秒執行的 PX4 指令」</figcaption><pre data-start="387" data-hl="390,392"><code>    local fly=("$REPO/tools/px4_square_flight.py" --out "$d/flight.json" --side "$SIDE" --alt "$ALT"
+               --timeout "$TIMEOUT")
+    if [[ -n $HOLD ]]; then
+        fly=("$REPO/tools/px4_hold_flight.py" --out "$d/flight.json" --alt "$ALT" --hold "$HOLD"
+             --timeout "$TIMEOUT" --px4-bin "$PX4_BUILD/bin" --px4-cwd "$d/px4")
+        [[ -z $GPS_OFF ]] || fly+=(--event "$GPS_OFF:param set EKF2_GPS_CTRL 0")
+</code></pre></figure>
+<p>關 GPS 用的是 step-5 驗證過的方法：<code>failure gps off</code> 在 Gazebo Harmonic 沒有人處理，<code>param set EKF2_GPS_CTRL 0</code> 才有效，而且不用重開。<code>run_sitl_slam_ev_hold.sh</code> 只是把這些選項組好：</p>
+<figure class="code" data-src="scripts/run_sitl_slam_ev_hold.sh" data-rev="WORKTREE"><figcaption><code>scripts/run_sitl_slam_ev_hold.sh:59–60</code>（工作目錄）— 定點總長＝SETTLE＋HOLD（預設 30＋60 秒），在第 SETTLE 秒關 GPS</figcaption><pre data-start="59" data-hl="60"><code>CMD=("$REPO/scripts/run_sitl_gps_square.sh" --sim gz --world arena --slam "$SLAM" --ev
+     --hold "$TOTAL" --gps-off-at "$SETTLE" --alt "$ALT" --runs "$RUNS" --timeout "$TIMEOUT" --out "$OUT")
+</code></pre></figure>
+
+<h2 id="s3">3. 試飛：雙目＋IMU 在懸停時初始化不了</h2>
+<p>決策 2 說整合用雙目＋IMU，所以第一次試飛用它。定點成功了，關 GPS 後最大漂移 0.12 m；但報告說關 GPS 之後的 60 秒裡，SLAM 換了 20 次世界。翻節點的 log，每隔幾秒就是這兩行：</p>
+<div class="out"><div class="lab">雲端容器上實跑：out/s18_try1/run1/slam/node.log 的節錄</div><pre>Not enough motion for initializing. Reseting...
+TRACK: Reset map because local mapper set the bad imu flag</pre></div>
+<p>ORB-SLAM3 的 IMU 初始化要看到加速度的變化才解得出重力和偏差。step-16、17 飛的是方形，轉彎、加減速都有；這一步起飛後直接懸停，什麼變化都沒有，初始化一失敗就把整張地圖重設，換世界的間隔大多是 2.7 秒。所以腳本預設改成雙目（先改測試、紅了再改），雙目＋IMU 仍然跑一批對照，決策 2 本身沒有改。</p>
+
+<h2 id="s4">4. 怎麼量：從關 GPS 那一刻算</h2>
+<ul>
+<li><b>機體漂移</b>（驗收要的）：base_link 真值離「關 GPS 那一刻的位置」的水平距離，取 60 秒裡的中位數與最大。關 GPS 的時刻用飛行節點記下的「指令做完」的時間，換到 PX4 的時鐘。</li>
+<li><b>EKF 以為自己移了多少</b>：<code>vehicle_local_position</code> 每次重設都會跳，PX4 會在 <code>delta_xy</code> 公布跳了多少；把這些跳動扣掉，才看得出 EKF 以為的移動和真的移動差多少。</li>
+</ul>
+<figure class="code" data-src="tools/sitl_slam_hold_report.py" data-rev="WORKTREE"><figcaption><code>tools/sitl_slam_hold_report.py:67–78</code>（工作目錄）— 計數器每變一次，就把那一次的跳動從之後所有的位置扣掉（計數器是 8 位元，會繞回）</figcaption><pre data-start="67" data-hl="77"><code>def without_resets(xy, reset_counter, delta_xy):
+    """The estimate with its own resets taken out: at each step of the
+    (8-bit, wrapping) reset counter, PX4 reports the jump in delta_xy, which
+    holds until the next reset; subtract the jumps so far."""
+    xy = np.asarray(xy, float)
+    rc = np.asarray(reset_counter).astype(int)
+    dxy = np.asarray(delta_xy, float)
+    jump = np.zeros_like(xy)
+    steps = np.flatnonzero(np.diff(rc) != 0) + 1
+    for i in steps:
+        jump[i:] += dxy[i]
+    return xy - jump
+</code></pre></figure>
+
+<h2 id="s5">5. 結果：兩種模式各 5 次</h2>
+<div class="out"><div class="lab">雲端容器上實跑：tools/sitl_slam_hold_report.py 的 hold_report.json（每批 5 次的中位數，括號是 5 次的範圍），用 step18_table.py 排成幾行</div><pre>關 GPS 之後 60 s             雙目                      雙目＋IMU
+成功                        5/5                       5/5
+漂移 中位數 [cm]               1.1（0.8～3.2）              4.8（2.6～8.2）
+漂移 最大 [cm]                3.4（1.9～5.3）              11.7（10.3～13.5）
+EKF 以為的移動之差 最大 [cm]       1.4（1.2～2.6）              8.9（8.3～10.8）
+cs_ev_pos 為真              100%                      100%
+窗內 SLAM 換世界 [次]           0（0～0）                    20（19～25）
+離開 Position 模式 [次]        0                         0
+最大漂移對 0.5 m               5.3 cm，低於                 13.5 cm，低於</pre></div>
+<figure>
+<svg viewBox="0 0 720 340" width="100%" role="img" aria-label="關 GPS 之後 60 秒，每次飛行的機體離關 GPS 那一點的水平距離：雙目 5 次都在幾公分內，雙目加 IMU 較大">
+<line x1="70" y1="280.0" x2="700" y2="280.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="284.0" text-anchor="end">0 cm</text>
+<line x1="70" y1="201.9" x2="700" y2="201.9" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="205.9" text-anchor="end">5 cm</text>
+<line x1="70" y1="123.8" x2="700" y2="123.8" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="127.8" text-anchor="end">10 cm</text>
+<line x1="70" y1="45.6" x2="700" y2="45.6" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="49.6" text-anchor="end">15 cm</text>
+<text class="s-sm" x="70.0" y="298" text-anchor="middle">0 s</text>
+<text class="s-sm" x="175.0" y="298" text-anchor="middle">10 s</text>
+<text class="s-sm" x="280.0" y="298" text-anchor="middle">20 s</text>
+<text class="s-sm" x="385.0" y="298" text-anchor="middle">30 s</text>
+<text class="s-sm" x="490.0" y="298" text-anchor="middle">40 s</text>
+<text class="s-sm" x="595.0" y="298" text-anchor="middle">50 s</text>
+<text class="s-sm" x="700.0" y="298" text-anchor="middle">60 s</text>
+<text class="s-sm" x="385" y="318" text-anchor="middle">關 GPS 之後的時間</text>
+<polyline points="70.0,280.0 75.2,274.5 80.5,270.8 85.8,265.0 91.0,253.3 96.2,242.1 101.5,234.5 106.8,228.1 112.0,225.5 117.2,228.6 122.5,238.4 127.8,250.3 133.0,256.2 138.2,247.2 143.5,232.6 148.8,221.4 154.0,209.2 159.2,191.2 164.5,169.4 169.8,149.6 175.0,134.4 180.2,129.8 185.5,154.9 190.8,209.4 196.0,269.2 201.2,244.3 206.5,242.9 211.8,273.4 217.0,214.8 222.2,142.4 227.5,100.8 232.8,105.2 238.0,143.1 243.2,193.4 248.5,236.5 253.8,251.5 259.0,231.4 264.2,211.7 269.5,210.4 274.8,217.2 280.0,216.8 285.2,206.9 290.5,198.5 295.8,207.5 301.0,228.7 306.2,226.0 311.5,201.6 316.8,189.5 322.0,202.5 327.2,236.5 332.5,257.6 337.8,236.2 343.0,225.1 348.2,226.7 353.5,226.9 358.8,215.8 364.0,203.4 369.2,195.8 374.5,193.7 379.8,194.8 385.0,194.9 390.2,198.7 395.5,208.6 400.8,219.8 406.0,225.7 411.2,223.6 416.5,219.1 421.8,216.5 427.0,215.5 432.2,213.6 437.5,209.0 442.8,201.7 448.0,194.1 453.2,188.8 458.5,186.9 463.8,186.9 469.0,186.9 474.3,187.0 479.5,190.5 484.8,200.2 490.0,215.3 495.2,229.9 500.5,234.8 505.8,228.2 511.0,217.9 516.2,205.6 521.5,190.2 526.8,176.5 532.0,173.8 537.2,185.1 542.5,201.7 547.8,215.4 553.0,226.4 558.2,231.7 563.5,227.8 568.8,218.5 574.0,209.1 579.2,208.2 584.5,214.9 589.8,222.8 595.0,226.0 600.2,222.6 605.5,216.0 610.8,213.9 616.0,218.0 621.2,225.1 626.5,229.8 631.8,226.3 637.0,222.5 642.2,224.4 647.5,228.8 652.8,234.8 658.0,245.6 663.2,256.3 668.5,263.7 673.8,266.6 679.0,265.5 684.2,262.2 689.5,260.4 694.8,260.4 700.0,255.2" fill="none" stroke="var(--third)" stroke-width="1.6" opacity="0.85" stroke-dasharray="5 3"/>
+<polyline points="70.0,280.0 75.2,249.4 80.5,227.8 85.8,222.1 91.0,234.8 96.2,257.7 101.5,247.6 106.8,227.9 112.0,224.1 117.2,226.3 122.5,212.2 127.8,197.0 133.0,203.6 138.2,230.5 143.5,251.2 148.8,250.6 154.0,245.9 159.2,242.3 164.5,247.3 169.8,261.0 175.0,268.6 180.2,267.8 185.5,268.2 190.8,266.4 196.0,263.4 201.2,257.7 206.5,248.7 211.8,238.9 217.0,228.5 222.2,215.7 227.5,205.0 232.8,202.4 238.0,204.9 243.2,208.0 248.5,213.3 253.8,230.1 259.0,248.3 264.2,197.5 269.5,119.2 274.8,73.7 280.0,81.6 285.2,127.6 290.5,183.4 295.8,226.8 301.0,246.8 306.2,250.3 311.5,243.4 316.8,230.4 322.0,213.8 327.2,196.5 332.5,181.0 337.8,177.8 343.0,194.7 348.2,212.3 353.5,219.2 358.8,218.8 364.0,213.0 369.2,206.0 374.5,195.5 379.8,184.7 385.0,180.2 390.2,187.0 395.5,210.4 400.8,240.4 406.0,256.7 411.2,236.9 416.5,203.5 421.8,180.2 427.0,182.0 432.2,203.7 437.5,226.6 442.8,237.5 448.0,236.2 453.2,222.7 458.5,202.1 463.8,189.4 469.0,188.5 474.3,195.4 479.5,206.4 484.8,221.4 490.0,231.7 495.2,225.7 500.5,211.2 505.8,196.2 511.0,188.3 516.2,188.4 521.5,198.0 526.8,209.2 532.0,216.2 537.2,223.7 542.5,200.7 547.8,163.1 553.0,148.7 558.2,160.0 563.5,177.5 568.8,183.9 574.0,182.8 579.2,184.9 584.5,188.6 589.8,187.1 595.0,181.8 600.2,177.9 605.5,176.8 610.8,177.6 616.0,179.1 621.2,181.7 626.5,184.5 631.8,187.5 637.0,192.2 642.2,196.3 647.5,197.6 652.8,196.8 658.0,190.7 663.2,179.4 668.5,169.4 673.8,168.7 679.0,176.6 684.2,180.4 689.5,174.3 694.8,166.5 700.0,171.3" fill="none" stroke="var(--third)" stroke-width="1.6" opacity="0.85" stroke-dasharray="5 3"/>
+<polyline points="70.0,280.0 75.2,267.9 80.5,256.2 85.8,240.9 91.0,218.2 96.2,157.6 101.5,109.2 106.8,104.5 112.0,135.7 117.2,180.6 122.5,219.4 127.8,240.9 133.0,234.4 138.2,217.4 143.5,204.1 148.8,193.3 154.0,186.2 159.2,187.1 164.5,197.0 169.8,214.2 175.0,230.2 180.2,236.7 185.5,229.8 190.8,213.2 196.0,194.5 201.2,179.5 206.5,171.6 211.8,170.0 217.0,173.0 222.2,179.3 227.5,189.8 232.8,208.1 238.0,228.3 243.2,238.0 248.5,220.6 253.8,185.8 259.0,155.5 264.2,145.8 269.5,161.5 274.8,194.8 280.0,223.3 285.2,226.6 290.5,226.3 295.8,236.1 301.0,228.4 306.2,180.7 311.5,130.9 316.8,103.9 322.0,107.4 327.2,139.1 332.5,171.9 337.8,157.6 343.0,130.0 348.2,127.0 353.5,138.8 358.8,144.6 364.0,141.3 369.2,136.6 374.5,130.5 379.8,124.1 385.0,123.7 390.2,131.2 395.5,143.9 400.8,160.3 406.0,177.0 411.2,185.7 416.5,182.4 421.8,174.5 427.0,165.8 432.2,153.4 437.5,136.8 442.8,123.2 448.0,121.6 453.2,133.0 458.5,151.7 463.8,169.5 469.0,175.3 474.3,166.1 479.5,151.7 484.8,140.5 490.0,135.1 495.2,136.6 500.5,142.1 505.8,146.0 511.0,147.1 516.2,146.2 521.5,144.2 526.8,142.2 532.0,142.7 537.2,147.6 542.5,156.9 547.8,167.8 553.0,175.5 558.2,171.7 563.5,158.2 568.8,142.4 574.0,126.5 579.2,113.1 584.5,108.4 589.8,112.5 595.0,121.8 600.2,133.2 605.5,146.2 610.8,155.6 616.0,154.2 621.2,143.0 626.5,127.2 631.8,116.0 637.0,113.2 642.2,116.6 647.5,121.3 652.8,123.4 658.0,128.8 663.2,135.5 668.5,140.1 673.8,140.0 679.0,135.8 684.2,127.3 689.5,115.6 694.8,102.6 700.0,91.3" fill="none" stroke="var(--third)" stroke-width="1.6" opacity="0.85" stroke-dasharray="5 3"/>
+<polyline points="70.0,280.0 75.2,276.2 80.5,271.1 85.8,257.8 91.0,250.7 96.2,254.7 101.5,252.0 106.8,232.3 112.0,232.6 117.2,251.7 122.5,239.8 127.8,207.5 133.0,186.4 138.2,189.1 143.5,215.4 148.8,254.6 154.0,261.6 159.2,235.0 164.5,226.7 169.8,235.8 175.0,230.3 180.2,210.2 185.5,198.5 190.8,198.0 196.0,205.1 201.2,217.6 206.5,229.9 211.8,237.9 217.0,237.7 222.2,232.0 227.5,222.9 232.8,216.0 238.0,212.8 243.2,218.2 248.5,230.7 253.8,233.7 259.0,221.5 264.2,191.5 269.5,149.3 274.8,123.8 280.0,130.2 285.2,157.0 290.5,188.6 295.8,215.7 301.0,230.9 306.2,227.1 311.5,214.6 316.8,202.6 322.0,196.0 327.2,196.1 332.5,199.4 337.8,200.9 343.0,199.3 348.2,190.9 353.5,179.2 358.8,173.7 364.0,174.9 369.2,178.2 374.5,181.0 379.8,186.5 385.0,191.7 390.2,193.4 395.5,194.0 400.8,198.6 406.0,206.9 411.2,206.5 416.5,199.4 421.8,190.8 427.0,186.2 432.2,188.2 437.5,191.2 442.8,185.0 448.0,169.0 453.2,149.1 458.5,128.4 463.8,117.0 469.0,121.6 474.3,139.0 479.5,163.4 484.8,186.4 490.0,194.7 495.2,183.4 500.5,160.6 505.8,141.6 511.0,132.6 516.2,126.6 521.5,118.5 526.8,111.2 532.0,111.3 537.2,118.9 542.5,130.8 547.8,143.5 553.0,153.6 558.2,157.4 563.5,154.4 568.8,147.6 574.0,141.6 579.2,140.4 584.5,144.2 589.8,150.8 595.0,159.7 600.2,170.0 605.5,176.9 610.8,177.3 616.0,171.7 621.2,159.8 626.5,143.6 631.8,125.4 637.0,110.4 642.2,107.2 647.5,124.4 652.8,156.3 658.0,191.5 663.2,220.2 668.5,233.7 673.8,231.6 679.0,215.3 684.2,185.7 689.5,156.6 694.8,137.5 700.0,131.2" fill="none" stroke="var(--third)" stroke-width="1.6" opacity="0.85" stroke-dasharray="5 3"/>
+<polyline points="70.0,280.0 75.2,268.4 80.5,248.9 85.8,228.4 91.0,210.3 96.2,188.5 101.5,160.6 106.8,139.9 112.0,136.1 117.2,144.3 122.5,154.0 127.8,160.3 133.0,167.6 138.2,191.5 143.5,238.3 148.8,260.3 154.0,203.9 159.2,174.3 164.5,195.3 169.8,244.4 175.0,220.0 180.2,178.5 185.5,166.2 190.8,183.5 196.0,214.5 201.2,229.7 206.5,228.6 211.8,232.8 217.0,236.9 222.2,233.1 227.5,227.5 232.8,232.2 238.0,249.0 243.2,266.2 248.5,266.8 253.8,264.2 259.0,264.7 264.2,263.2 269.5,257.3 274.8,253.6 280.0,250.2 285.2,245.4 290.5,242.1 295.8,241.5 301.0,240.8 306.2,242.1 311.5,250.0 316.8,264.2 322.0,274.1 327.2,259.5 332.5,244.3 337.8,232.1 343.0,220.4 348.2,220.1 353.5,241.9 358.8,269.2 364.0,265.3 369.2,254.8 374.5,247.4 379.8,242.6 385.0,239.9 390.2,236.7 395.5,228.0 400.8,218.2 406.0,219.2 411.2,238.3 416.5,258.3 421.8,253.0 427.0,242.7 432.2,245.0 437.5,253.8 442.8,242.8 448.0,229.0 453.2,235.4 458.5,255.7 463.8,265.3 469.0,261.4 474.3,262.8 479.5,265.7 484.8,264.2 490.0,262.5 495.2,266.6 500.5,267.7 505.8,266.6 511.0,269.8 516.2,273.1 521.5,266.7 526.8,257.1 532.0,251.7 537.2,253.9 542.5,260.3 547.8,263.1 553.0,258.5 558.2,255.3 563.5,263.6 568.8,273.6 574.0,268.1 579.2,234.2 584.5,174.1 589.8,136.7 595.0,138.1 600.2,168.9 605.5,210.0 610.8,237.0 616.0,235.7 621.2,222.0 626.5,203.6 631.8,188.6 637.0,188.1 642.2,201.6 647.5,215.5 652.8,205.3 658.0,174.3 663.2,162.0 668.5,197.3 673.8,219.6 679.0,161.6 684.2,122.2 689.5,126.8 694.8,162.7 700.0,209.9" fill="none" stroke="var(--third)" stroke-width="1.6" opacity="0.85" stroke-dasharray="5 3"/>
+<polyline points="70.0,280.0 75.2,259.0 80.5,252.2 85.8,258.2 91.0,267.8 96.2,273.2 101.5,269.4 106.8,263.1 112.0,260.2 117.2,261.8 122.5,265.0 127.8,266.8 133.0,266.2 138.2,262.0 143.5,255.5 148.8,251.0 154.0,255.3 159.2,266.1 164.5,275.7 169.8,278.2 175.0,276.2 180.2,270.2 185.5,267.6 190.8,269.0 196.0,271.0 201.2,270.2 206.5,267.5 211.8,263.3 217.0,260.6 222.2,264.0 227.5,269.9 232.8,275.1 238.0,274.7 243.2,272.9 248.5,275.4 253.8,271.7 259.0,260.8 264.2,253.8 269.5,255.7 274.8,263.3 280.0,270.4 285.2,270.9 290.5,265.6 295.8,259.5 301.0,256.7 306.2,257.9 311.5,259.6 316.8,260.7 322.0,265.9 327.2,271.2 332.5,259.2 337.8,247.2 343.0,243.6 348.2,250.5 353.5,263.5 358.8,274.3 364.0,272.0 369.2,266.5 374.5,263.3 379.8,262.9 385.0,265.8 390.2,269.7 395.5,274.4 400.8,277.1 406.0,273.9 411.2,264.6 416.5,253.9 421.8,246.4 427.0,246.4 432.2,253.8 437.5,262.9 442.8,267.7 448.0,268.2 453.2,265.6 458.5,262.7 463.8,261.1 469.0,261.0 474.3,260.8 479.5,260.6 484.8,263.8 490.0,264.0 495.2,254.0 500.5,246.5 505.8,247.0 511.0,250.0 516.2,251.2 521.5,255.3 526.8,262.4 532.0,267.3 537.2,268.4 542.5,266.7 547.8,262.5 553.0,257.6 558.2,256.0 563.5,255.7 568.8,245.1 574.0,231.5 579.2,227.2 584.5,230.6 589.8,242.1 595.0,256.3 600.2,268.9 605.5,273.9 610.8,266.5 616.0,256.6 621.2,248.3 626.5,245.0 631.8,250.7 637.0,259.6 642.2,263.1 647.5,267.1 652.8,270.9 658.0,267.3 663.2,258.6 668.5,249.8 673.8,245.6 679.0,249.7 684.2,258.6 689.5,264.4 694.8,265.8 700.0,266.2" fill="none" stroke="var(--ours)" stroke-width="1.6" opacity="0.85"/>
+<polyline points="70.0,280.0 75.2,257.3 80.5,229.1 85.8,205.3 91.0,196.5 96.2,202.1 101.5,211.4 106.8,218.7 112.0,223.1 117.2,226.1 122.5,231.7 127.8,238.3 133.0,239.7 138.2,237.6 143.5,234.7 148.8,228.6 154.0,219.5 159.2,214.2 164.5,217.2 169.8,226.8 175.0,235.2 180.2,236.9 185.5,236.0 190.8,231.9 196.0,220.2 201.2,207.1 206.5,204.6 211.8,213.7 217.0,227.6 222.2,240.2 227.5,245.4 232.8,241.7 238.0,236.6 243.2,233.9 248.5,230.2 253.8,228.0 259.0,228.2 264.2,227.3 269.5,225.3 274.8,224.9 280.0,222.0 285.2,220.5 290.5,223.9 295.8,228.5 301.0,233.1 306.2,237.3 311.5,239.9 316.8,241.7 322.0,243.6 327.2,242.3 332.5,236.2 337.8,229.0 343.0,225.7 348.2,227.7 353.5,231.6 358.8,235.6 364.0,239.0 369.2,240.3 374.5,240.9 379.8,243.9 385.0,247.8 390.2,250.1 395.5,249.5 400.8,244.4 406.0,234.9 411.2,222.5 416.5,209.6 421.8,201.1 427.0,202.9 432.2,213.5 437.5,223.3 442.8,226.4 448.0,227.1 453.2,229.6 458.5,233.0 463.8,234.3 469.0,231.7 474.3,229.3 479.5,230.1 484.8,233.1 490.0,235.4 495.2,236.1 500.5,235.2 505.8,231.5 511.0,224.4 516.2,218.5 521.5,220.5 526.8,229.7 532.0,240.2 537.2,245.7 542.5,245.0 547.8,240.0 553.0,232.1 558.2,224.1 563.5,220.1 568.8,220.6 574.0,222.4 579.2,225.0 584.5,229.8 589.8,239.7 595.0,248.4 600.2,250.5 605.5,246.4 610.8,239.6 616.0,232.8 621.2,229.3 626.5,229.9 631.8,231.9 637.0,231.5 642.2,229.4 647.5,228.7 652.8,230.8 658.0,231.0 663.2,225.2 668.5,216.8 673.8,213.2 679.0,217.0 684.2,222.4 689.5,227.0 694.8,231.5 700.0,235.8" fill="none" stroke="var(--ours)" stroke-width="1.6" opacity="0.85"/>
+<polyline points="70.0,280.0 75.2,272.6 80.5,272.7 85.8,276.4 91.0,272.5 96.2,266.4 101.5,260.2 106.8,254.1 112.0,250.3 117.2,250.2 122.5,253.1 127.8,258.2 133.0,264.0 138.2,267.6 143.5,266.9 148.8,265.9 154.0,266.3 159.2,269.2 164.5,273.4 169.8,272.9 175.0,267.8 180.2,264.3 185.5,264.4 190.8,266.3 196.0,267.1 201.2,266.5 206.5,264.7 211.8,262.2 217.0,259.2 222.2,257.3 227.5,257.5 232.8,258.5 238.0,259.1 243.2,258.6 248.5,259.1 253.8,261.4 259.0,261.8 264.2,261.6 269.5,262.5 274.8,263.0 280.0,263.4 285.2,264.0 290.5,261.0 295.8,257.1 301.0,256.1 306.2,259.1 311.5,265.0 316.8,270.6 322.0,271.1 327.2,264.7 332.5,254.4 337.8,246.8 343.0,248.0 348.2,254.1 353.5,258.3 358.8,260.7 364.0,265.8 369.2,271.2 374.5,269.9 379.8,266.2 385.0,264.2 390.2,266.4 395.5,267.2 400.8,262.4 406.0,260.4 411.2,262.2 416.5,264.0 421.8,264.0 427.0,261.5 432.2,257.9 437.5,255.6 442.8,254.1 448.0,253.2 453.2,255.2 458.5,259.9 463.8,264.0 469.0,265.2 474.3,265.0 479.5,267.2 484.8,271.6 490.0,275.8 495.2,275.9 500.5,274.4 505.8,272.4 511.0,268.7 516.2,263.0 521.5,258.6 526.8,258.1 532.0,260.0 537.2,261.5 542.5,262.4 547.8,264.9 553.0,266.5 558.2,266.3 563.5,265.0 568.8,262.8 574.0,260.9 579.2,258.2 584.5,256.2 589.8,258.5 595.0,264.7 600.2,269.6 605.5,269.1 610.8,264.8 616.0,262.9 621.2,263.7 626.5,263.4 631.8,263.2 637.0,262.9 642.2,260.4 647.5,258.2 652.8,255.9 658.0,254.2 663.2,256.0 668.5,258.5 673.8,259.1 679.0,260.5 684.2,260.1 689.5,258.7 694.8,258.3 700.0,261.2" fill="none" stroke="var(--ours)" stroke-width="1.6" opacity="0.85"/>
+<polyline points="70.0,280.0 75.2,272.8 80.5,259.8 85.8,238.5 91.0,222.4 96.2,215.6 101.5,213.0 106.8,213.2 112.0,221.0 117.2,231.1 122.5,238.7 127.8,243.7 133.0,246.8 138.2,248.2 143.5,248.3 148.8,243.7 154.0,237.3 159.2,232.7 164.5,231.2 169.8,233.5 175.0,237.0 180.2,238.9 185.5,239.3 190.8,239.9 196.0,242.7 201.2,244.3 206.5,242.2 211.8,237.9 217.0,232.1 222.2,227.5 227.5,228.4 232.8,231.2 238.0,231.7 243.2,232.5 248.5,235.8 253.8,240.3 259.0,242.7 264.2,243.8 269.5,247.0 274.8,249.5 280.0,249.7 285.2,247.7 290.5,244.8 295.8,241.5 301.0,236.8 306.2,230.3 311.5,225.6 316.8,225.9 322.0,227.8 327.2,230.2 332.5,234.4 337.8,236.5 343.0,237.2 348.2,237.0 353.5,236.6 358.8,234.5 364.0,229.4 369.2,225.5 374.5,224.8 379.8,225.7 385.0,226.9 390.2,228.1 395.5,228.8 400.8,229.3 406.0,230.5 411.2,231.7 416.5,233.3 421.8,235.9 427.0,238.7 432.2,240.6 437.5,240.5 442.8,239.7 448.0,240.1 453.2,241.9 458.5,240.7 463.8,236.1 469.0,230.6 474.3,225.9 479.5,223.6 484.8,224.3 490.0,226.1 495.2,228.7 500.5,233.1 505.8,238.6 511.0,240.1 516.2,237.2 521.5,233.0 526.8,230.0 532.0,228.0 537.2,225.8 542.5,227.2 547.8,233.1 553.0,239.9 558.2,244.3 563.5,247.3 568.8,250.1 574.0,247.6 579.2,238.7 584.5,225.2 589.8,215.1 595.0,214.2 600.2,220.5 605.5,227.9 610.8,231.9 616.0,233.5 621.2,233.1 626.5,232.2 631.8,234.2 637.0,240.2 642.2,245.8 647.5,247.0 652.8,243.7 658.0,240.6 663.2,238.2 668.5,235.6 673.8,235.2 679.0,238.3 684.2,243.1 689.5,246.4 694.8,246.9 700.0,244.5" fill="none" stroke="var(--ours)" stroke-width="1.6" opacity="0.85"/>
+<polyline points="70.0,280.0 75.2,278.6 80.5,269.2 85.8,260.4 91.0,256.4 96.2,256.6 101.5,259.4 106.8,262.9 112.0,265.8 117.2,267.4 122.5,262.9 127.8,256.8 133.0,253.3 138.2,250.8 143.5,251.7 148.8,253.8 154.0,252.9 159.2,253.4 164.5,260.0 169.8,271.1 175.0,277.2 180.2,277.2 185.5,276.7 190.8,275.2 196.0,273.7 201.2,270.9 206.5,268.4 211.8,266.7 217.0,264.6 222.2,262.1 227.5,262.1 232.8,263.3 238.0,264.6 243.2,264.6 248.5,263.9 253.8,264.0 259.0,263.8 264.2,261.5 269.5,260.7 274.8,263.7 280.0,271.1 285.2,279.8 290.5,274.4 295.8,274.8 301.0,274.7 306.2,272.6 311.5,270.6 316.8,267.9 322.0,265.1 327.2,265.1 332.5,268.3 337.8,267.9 343.0,262.6 348.2,258.4 353.5,259.0 358.8,264.8 364.0,274.7 369.2,276.9 374.5,274.9 379.8,275.9 385.0,272.6 390.2,267.9 395.5,263.0 400.8,259.4 406.0,260.6 411.2,262.9 416.5,264.8 421.8,267.4 427.0,273.0 432.2,276.6 437.5,264.8 442.8,257.5 448.0,256.0 453.2,261.2 458.5,270.8 463.8,275.6 469.0,268.8 474.3,266.6 479.5,266.2 484.8,264.7 490.0,262.7 495.2,260.8 500.5,262.0 505.8,264.5 511.0,266.5 516.2,267.6 521.5,270.1 526.8,274.7 532.0,276.9 537.2,276.0 542.5,271.3 547.8,267.5 553.0,266.9 558.2,270.4 563.5,275.2 568.8,278.3 574.0,272.0 579.2,267.3 584.5,266.3 589.8,266.5 595.0,265.0 600.2,264.4 605.5,264.0 610.8,264.0 616.0,267.8 621.2,274.7 626.5,277.7 631.8,273.6 637.0,270.1 642.2,268.8 647.5,269.8 652.8,273.2 658.0,277.5 663.2,279.6 668.5,279.2 673.8,274.2 679.0,269.7 684.2,268.4 689.5,271.5 694.8,273.9 700.0,270.5" fill="none" stroke="var(--ours)" stroke-width="1.6" opacity="0.85"/>
+<line x1="520" y1="42" x2="544" y2="42" stroke="var(--ours)" stroke-width="2"/>
+<text class="s-sm" x="550" y="46">雙目（5 次）</text>
+<line x1="520" y1="62" x2="544" y2="62" stroke="var(--third)" stroke-width="2" stroke-dasharray="5 3"/>
+<text class="s-sm" x="550" y="66">雙目＋IMU（5 次）</text>
+</svg>
+<figcaption>圖 18.2 — 關 GPS 之後 60 秒，每次飛行的機體離關 GPS 那一點的水平距離。藍色實線是雙目，橘色虛線是雙目＋IMU。</figcaption>
+</figure>
+<ul>
+<li>10 次都沒有離開 Position 模式，<code>cs_ev_pos</code> 100%，GPS 的旗標在指令後 0.02～0.23 秒內變假。</li>
+<li>雙目：關 GPS 時 EKF 的位置只跳了 1～5 cm（視覺和 GPS 本來就很接近），窗內一次都沒換世界，EKF 以為的移動和真的只差 1～3 cm。</li>
+<li>雙目＋IMU：窗內換 19～25 次世界，EKF 的位置每次直接重設，最大一次跳 6.2 m，機體卻幾乎不動（設定點跟著平移）。每次重設都帶一點誤差進來，所以漂移是雙目的 3～4 倍。</li>
+</ul>
+
+<h2 id="s6">6. 和完美視覺並列，和 0.5 m 比</h2>
+<figure>
+<svg viewBox="0 0 720 340" width="100%" role="img" aria-label="每次飛行的最大水平漂移，對數刻度：step-5 完美視覺約 4 毫米，關 GPS 前約 7 公分，雙目 SLAM 2 到 5 公分，雙目加 IMU 較大，門檻 0.5 公尺">
+<line x1="70" y1="260.0" x2="700" y2="260.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="264.0" text-anchor="end">1 mm</text>
+<line x1="70" y1="183.3" x2="700" y2="183.3" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="187.3" text-anchor="end">1 cm</text>
+<line x1="70" y1="106.7" x2="700" y2="106.7" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="110.7" text-anchor="end">10 cm</text>
+<line x1="70" y1="30.0" x2="700" y2="30.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="34.0" text-anchor="end">1 m</text>
+<line x1="70" y1="53.1" x2="700" y2="53.1" stroke="var(--bad)" stroke-width="2" stroke-dasharray="6 4"/>
+<text class="s-sm" x="696" y="47.1" text-anchor="end">§0 門檻 0.5 m</text>
+<circle cx="115.0" cy="217.4" r="4" fill="var(--muted)" opacity="0.9"/>
+<circle cx="124.0" cy="217.4" r="4" fill="var(--muted)" opacity="0.9"/>
+<circle cx="133.0" cy="211.4" r="4" fill="var(--muted)" opacity="0.9"/>
+<circle cx="142.0" cy="210.7" r="4" fill="var(--muted)" opacity="0.9"/>
+<circle cx="151.0" cy="209.9" r="4" fill="var(--muted)" opacity="0.9"/>
+<text class="s-sm" x="133.0" y="280" text-anchor="middle">step-5</text>
+<text class="s-sm" x="133.0" y="298" text-anchor="middle">完美視覺</text>
+<circle cx="259.0" cy="176.2" r="4" fill="var(--muted)" opacity="0.9"/>
+<text class="s-sm" x="259.0" y="280" text-anchor="middle">step-5</text>
+<text class="s-sm" x="259.0" y="298" text-anchor="middle">飛行中關 GPS</text>
+<circle cx="367.0" cy="125.4" r="4" fill="var(--dim)" opacity="0.9"/>
+<circle cx="376.0" cy="124.2" r="4" fill="var(--dim)" opacity="0.9"/>
+<circle cx="385.0" cy="116.1" r="4" fill="var(--dim)" opacity="0.9"/>
+<circle cx="394.0" cy="111.5" r="4" fill="var(--dim)" opacity="0.9"/>
+<circle cx="403.0" cy="111.4" r="4" fill="var(--dim)" opacity="0.9"/>
+<text class="s-sm" x="385.0" y="280" text-anchor="middle">關</text>
+<text class="s-sm" x="385.0" y="298" text-anchor="middle">GPS 前（GPS＋SLAM）</text>
+<circle cx="493.0" cy="162.4" r="4" fill="var(--ours)" opacity="0.9"/>
+<circle cx="502.0" cy="157.4" r="4" fill="var(--ours)" opacity="0.9"/>
+<circle cx="511.0" cy="142.5" r="4" fill="var(--ours)" opacity="0.9"/>
+<circle cx="520.0" cy="134.4" r="4" fill="var(--ours)" opacity="0.9"/>
+<circle cx="529.0" cy="127.5" r="4" fill="var(--ours)" opacity="0.9"/>
+<text class="s-sm" x="511.0" y="280" text-anchor="middle">雙目</text>
+<text class="s-sm" x="511.0" y="298" text-anchor="middle">SLAM</text>
+<circle cx="619.0" cy="105.6" r="4" fill="var(--third)" opacity="0.9"/>
+<circle cx="628.0" cy="103.1" r="4" fill="var(--third)" opacity="0.9"/>
+<circle cx="637.0" cy="101.4" r="4" fill="var(--third)" opacity="0.9"/>
+<circle cx="646.0" cy="99.7" r="4" fill="var(--third)" opacity="0.9"/>
+<circle cx="655.0" cy="96.8" r="4" fill="var(--third)" opacity="0.9"/>
+<text class="s-sm" x="637.0" y="280" text-anchor="middle">雙目＋IMU</text>
+<text class="s-sm" x="637.0" y="298" text-anchor="middle">SLAM</text>
+</svg>
+<figcaption>圖 18.3 — 每次飛行的最大水平漂移，對數刻度。step-5 的完美視覺（Gazebo 真值直接當視覺）是上限；「關 GPS 前」是同一批雙目飛行在 GPS＋SLAM 時的 30 秒；紅色虛線是 §0 的暫定門檻。</figcaption>
+</figure>
+<p>三件事值得注意：</p>
+<ul>
+<li>雙目 SLAM 比完美視覺差約 10 倍（cm 對 mm），但比門檻小 10 倍以上。</li>
+<li>雙目只靠 SLAM 的定點，比同一趟飛行裡 GPS＋SLAM 的那 30 秒還穩：GPS 開著時視覺被壓在 0.5 m 的變異數下限後面，EKF 主要跟著 GPS；關掉之後，SLAM 幾毫米的 innovation 直接拿來定位。不過那 30 秒從剛進 Position 模式算，可能也含起飛的餘震，沒有分開量。</li>
+<li>step-5 和這裡不是完全同一把尺：step-5 的真值是模型座標、從定點開始算；這裡是 base_link、從關 GPS 算。量級的差不受影響。</li>
+</ul>
+<p>門檻要不要改？ROADMAP 說基線顯示不合理才改。這裡的數字來自幾乎沒有雜訊的模擬、一個有紋理的世界、一個定點位置；拿它把門檻收緊，等於把「模擬有多理想」寫進專案目標。所以維持 0.5 m，理由寫在 ROADMAP 的決策 6。要一條模擬的回歸門檻（例如雙目 0.1 m）可以另訂。</p>
+
+<h2 id="s7">7. 測試與驗收</h2>
+<p>腳本的參數轉換（<code>--print-command</code> 只印出組好的指令，不跑）、用法錯誤，報告工具的每個算法（關 GPS 時刻、扣掉重設含 8 位元繞回、從某一刻算的漂移、估計的漂移誤差、門檻判定、一次壞的 log 不拖累整批）都先寫測試、先紅再寫。<code>run_sitl_gps_square.sh</code> 的 <code>--hold</code>、<code>--gps-off-at</code> 用法錯誤也加進它原本的測試。</p>
+<div class="out"><div class="lab">雲端容器上實跑：pytest -v tests/test_run_sitl_slam_ev_hold.py tests/test_sitl_slam_hold_report.py</div><pre>test_run_sitl_slam_ev_hold.py::test_usage_errors[args0] PASSED
+test_run_sitl_slam_ev_hold.py::test_usage_errors[args1] PASSED
+test_run_sitl_slam_ev_hold.py::test_usage_errors[args2] PASSED
+test_run_sitl_slam_ev_hold.py::test_usage_errors[args3] PASSED
+test_run_sitl_slam_ev_hold.py::test_usage_errors[args4] PASSED
+test_run_sitl_slam_ev_hold.py::test_usage_errors[args5] PASSED
+test_run_sitl_slam_ev_hold.py::test_usage_errors[args6] PASSED
+test_run_sitl_slam_ev_hold.py::test_usage_errors[args7] PASSED
+test_run_sitl_slam_ev_hold.py::test_usage_errors[args8] PASSED
+test_run_sitl_slam_ev_hold.py::test_usage_errors[args9] PASSED
+test_run_sitl_slam_ev_hold.py::test_defaults_give_the_step18_batch PASSED
+test_run_sitl_slam_ev_hold.py::test_options_go_through PASSED
+test_run_sitl_slam_ev_hold.py::test_settle_zero_cuts_gps_at_the_start_of_the_hold PASSED
+test_run_sitl_slam_ev_hold.py::test_a_long_hold_stays_a_plain_number PASSED
+test_sitl_slam_hold_report.py::test_gps_cut_is_where_the_command_finished PASSED
+test_sitl_slam_hold_report.py::test_no_gps_cut_is_an_error PASSED
+test_sitl_slam_hold_report.py::test_a_failed_gps_cut_is_an_error PASSED
+test_sitl_slam_hold_report.py::test_estimate_resets_are_taken_out PASSED
+test_sitl_slam_hold_report.py::test_two_resets_add_up PASSED
+test_sitl_slam_hold_report.py::test_reset_counter_wraps_at_256 PASSED
+test_sitl_slam_hold_report.py::test_drift_from_the_cut PASSED
+test_sitl_slam_hold_report.py::test_estimate_drift_error PASSED
+test_sitl_slam_hold_report.py::test_estimate_drift_error_ignores_a_constant_offset PASSED
+test_sitl_slam_hold_report.py::test_first_false_after PASSED
+test_sitl_slam_hold_report.py::test_verdict_against_the_threshold PASSED
+test_sitl_slam_hold_report.py::test_usage PASSED
+test_sitl_slam_hold_report.py::test_batch_with_nothing_to_report_fails PASSED
+test_sitl_slam_hold_report.py::test_one_broken_run_does_not_sink_the_batch PASSED
+test_sitl_slam_hold_report.py::test_a_counter_step_over_one_is_flagged PASSED
+test_sitl_slam_hold_report.py::test_verdict_needs_every_run_and_the_full_hold PASSED
+test_sitl_slam_hold_report.py::test_no_before_stretch_when_the_cut_is_at_the_start PASSED</pre></div>
+<div class="box"><b>對照 ROADMAP 的驗收標準</b>① <code>run_sitl_slam_ev_hold.sh</code> 自動完成起飛、關 GPS（step-5 的方式）、Position 模式定點 60 秒、降落，連續 5 次：雙目 5/5（雙目＋IMU 也 5/5），過。② 水平漂移中位數與最大值記入基線、與 step-5 並列、和 0.5 m 比較：§5、§6，全部低於 0.5 m，門檻維持並寫明理由，過。</div>
+
+<h2 id="s8">8. 常見錯誤</h2>
+<div class="mistakes">
+<div><h4>用 <code>failure gps off</code> 關 GPS</h4><p><b>症狀：</b>指令逾時，GPS 旗標還是真。</p><p><b>後果：</b>以為在測只靠視覺，其實 GPS 一直在。</p><p><b>正解：</b>Gazebo Harmonic 下用 <code>param set EKF2_GPS_CTRL 0</code>，並從 ULog 確認 <code>cs_gnss_pos</code> 變假（§1、step-5）。</p></div>
+<div><h4>懸停時用雙目＋IMU</h4><p><b>症狀：</b>SLAM 每兩三秒換一次世界，EKF 的位置一直跳。</p><p><b>後果：</b>漂移變大，而且看起來像轉換節點的問題。</p><p><b>正解：</b>看節點的 log；懸停給不了 IMU 初始化需要的運動，先飛一段或改用雙目（§3）。</p></div>
+<div><h4>直接拿 EKF 的位置算漂移</h4><p><b>症狀：</b>關 GPS 那一刻「漂」了好幾公分甚至幾公尺。</p><p><b>後果：</b>把 EKF 自己的重設當成機體移動。</p><p><b>正解：</b>漂移用真值算；看 EKF 時先用 <code>delta_xy</code> 扣掉重設（§4）。</p></div>
+<div><h4>從定點開始算漂移</h4><p><b>症狀：</b>數字裡混了 GPS 開著的那一段。</p><p><b>後果：</b>量到的不是「只靠 SLAM」。</p><p><b>正解：</b>從關 GPS 指令做完的那一刻算，用 PX4 的時鐘（§4）。</p></div>
+</div>
+
+<h2 id="s9">9. 小結與下一步</h2>
+<ul>
+<li>最終鏈路通了：GPS 關掉後只靠雙目 SLAM 定點 60 秒，5 次最大漂移 1.9～5.3 cm，門檻 0.5 m 維持。</li>
+<li>關 GPS 時 EKF2 把位置直接重設到視覺，指令後 0.02～0.23 秒內完成；高度改用氣壓計，航向用磁力計。</li>
+<li>雙目＋IMU 在純懸停時初始化不了，每幾秒重設地圖，漂移大 3～4 倍，仍在門檻內。</li>
+</ul>
+<p><b>下一步（step-19）</b>：在這條鏈上故意加入時間戳偏移、外參誤差、影像中斷，看漂移和 EKF2 的反應怎麼變。</p>
+
+<h3>自我測驗</h3>
+<details><summary>1. 關掉 GPS 的融合後，EKF2 怎麼處理視覺位置？</summary><p>偏差估計器停掉，這個變化算成一次重設：沒有 GPS 時就把 EKF 的水平位置直接設成視覺的位置，之後視覺是唯一的水平參考。</p></details>
+<details><summary>2. 雙目＋IMU 換世界時 EKF 的位置跳了 6 公尺，機體為什麼沒有飛過去？</summary><p>Position 模式的設定點會跟著 EKF 位置的重設量（<code>delta_xy</code>）平移，所以位置和設定點一起跳，誤差不變。</p></details>
+<details><summary>3. 為什麼雙目＋IMU 在這一步每幾秒就重設地圖？</summary><p>ORB-SLAM3 的 IMU 初始化要加速度有變化才解得出重力和偏差；起飛後直接懸停沒有這種變化，初始化失敗就重設地圖。</p></details>
+<details><summary>4. 為什麼雙目只靠 SLAM 定點，比同一趟 GPS＋SLAM 時還穩？</summary><p>GPS 開著時視覺的變異數下限是 0.5 m，EKF 主要跟著 GPS；關掉後 SLAM 幾毫米的 innovation 直接拿來定位。前 30 秒也可能含起飛的餘震。</p></details>
+<details><summary>5. 基線遠低於 0.5 m，為什麼不收緊門檻？</summary><p>模擬的感測器幾乎沒有雜訊、只有一個世界和一個定點位置；用它收緊 §0 等於把模擬的理想寫進專案目標。模擬用的回歸門檻可以另訂。</p></details>
+
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step17.html">← Step 17</a><span class="off">Step 19（還沒寫）→</span></nav>
+</div>
+<script>
+// Line numbers for source excerpts: line i of an excerpt shows (data-start + i),
+// i.e. the line number in the original file. Drawn with ::before, so copying
+// the code does not copy the numbers. Whole-line comments are dimmed.
+document.addEventListener("DOMContentLoaded", () => {
+  for (const pre of document.querySelectorAll("figure.code pre[data-start]")) {
+    const start = +pre.dataset.start;
+    const hl = new Set((pre.dataset.hl || "").split(",").filter(Boolean).map(Number));
+    const code = pre.querySelector("code");
+    const lines = code.innerHTML.split("\n");
+    if (lines.at(-1) === "") lines.pop();
+    code.innerHTML = lines.map((html, i) => {
+      const n = start + i;
+      const cls = "l" + (hl.has(n) ? " hl" : "");
+      const body = /^\s*#/.test(html) ? `<span class="c">${html}</span>` : html;
+      return `<span class="${cls}" data-n="${n}">${body || " "}</span>`;
+    }).join("");
+  }
+});
+
+</script>
+</body>
+</html>

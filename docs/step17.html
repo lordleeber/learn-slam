@@ -118,7 +118,7 @@ summary{cursor:pointer;font-weight:600}
 </head>
 <body>
 <div class="wrap">
-<nav class="book"><a href="index.html">↑ 目錄</a><a href="step16.html">← Step 16</a><span class="off">Step 18（還沒寫）→</span></nav>
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step16.html">← Step 16</a><a href="step18.html">Step 18 →</a></nav>
 
 <span class="badge">Step 17</span>
 <h1>SLAM 位姿送進 EKF2：座標、時間、換世界，一個都不能錯</h1>
@@ -500,7 +500,7 @@ test_px4_params_ev.py::test_without_slam_nothing_changes PASSED</pre></div>
 <details><summary>4. 為什麼融合雙目讓 EKF 變差，雙目＋IMU 卻不會？</summary><p>雙目在地上就開始送，EKF2 的誤差旋轉記下了當時錯 6° 的航向，之後沒有重設、又跟得很慢；雙目＋IMU 起飛後才開始送，飛行中又換了好幾次世界，每次都重設，最後一次時航向已經修好。</p></details>
 <details><summary>5. 這裡的「EKF 不融合 0.042 m」為什麼不能和 step-5 的數字比？</summary><p>這一步的真值移到了 base_link（step-5 用的是模型座標），世界也換成有紋理的那個；要比就和同一批條件下的對照組比。</p></details>
 
-<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step16.html">← Step 16</a><span class="off">Step 18（還沒寫）→</span></nav>
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step16.html">← Step 16</a><a href="step18.html">Step 18 →</a></nav>
 </div>
 <script>
 // Line numbers for source excerpts: line i of an excerpt shows (data-start + i),

@@ -26,7 +26,8 @@
 | 15 | VIO 對照基線（OpenVINS；VINS-Fusion 由 poyi 決定跳過） | 完成。OpenVINS 雙目＋IMU、不用 ROS：ATE（SE(3)）V1_01 0.065 m、V2_03 0.117 m，5 次逐次相同；每幀中位數 10.1、8.1 ms。時間偏移 +20 ms、外參 +2° 在線上標定開著時都撐住；關掉線上標定時 +20 ms 讓 V2_03 發散到 5.5 m |
 | 16 | Gazebo 影像餵 ORB-SLAM3（不進飛控） | 完成。step-4 的世界沒有紋理，ORB-SLAM3 一個關鍵幀都建不起來，所以加了有紋理的世界重錄方形航線；也修了 step-4 模型 IMU 偏差的換算（漂移快 22 倍）。SE(3) ATE 中位數：離線雙目 0.068 m、雙目＋IMU 0.103 m（各 15 次），即時 0.067、0.096 m（各 5 次）；即時位姿收到率 100%，延遲中位數模擬時間 90～96 ms |
 | 17 | SLAM 位姿送進 EKF2，GPS 與外部視覺並存 | 完成。`tools/slam_to_px4.py` 把 ORB-SLAM3 的位姿轉成 FRD、送到 `/fmu/in/vehicle_visual_odometry`，換世界時加 `reset_counter`。融合的 10 次 `cs_ev_pos` 都 100% 為真，PX4 端延遲中位數 96～100 ms；水平誤差 GPS 0.03 m、SLAM 0.08～0.09 m、EKF 不融合 0.042 m、融合雙目＋IMU 0.055 m、融合雙目 0.302 m（EKF2 記住了起飛前約 6° 的航向誤差） |
-| 18–20 | 見 ROADMAP §6 | 未開始 |
+| 18 | 關 GPS，只靠 SLAM 定點 60 秒（最終鏈路） | 完成。GPS＋SLAM 起飛、定點 30 s 後 `param set EKF2_GPS_CTRL 0`、只靠 SLAM 再定點 60 s：雙目 5/5，水平漂移中位數 0.8～3.2 cm、最大 1.9～5.3 cm；雙目＋IMU 5/5，最大 10.3～13.5 cm（懸停時 IMU 初始化不了，每幾秒重設地圖）。step-5 完美視覺最大 3.6～12.4 mm；全部 < 0.5 m，門檻維持 |
+| 19–20 | 見 ROADMAP §6 | 未開始 |
 
 step-1 已驗證與未驗證的部分：
 
@@ -75,7 +76,7 @@ step-5 已驗證與未驗證的部分：
 | `scripts/run_sitl_perfect_ev_hold.sh`（起飛、Position 模式定點 60 秒、降落、自我終結） | 連續 5 次成功；機體漂移中位數 1.8～2.0 mm、最大 3.6～4.5 mm |
 | 飛行中關 GPS | `failure gps off` 在 Gazebo Harmonic 沒有作用；`param set EKF2_GPS_CTRL 0` 有效（各 1 次） |
 | 反例：`EKF2_EV_CTRL 0` | 旗標 0.08 s 變假，4.1 s 後降成 Altitude 模式（1 次） |
-| 用 SLAM 代替真值 | step-17 做了 GPS 開著的融合；關 GPS 是 step-18 |
+| 用 SLAM 代替真值 | step-17 做了 GPS 開著的融合；step-18 關 GPS 定點（連續 5 次） |
 
 step-6 已驗證與未驗證的部分：
 
@@ -185,6 +186,14 @@ step-17 已驗證與未驗證的部分：
 | `scripts/px4_ev_slam.params`、`px4_params_ev.sh --slam`、`run_sitl_gps_square.sh --ev`、`tools/sitl_slam_ev_report.py` | 跑完、結果在 `docs/baseline.md` step-17 段 |
 | 真實 GPS 雜訊下的效果、EKF 起飛前航向誤差的原因、工作站上的數字 | 還沒做 |
 
+step-18 已驗證與未驗證的部分：
+
+| 項目 | 狀態 |
+|---|---|
+| `scripts/run_sitl_slam_ev_hold.sh`（`run_sitl_gps_square.sh --hold --gps-off-at` 的包裝） | 雙目、雙目＋IMU 各連續 5 次成功，沒有離開 Position 模式、沒有殘留程序 |
+| `tools/sitl_slam_hold_report.py`（關 GPS 後的漂移、EKF 估計、旗標） | 跑完、結果在 `docs/baseline.md` step-18 段 |
+| 其他定點位置與世界、更長的定點、移動中只靠 SLAM、雙目＋IMU 先運動再懸停、工作站上的數字 | 還沒做 |
+
 ## 快速開始
 
 在 repo 根目錄：
@@ -235,6 +244,8 @@ scripts/run_ros2_sim_replay.sh --bags "out/s16_bags/run1/bag out/s16_bags/run2/b
 scripts/run_sitl_gps_square.sh --world arena --slam stereo_inertial --runs 5 --out out/s16_live_si   # 即時，約 11 分鐘
 scripts/run_sitl_gps_square.sh --world arena --slam stereo_inertial --ev --runs 5 --out out/s17_ev_si   # step-17：SLAM 送進 EKF2（GPS 開著），約 13 分鐘
 .venv/bin/python tools/sitl_slam_ev_report.py out/s17_ev_si    # cs_ev_pos、innovation、GPS／SLAM／EKF 對真值（PX4 的 ULog）
+scripts/run_sitl_slam_ev_hold.sh --out out/s18_st      # step-18：最終鏈路，雙目 5 次（GPS＋SLAM 起飛、關 GPS、定點 60 s），約 25 分鐘；--slam stereo_inertial 換模式
+.venv/bin/python tools/sitl_slam_hold_report.py out/s18_st    # 關 GPS 後的水平漂移（中位數、最大）對 0.5 m
 .venv/bin/python tools/compare_vo.py --base out/vo_euroc --test out/vo_ba3 --out-dir out/vo_ba3_compare   # 同種子一對一比
 ```
 
@@ -253,7 +264,7 @@ scripts/run_sitl_gps_square.sh --world arena --slam stereo_inertial --ev --runs 
 | `ROADMAP.md` | 規劃：目標、選型、工作流程規則、20 個 step |
 | `CLAUDE.md` | build／測試指令、PR 流程、repo 慣例 |
 | `scripts/` | 環境盤點、第三方重建、資料下載、基線編排（含 `run_orbslam3_euroc.sh`） |
-| `tools/` | `eval_traj.py`（evo 包裝）、`perturb_traj.py`、`euroc_cam_gt.py`（cam0 真值）、`summarize_orbslam3.py`、`inspect_euroc_bag.py`、`odom_recorder.py`、`odom_stats.py`、`summarize_ros2_euroc.py`、`px4_square_mission.py`／`px4_square_flight.py`（自動飛方形）、`gps_truth_error.py`、`sitl_gps_report.py`、`time_lag.py`、`px4_hold_mission.py`／`px4_hold_flight.py`（Position 模式定點）、`sitl_ev_report.py`、`summarize_vo.py`、`relative_motion.py`（指定幀對的相對運動對真值）、`scale_drift.py`（每 10 m 估測／真值距離）、`compare_vo.py`、`loop_eval.py`（迴環對真值、recall）、`reloc_eval.py`（重定位對真值）、`perturb_openvins_config.py`（OpenVINS 設定加標定誤差）、`summarize_vio.py`、`make_arena_textures.py`（step-16 世界的紋理）、`sim_truth.py`（Gazebo 真值換到相機或 IMU 座標）、`eval_sim_slam.py`、`summarize_sim_slam.py`、`slam_to_px4.py`（SLAM 位姿轉 PX4 外部視覺）、`sitl_slam_ev_report.py` |
+| `tools/` | `eval_traj.py`（evo 包裝）、`perturb_traj.py`、`euroc_cam_gt.py`（cam0 真值）、`summarize_orbslam3.py`、`inspect_euroc_bag.py`、`odom_recorder.py`、`odom_stats.py`、`summarize_ros2_euroc.py`、`px4_square_mission.py`／`px4_square_flight.py`（自動飛方形）、`gps_truth_error.py`、`sitl_gps_report.py`、`time_lag.py`、`px4_hold_mission.py`／`px4_hold_flight.py`（Position 模式定點）、`sitl_ev_report.py`、`summarize_vo.py`、`relative_motion.py`（指定幀對的相對運動對真值）、`scale_drift.py`（每 10 m 估測／真值距離）、`compare_vo.py`、`loop_eval.py`（迴環對真值、recall）、`reloc_eval.py`（重定位對真值）、`perturb_openvins_config.py`（OpenVINS 設定加標定誤差）、`summarize_vio.py`、`make_arena_textures.py`（step-16 世界的紋理）、`sim_truth.py`（Gazebo 真值換到相機或 IMU 座標）、`eval_sim_slam.py`、`summarize_sim_slam.py`、`slam_to_px4.py`（SLAM 位姿轉 PX4 外部視覺）、`sitl_slam_ev_report.py`、`sitl_slam_hold_report.py`（step-18 關 GPS 定點） |
 | `tests/` | pytest |
 | `patches/` | 對第三方原始碼的本地修改：`orbslam3/0001～0005`（GPLv3）、`px4/0001`（airframe 4090，BSD-3） |
 | `lie/` | step-6 的 SO(3)/SE(3) 手刻（C++17）：`include/learn_slam/lie.hpp`、`src/lie.cpp`、GoogleTest 測試、`lie_check`、`lie_naive` |
