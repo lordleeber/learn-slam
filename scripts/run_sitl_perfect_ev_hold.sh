@@ -111,31 +111,6 @@ TOPICS=(/fmu/out/vehicle_local_position_v1 /fmu/out/vehicle_odometry /fmu/out/ve
         /fmu/out/estimator_status_flags /fmu/out/vehicle_land_detected /fmu/in/manual_control_input
         /fmu/in/vehicle_command /clock)
 
-read_back() {  # dir -> writes px4_params.json; 1 if a reboot parameter is wrong
-    local d=$1 kv name want got bad=0
-    echo "{" > "$d/px4_params.json.tmp"
-    local first=1
-    for kv in "${PARAMS[@]}"; do
-        name=${kv%%=*} want=${kv#*=}
-        got=$(px4_cmd "$d" param show "$name" 2>/dev/null | awk -v n="$name" '$0 ~ n" \\[" { print $NF; exit }' || true)
-        if ! awk -v a="$got" -v b="$want" 'BEGIN { exit !(a != "" && a + 0 == b + 0) }'; then
-            echo "param $name is '$got', wanted $want" >> "$d/px4_param.log"
-            if [[ $REBOOT_PARAMS == *" $name "* ]]; then bad=1
-            else
-                px4_cmd "$d" param set "$name" "$want" >> "$d/px4_param.log" 2>&1 || bad=1
-                got=$(px4_cmd "$d" param show "$name" 2>/dev/null | awk -v n="$name" '$0 ~ n" \\[" { print $NF; exit }' || true)
-                # compare again: a set that did not take must not pass (self-review)
-                awk -v a="$got" -v b="$want" 'BEGIN { exit !(a != "" && a + 0 == b + 0) }' || bad=1
-            fi
-        fi
-        (( first )) || echo "," >> "$d/px4_params.json.tmp"
-        first=0
-        printf '  "%s": %s' "$name" "${got:-null}" >> "$d/px4_params.json.tmp"
-    done
-    printf '\n}\n' >> "$d/px4_params.json.tmp"
-    mv "$d/px4_params.json.tmp" "$d/px4_params.json"
-    return "$bad"
-}
 
 start_sim() {  # dir port dom -> sets SIM_PGS; 1 if something never came up
     local d=$1 port=$2 dom=$3

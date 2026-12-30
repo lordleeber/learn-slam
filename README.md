@@ -25,7 +25,8 @@
 | 14 | 詞袋迴環與重定位 | 完成（迴環「對」的條件由 poyi 選定為位置、傾斜、航向分開判）。MH_01 ORB、KLT 各 5 次：迴環 ATE 中位數 ORB 0.129 → 0.046 m、KLT 0.072 → 0.046 m（10 次都變小）；迴環位置、傾斜、航向分開判時 ORB 49/49、KLT 25/25 正確，recall 0.32、0.26（整個旋轉 < 3° 時 19/49、10/25，差在 MH 真值的航向約 4°）；MH_01 的地圖在 MH_02 第 0 幀就重定位，啟動到成功 4～5 s。ORB-SLAM3 的 `mnFullBAIdx`：舊的全域 BA 結果會被套用，加延遲可重現；這一步不加 patch |
 | 15 | VIO 對照基線（OpenVINS；VINS-Fusion 由 poyi 決定跳過） | 完成。OpenVINS 雙目＋IMU、不用 ROS：ATE（SE(3)）V1_01 0.065 m、V2_03 0.117 m，5 次逐次相同；每幀中位數 10.1、8.1 ms。時間偏移 +20 ms、外參 +2° 在線上標定開著時都撐住；關掉線上標定時 +20 ms 讓 V2_03 發散到 5.5 m |
 | 16 | Gazebo 影像餵 ORB-SLAM3（不進飛控） | 完成。step-4 的世界沒有紋理，ORB-SLAM3 一個關鍵幀都建不起來，所以加了有紋理的世界重錄方形航線；也修了 step-4 模型 IMU 偏差的換算（漂移快 22 倍）。SE(3) ATE 中位數：離線雙目 0.068 m、雙目＋IMU 0.103 m（各 15 次），即時 0.067、0.096 m（各 5 次）；即時位姿收到率 100%，延遲中位數模擬時間 90～96 ms |
-| 17–20 | 見 ROADMAP §6 | 未開始 |
+| 17 | SLAM 位姿送進 EKF2，GPS 與外部視覺並存 | 完成。`tools/slam_to_px4.py` 把 ORB-SLAM3 的位姿轉成 FRD、送到 `/fmu/in/vehicle_visual_odometry`，換世界時加 `reset_counter`。融合的 10 次 `cs_ev_pos` 都 100% 為真，PX4 端延遲中位數 96～100 ms；水平誤差 GPS 0.03 m、SLAM 0.08～0.09 m、EKF 不融合 0.042 m、融合雙目＋IMU 0.055 m、融合雙目 0.302 m（EKF2 記住了起飛前約 6° 的航向誤差） |
+| 18–20 | 見 ROADMAP §6 | 未開始 |
 
 step-1 已驗證與未驗證的部分：
 
@@ -53,7 +54,7 @@ step-3 已驗證與未驗證的部分：
 | `scripts/setup_third_party.sh ros2`（ROS 2 Jazzy 官方二進位包） | 雲端容器在新 clone 上跑兩次：第一次 2 分鐘、第二次跳過 |
 | `scripts/convert_euroc_bag.sh`（EuRoC → ROS 2 MCAP，逐筆對照） | 雲端容器轉了 MH_01_easy、V1_02_medium |
 | `scripts/run_ros2_euroc.sh`（bag play ＋ 節點 ＋ 獨立訂閱端） | 雲端容器跑完 40 次，每次收到＝發出；不相容 QoS 收到 0 筆；結果在 `docs/baseline.md` step-3 段 |
-| 即時位姿在 ORB-SLAM3 換座標系時會跳（G16） | 量到了、節點會標記；沒處理（step-17） |
+| 即時位姿在 ORB-SLAM3 換座標系時會跳（G16） | 量到了、節點會標記；step-17 起用 `reset_counter` 告訴 EKF2 |
 | 工作站上的數字 | 還沒量 |
 
 step-4 已驗證與未驗證的部分：
@@ -74,7 +75,7 @@ step-5 已驗證與未驗證的部分：
 | `scripts/run_sitl_perfect_ev_hold.sh`（起飛、Position 模式定點 60 秒、降落、自我終結） | 連續 5 次成功；機體漂移中位數 1.8～2.0 mm、最大 3.6～4.5 mm |
 | 飛行中關 GPS | `failure gps off` 在 Gazebo Harmonic 沒有作用；`param set EKF2_GPS_CTRL 0` 有效（各 1 次） |
 | 反例：`EKF2_EV_CTRL 0` | 旗標 0.08 s 變假，4.1 s 後降成 Altitude 模式（1 次） |
-| 用 SLAM 代替真值 | 還沒做（step-17） |
+| 用 SLAM 代替真值 | step-17 做了 GPS 開著的融合；關 GPS 是 step-18 |
 
 step-6 已驗證與未驗證的部分：
 
@@ -175,6 +176,15 @@ step-16 已驗證與未驗證的部分：
 | `scripts/run_ros2_sim_replay.sh`、`run_sitl_gps_square.sh --world arena --slam MODE`、`tools/eval_sim_slam.py`、`summarize_sim_slam.py` | 跑完、結果在 `docs/baseline.md` step-16 段 |
 | GPU、真的即時、動態模糊等相機效果、其他航線與世界、工作站上的數字 | 還沒做 |
 
+step-17 已驗證與未驗證的部分：
+
+| 項目 | 狀態 |
+|---|---|
+| `tools/slam_to_px4.py`（FRD、`timestamp_sample`、`reset_counter`） | 換算對 PX4 GZBridge 的公式測過；雲端容器飛了 10 次融合、5 次對照，全部完成 |
+| SLAM 節點的 `world_frame_epochs` | 假引擎測過整條 ROS 2 鏈；實飛時雙目＋IMU 每次 5～6 次換世界都送到 EKF2，沒有被當成移動 |
+| `scripts/px4_ev_slam.params`、`px4_params_ev.sh --slam`、`run_sitl_gps_square.sh --ev`、`tools/sitl_slam_ev_report.py` | 跑完、結果在 `docs/baseline.md` step-17 段 |
+| 真實 GPS 雜訊下的效果、EKF 起飛前航向誤差的原因、工作站上的數字 | 還沒做 |
+
 ## 快速開始
 
 在 repo 根目錄：
@@ -223,6 +233,8 @@ scripts/run_openvins_euroc.sh                       # step-15：V1_01、V2_03 �
 scripts/run_sitl_gps_square.sh --world arena --out out/s16_bags     # step-16：有紋理的世界錄 3 次方形航線 bag，約 5 分鐘
 scripts/run_ros2_sim_replay.sh --bags "out/s16_bags/run1/bag out/s16_bags/run2/bag out/s16_bags/run3/bag"   # 離線重播，3 bag × 2 模式 × 5 次，約 55 分鐘
 scripts/run_sitl_gps_square.sh --world arena --slam stereo_inertial --runs 5 --out out/s16_live_si   # 即時，約 11 分鐘
+scripts/run_sitl_gps_square.sh --world arena --slam stereo_inertial --ev --runs 5 --out out/s17_ev_si   # step-17：SLAM 送進 EKF2（GPS 開著），約 13 分鐘
+.venv/bin/python tools/sitl_slam_ev_report.py out/s17_ev_si    # cs_ev_pos、innovation、GPS／SLAM／EKF 對真值（PX4 的 ULog）
 .venv/bin/python tools/compare_vo.py --base out/vo_euroc --test out/vo_ba3 --out-dir out/vo_ba3_compare   # 同種子一對一比
 ```
 
@@ -241,7 +253,7 @@ scripts/run_sitl_gps_square.sh --world arena --slam stereo_inertial --runs 5 --o
 | `ROADMAP.md` | 規劃：目標、選型、工作流程規則、20 個 step |
 | `CLAUDE.md` | build／測試指令、PR 流程、repo 慣例 |
 | `scripts/` | 環境盤點、第三方重建、資料下載、基線編排（含 `run_orbslam3_euroc.sh`） |
-| `tools/` | `eval_traj.py`（evo 包裝）、`perturb_traj.py`、`euroc_cam_gt.py`（cam0 真值）、`summarize_orbslam3.py`、`inspect_euroc_bag.py`、`odom_recorder.py`、`odom_stats.py`、`summarize_ros2_euroc.py`、`px4_square_mission.py`／`px4_square_flight.py`（自動飛方形）、`gps_truth_error.py`、`sitl_gps_report.py`、`time_lag.py`、`px4_hold_mission.py`／`px4_hold_flight.py`（Position 模式定點）、`sitl_ev_report.py`、`summarize_vo.py`、`relative_motion.py`（指定幀對的相對運動對真值）、`scale_drift.py`（每 10 m 估測／真值距離）、`compare_vo.py`、`loop_eval.py`（迴環對真值、recall）、`reloc_eval.py`（重定位對真值）、`perturb_openvins_config.py`（OpenVINS 設定加標定誤差）、`summarize_vio.py`、`make_arena_textures.py`（step-16 世界的紋理）、`sim_truth.py`（Gazebo 真值換到相機或 IMU 座標）、`eval_sim_slam.py`、`summarize_sim_slam.py` |
+| `tools/` | `eval_traj.py`（evo 包裝）、`perturb_traj.py`、`euroc_cam_gt.py`（cam0 真值）、`summarize_orbslam3.py`、`inspect_euroc_bag.py`、`odom_recorder.py`、`odom_stats.py`、`summarize_ros2_euroc.py`、`px4_square_mission.py`／`px4_square_flight.py`（自動飛方形）、`gps_truth_error.py`、`sitl_gps_report.py`、`time_lag.py`、`px4_hold_mission.py`／`px4_hold_flight.py`（Position 模式定點）、`sitl_ev_report.py`、`summarize_vo.py`、`relative_motion.py`（指定幀對的相對運動對真值）、`scale_drift.py`（每 10 m 估測／真值距離）、`compare_vo.py`、`loop_eval.py`（迴環對真值、recall）、`reloc_eval.py`（重定位對真值）、`perturb_openvins_config.py`（OpenVINS 設定加標定誤差）、`summarize_vio.py`、`make_arena_textures.py`（step-16 世界的紋理）、`sim_truth.py`（Gazebo 真值換到相機或 IMU 座標）、`eval_sim_slam.py`、`summarize_sim_slam.py`、`slam_to_px4.py`（SLAM 位姿轉 PX4 外部視覺）、`sitl_slam_ev_report.py` |
 | `tests/` | pytest |
 | `patches/` | 對第三方原始碼的本地修改：`orbslam3/0001～0005`（GPLv3）、`px4/0001`（airframe 4090，BSD-3） |
 | `lie/` | step-6 的 SO(3)/SE(3) 手刻（C++17）：`include/learn_slam/lie.hpp`、`src/lie.cpp`、GoogleTest 測試、`lie_check`、`lie_naive` |

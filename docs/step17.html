@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step 17：SLAM 位姿送進 EKF2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* learn-slam book — shared styles (every chapter inlines this same file).
+   Dark only, desktop, 1080px. Palette after a metro map: each line colour is
+   one kind of actor, fixed for the whole book (see the legend on index.html). */
+:root{
+  color-scheme:dark;
+  --bg:#0e1116; --panel:#161b23; --panel2:#1c2330; --rule:#2a3342;
+  --ink:#e8ecf2; --muted:#9aa6b8; --dim:#6b778a;
+  --ours:#4d8dff;     /* our scripts and tools (blue line)          */
+  --third:#ffb400;    /* third-party programs: evo, CMake, git, curl */
+  --sys:#19c27a;      /* the machine: OS, apt packages, GPU driver   */
+  --ext:#ff5147;      /* outside sources: GitHub, ETH, PyPI          */
+  --ok:#19c27a; --bad:#ff5147; --key:#ffcf5c;
+  --mono:"JetBrains Mono","Noto Sans Mono",ui-monospace,monospace;
+  --sans:"Figtree","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.7 var(--sans);overflow-x:clip}
+.wrap{max-width:67.5rem;margin:0 auto;padding:0 1.25rem}
+a{color:#8fb6ff;text-underline-offset:3px}
+h1,h2,h3,h4{line-height:1.2;margin:2.2em 0 .6em}
+h1{font-size:46px;font-weight:800;line-height:1.05;margin:.3em 0 .4em}
+h2{font-size:30px;font-weight:800;padding-top:.6em;border-top:1px solid var(--rule)}
+h3{font-size:21px;font-weight:700}
+h4{font-size:17px;font-weight:700;color:var(--muted);margin-top:1.6em}
+p,li{margin:.5em 0}
+code{font-family:var(--mono);font-size:.88em;background:var(--panel2);padding:.08em .35em;border-radius:4px;overflow-wrap:anywhere}
+strong.ok{color:var(--ok)} strong.bad{color:var(--bad)} strong.key{color:var(--key)}
+
+/* top and bottom navigation */
+nav.book{display:flex;justify-content:space-between;gap:1rem;padding:14px 0;font-size:15px;border-bottom:1px solid var(--rule)}
+nav.book.bottom{border-bottom:0;border-top:1px solid var(--rule);margin-top:3rem}
+nav.book .off{color:var(--dim)}
+
+/* chapter head */
+.badge{display:inline-block;background:var(--ours);color:#fff;font-weight:800;font-size:14px;padding:3px 12px;border-radius:999px;margin-top:2.2rem}
+.lede{font-size:19px;color:#cfd6e2}
+.guide{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:1.4rem 0}
+.guide div{background:var(--panel);border-radius:10px;padding:14px 16px}
+.guide b{display:block;color:var(--muted);font-size:14px;font-weight:600;margin-bottom:4px}
+
+/* tables */
+.tw{overflow-x:auto;margin:1rem 0}
+table{border-collapse:collapse;width:100%;font-size:15.5px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--rule)}
+th{color:var(--muted);font-weight:600;font-size:14px}
+td.new{color:var(--ours);font-weight:700}
+
+/* boxes */
+.box{background:var(--panel);border-left:4px solid var(--ours);border-radius:0 10px 10px 0;padding:12px 18px;margin:1.2rem 0}
+.box.warn{border-left-color:var(--third)}
+.box.sim{border-left-color:var(--ext)}
+.box > b:first-child{display:block;margin-bottom:2px}
+
+/* command blocks vs output blocks: two different looks, one marker each */
+.cmd,.out{margin:1rem 0;border-radius:10px;overflow:hidden}
+.cmd .lab,.out .lab{font-size:13px;padding:5px 14px;color:var(--muted)}
+.cmd{background:#101a2c;border-left:4px solid var(--ours)}
+.cmd .lab::before{content:"貼上執行 · "; color:var(--ours);font-weight:700}
+.out{background:#0b0d11;border:1px solid var(--rule)}
+.out .lab::before{content:"輸出 · ";color:var(--third);font-weight:700}
+pre{margin:0;padding:12px 16px;overflow-x:auto;font:14px/1.55 var(--mono);color:#dfe5ee}
+.out pre{color:#c9d1dc}
+.n{display:inline-block;min-width:1.45em;height:1.45em;line-height:1.45em;text-align:center;border-radius:50%;background:var(--third);color:#111;font:700 12px var(--sans);margin-left:.4em}
+
+/* source excerpts */
+figure.code{margin:1.2rem 0;background:#0b0d11;border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+figure.code figcaption{font-size:13.5px;color:var(--muted);padding:6px 14px;border-bottom:1px solid var(--rule)}
+figure.code pre{padding:10px 0}
+figure.code .l{display:block;padding:0 16px 0 0}
+figure.code .l::before{content:attr(data-n);display:inline-block;width:3.4em;padding-right:1em;text-align:right;color:var(--dim);user-select:none}
+figure.code .l.hl{background:#1f2a3d;box-shadow:inset 3px 0 0 var(--ours)}
+figure.code .c{color:#7d8aa0}
+
+/* figures */
+figure.fig{margin:1.6rem 0;background:var(--panel);border-radius:12px;padding:14px;overflow-x:auto}
+figure.fig svg{width:100%;height:auto;display:block}
+figure.fig figcaption{font-size:14.5px;color:var(--muted);margin-top:8px}
+.s-box{fill:var(--panel2);stroke:var(--rule);stroke-width:1.5}
+.s-lbl{fill:var(--ink);font:13px var(--sans)}
+.s-sm{fill:var(--muted);font:11.5px var(--sans)}
+.s-mono{fill:var(--muted);font:11.5px var(--mono);font-variant-ligatures:none}
+.s-key{fill:var(--key);font:12.5px var(--mono);font-variant-ligatures:none}
+.s-ours{stroke:var(--ours)} .s-third{stroke:var(--third)} .s-sys{stroke:var(--sys)} .s-ext{stroke:var(--ext)}
+svg a{cursor:pointer} svg a:hover .s-box{stroke:var(--ink)}
+
+/* legend */
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14.5px;margin:.8rem 0}
+.legend span::before{content:"";display:inline-block;width:22px;height:5px;border-radius:3px;margin-right:7px;vertical-align:middle;background:var(--c)}
+
+/* common-mistakes grid */
+.mistakes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:1.2rem 0}
+.mistakes div{background:var(--panel);border-radius:10px;padding:14px 16px;font-size:15.5px}
+.mistakes h4{margin:0 0 6px;color:var(--ink);font-size:16px}
+.mistakes p{margin:.3em 0}
+.mistakes p b{color:var(--muted);font-weight:600}
+
+details{background:var(--panel);border-radius:10px;padding:10px 16px;margin:.6rem 0}
+summary{cursor:pointer;font-weight:600}
+
+/* index page */
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.card{display:block;background:var(--panel);border-radius:12px;padding:16px 18px;text-decoration:none;color:var(--ink);border-left:5px solid var(--ours)}
+.card.off{border-left-color:var(--rule);color:var(--dim)}
+.card b{display:block;font-size:18px;margin-bottom:4px}
+
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step16.html">← Step 16</a><span class="off">Step 18（還沒寫）→</span></nav>
+
+<span class="badge">Step 17</span>
+<h1>SLAM 位姿送進 EKF2：座標、時間、換世界，一個都不能錯</h1>
+<p class="lede">step-16 量到 ORB-SLAM3 在模擬裡準到 0.1 m 以內，這一步把它接進 PX4 v1.17.0 的 EKF2，GPS 先保持開著。要對的有三件事：位姿在哪個<strong class="key">座標</strong>（PX4 要 NED/FRD，ORB-SLAM3 給的是相機或 IMU 在它自己的世界）、哪個<strong class="key">時間</strong>（影像拍到的那一刻，不是算完的那一刻）、以及 ORB-SLAM3 偶爾整個<strong class="key">換世界</strong>時怎麼告訴 EKF2。三件都照 PX4 的原始碼做對之後，EKF2 在 10 次飛行裡全程融合了 SLAM；但其中一種模式讓 EKF 變差了 7 倍，原因不在 SLAM，在 EKF2 記住了起飛前的航向誤差。</p>
+
+<h3>這一章動到的檔案</h3>
+<div class="tw"><table>
+<tr><th>小節</th><th>檔案</th><th>做什麼</th></tr>
+<tr><td><a href="#s2">§2</a></td><td class="new">tools/slam_to_px4.py</td><td>ORB-SLAM3 的位姿 → <code>px4_msgs/VehicleOdometry</code></td></tr>
+<tr><td><a href="#s4">§4</a></td><td>ros2/learn_slam_orbslam3/src/node.cpp</td><td><code>world_frame_epochs</code>：換世界時 frame_id 的編號加 1</td></tr>
+<tr><td><a href="#s5">§5</a></td><td class="new">scripts/px4_ev_slam.params</td><td>scripts/px4_params_ev.sh <code>--slam</code> 蓋過的 4 個參數</td></tr>
+<tr><td><a href="#s5">§5</a></td><td>scripts/run_sitl_gps_square.sh、scripts/sitl_common.sh、scripts/run_sitl_perfect_ev_hold.sh</td><td><code>--ev</code>、<code>--ev-ctrl</code>；參數讀回移到共用檔</td></tr>
+<tr><td><a href="#s6">§6</a>～<a href="#s8">§8</a></td><td class="new">tools/sitl_slam_ev_report.py</td><td>從 PX4 的 ULog 算融合旗標、innovation、三方對照、航向</td></tr>
+<tr><td><a href="#s9">§9</a></td><td class="new">tests/test_slam_to_px4.py、tests/test_sitl_slam_ev_report.py</td><td>換算對 PX4 GZBridge 的公式、整條 ROS 2 鏈（假引擎）、報告工具</td></tr>
+<tr><td>—</td><td>ROADMAP.md、docs/baseline.md、README.md、CLAUDE.md</td><td>打勾與備註、基線與踩坑、進度、慣例</td></tr>
+</table></div>
+
+<div class="guide">
+<div><b>一句話</b>轉換節點送 FRD、影像時間、換世界就加 <code>reset_counter</code>；融合的 10 次 <code>cs_ev_pos</code> 都 100% 為真、PX4 端延遲約 0.1 秒。水平誤差：GPS 0.03 m、SLAM 0.08 m、EKF 不融合 0.042 m、融合雙目＋IMU 0.055 m、融合雙目 0.302 m。</div>
+<div><b>這一章的互動雙方</b>ORB-SLAM3 節點（step-3、16）⇄ <code>slam_to_px4.py</code> ⇄ uXRCE-DDS ⇄ PX4 的 EKF2；GPS 從 Gazebo 經 GZBridge 進 EKF2。</div>
+<div><b>這一步不做</b>關掉 GPS（step-18）；修 EKF2 記住航向誤差的問題（§8 列了做法，step-18 再決定）；真實 GPS 的雜訊。</div>
+</div>
+
+<div class="box"><b>先認識幾個名詞</b>
+<div class="tw"><table>
+<tr><th>名詞</th><th>是什麼</th><th>這一章為什麼碰到它</th></tr>
+<tr><td>NED／FRD</td><td>PX4 的慣例：世界是北、東、下，機體是前、右、下；FRD 世界＝「和真北差一個固定航向、z 朝下」</td><td>§2：SLAM 的世界沒有北，用 FRD</td></tr>
+<tr><td><code>VehicleOdometry</code></td><td>PX4 收外部位姿的訊息，<code>/fmu/in/vehicle_visual_odometry</code></td><td>§2：每個欄位怎麼填</td></tr>
+<tr><td><code>reset_counter</code></td><td>訊息裡的計數；一變，EKF2 就知道來源「重新開始」了</td><td>§4：ORB-SLAM3 換世界</td></tr>
+<tr><td>innovation</td><td>量測減去 EKF 的預測；融合得好時應該小而且沒有偏</td><td>§6：驗收要記</td></tr>
+<tr><td>lockstep</td><td>PX4 SITL 跟著模擬器的時鐘一步一步走；PX4 的時間就是 Gazebo 的時間</td><td>§3：時間戳</td></tr>
+</table></div></div>
+
+<div class="box"><b>這一章停在哪個版本</b>step-17 的合併 commit <code>MERGE7</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout MERGE7</code>。</div>
+
+<div class="box warn"><b>這一章的數字是在哪台機器量的</b>雲端 Ubuntu 24.04 容器（4 個邏輯核心、沒有 GPU），但<em>和前幾章不是同一台主機</em>：CPU 從 Xeon @ 2.10GHz 換成 @ 2.60GHz。Gazebo 軟體算圖，即時倍率約 0.4。沒有裝新的套件。</div>
+
+<h2 id="s1">1. 先讀 PX4 怎麼用這筆資料</h2>
+<p>ROADMAP 要求先讀 v1.17.0 的 EKF2 再決定怎麼送。讀完五個檔（<code>ev_control.cpp</code>、<code>ev_pos_control.cpp</code>、<code>ev_yaw_control.cpp</code>、<code>estimator_interface.cpp</code>、uXRCE-DDS 的訊息樣板）得到的重點：</p>
+<ul>
+<li><b>FRD 位置要先轉</b>：EKF2 拿自己的姿態和外部視覺的姿態算一個誤差旋轉（<code>q_ekf · q_ev⁻¹</code>，再經過時間常數 10 s 的低通），用它把視覺位置轉進自己的 NED。所以它不需要知道北在哪，但需要你給的<em>姿態和位置是同一個座標</em>。</li>
+<li><b>GPS 開著時，視覺只是相對量</b>：EKF2 另外估一個「視覺位置偏差」，融合的是扣掉偏差之後的位置，而且變異數至少是 GPS 的 0.5 m。</li>
+<li><b><code>reset_counter</code> 一變</b>：偏差和那個誤差旋轉都重設，跳動不會被當成移動。</li>
+<li><b>GPS 開著時不接受 FRD 的航向</b>；<code>velocity_frame</code> 填了 EKF2 不認得的值，整筆（連位置）都會被丟掉。</li>
+</ul>
+
+<h2 id="s2">2. 轉換節點：從感測器在 SLAM 世界，到 base_link 在 FRD 世界</h2>
+<figure>
+<svg viewBox="0 0 880 250" width="100%" role="img" aria-label="位姿從 ORB-SLAM3 到 EKF2 的四站：節點給感測器在 SLAM 世界的位姿與世界編號，轉換節點換成 base_link 在 FRD 世界，uXRCE-DDS 帶著影像時間送進 PX4，EKF2 用濾波後的姿態誤差把它轉進自己的座標">
+<defs><marker id="a17c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--ink)"/></marker></defs>
+<rect x="20" y="40" width="180" height="110" rx="8" fill="var(--panel)" stroke="var(--muted)" stroke-width="2"/>
+<text class="s-lbl" x="110" y="68" text-anchor="middle">ORB-SLAM3 節點</text>
+<text class="s-sm" x="110" y="98" text-anchor="middle">T_W_S：S＝左相機或 IMU</text>
+<text class="s-sm" x="110" y="120" text-anchor="middle">frame_id 尾巴＝世界編號</text>
+<line x1="202" y1="95" x2="256" y2="95" stroke="var(--ink)" stroke-width="2" marker-end="url(#a17c)"/>
+<rect x="240" y="40" width="180" height="110" rx="8" fill="var(--panel)" stroke="var(--ours)" stroke-width="2"/>
+<text class="s-lbl" x="330" y="68" text-anchor="middle">slam_to_px4.py</text>
+<text class="s-sm" x="330" y="98" text-anchor="middle">T_E_F＝T_W_E⁻¹·T_W_S·</text>
+<text class="s-sm" x="330" y="120" text-anchor="middle">T_B_S⁻¹·T_B_F（FRD）</text>
+<line x1="422" y1="95" x2="476" y2="95" stroke="var(--ink)" stroke-width="2" marker-end="url(#a17c)"/>
+<rect x="460" y="40" width="180" height="110" rx="8" fill="var(--panel)" stroke="var(--muted)" stroke-width="2"/>
+<text class="s-lbl" x="550" y="68" text-anchor="middle">uXRCE-DDS</text>
+<text class="s-sm" x="550" y="98" text-anchor="middle">timestamp_sample＝</text>
+<text class="s-sm" x="550" y="120" text-anchor="middle">影像時間（SYNCT 0）</text>
+<line x1="642" y1="95" x2="696" y2="95" stroke="var(--ink)" stroke-width="2" marker-end="url(#a17c)"/>
+<rect x="680" y="40" width="180" height="110" rx="8" fill="var(--panel)" stroke="var(--muted)" stroke-width="2"/>
+<text class="s-lbl" x="770" y="68" text-anchor="middle">EKF2</text>
+<text class="s-sm" x="770" y="98" text-anchor="middle">R_ev→ekf＝濾波後的</text>
+<text class="s-sm" x="770" y="120" text-anchor="middle">q_ekf·q_ev⁻¹，再減偏差</text>
+<text class="s-sm" x="110" y="180" text-anchor="middle">換世界 → 編號 +1</text>
+<text class="s-sm" x="330" y="180" text-anchor="middle">編號變 → reset_counter +1</text>
+<text class="s-sm" x="550" y="180" text-anchor="middle">PX4 時鐘＝Gazebo 時鐘</text>
+<text class="s-sm" x="770" y="180" text-anchor="middle">reset：偏差、濾波器重設</text>
+<text class="s-sm" x="440" y="225" text-anchor="middle">W：SLAM 的世界　S：感測器　B：base_link（FLU）　F：base_link（FRD）　E：FRD 的世界（沒有北）</text>
+</svg>
+<figcaption>圖 17.1 — 位姿從 ORB-SLAM3 到 EKF2 的四站。藍框是這一章寫的轉換節點。</figcaption>
+</figure>
+<p>ORB-SLAM3 給的是感測器 S 在它的世界 W 裡的位姿：雙目是左相機（光學座標：x 右、y 下、z 前），雙目＋IMU 是 IMU（x 前、y 左、z 上）。PX4 要的是機體 base_link 的 FRD 在一個 z 朝下的世界 E 裡。中間差三個固定的轉換，一條式子就寫完：</p>
+<figure class="code" data-src="tools/slam_to_px4.py" data-rev="WORKTREE"><figcaption><code>tools/slam_to_px4.py:108–137</code>（工作目錄）— 雙目的 E 是第一幀的機體 FRD；雙目＋IMU 的 E 是重力對齊的世界把 y、z 反向</figcaption><pre data-start="108" data-hl="116,118,119,136"><code>class Converter:
+    def __init__(self, world, T_base_sensor):
+        if world not in ("flu", "sensor0"):
+            raise Fail(f"unknown world convention {world}")
+        self.world = world
+        self.T_base_sensor = np.asarray(T_base_sensor, float)
+        T_BF = _T(R_FLU_FRD, np.zeros(3))
+        if world == "flu":
+            self.T_W_E = _T(R_FLU_FRD, np.zeros(3))
+        else:   # the world is the sensor at the first frame; E = the body FRD frame then
+            self.T_W_E = np.linalg.inv(self.T_base_sensor) @ T_BF
+        self._post = np.linalg.inv(self.T_base_sensor) @ T_BF
+        self._pre = np.linalg.inv(self.T_W_E)
+        self.epoch = None
+        self.reset_counter = 0
+        self.resets = []
+
+    @classmethod
+    def for_mode(cls, mode, model_sdf, models_path=None):
+        frame = {"stereo": "cam0", "stereo_inertial": "imu"}.get(mode)
+        if frame is None:
+            raise Fail(f"mode {mode}: only stereo and stereo_inertial (G11)")
+        st = _sim_truth()
+        R, t = st.frame_offset(Path(model_sdf).read_text(), frame)   # relative to base_link
+        return cls("sensor0" if mode == "stereo" else "flu", _T(R, t))
+
+    def convert(self, T_world_sensor):
+        """(position, q) of base_link FRD in E."""
+        T = self._pre @ np.asarray(T_world_sensor, float) @ self._post
+        return T[:3, 3].copy(), quat_wxyz(T[:3, :3])
+</code></pre></figure>
+<p>T_B_S（感測器在 base_link 的位置與方向）不是抄數字，是從模型檔讀的，和 step-16 的真值用同一個函式。這樣一來，模型改了外參，SLAM、真值、轉換三個地方一起改。</p>
+<p>怎麼確定沒寫錯？測試不從自己的式子長：把 PX4 的 <code>GZBridge::odometryCallback</code> 與 <code>rotateQuaternion</code>（Gazebo 的 ENU/FLU 換成 NED/FRD，step-5 的「完美視覺」就是走這條）照抄成 Python，隨機 30 個傾斜到 30° 的位姿同時走兩條路。轉換節點的輸出必須和 GZBridge 的只差一個<em>固定的純航向旋轉</em>，這正是 FRD 的定義允許的那一點差。</p>
+
+<h2 id="s3">3. 時間：影像拍到的那一刻</h2>
+<p><code>timestamp_sample</code> 填影像的時間戳。這個時間是 Gazebo 的模擬時間；PX4 在 lockstep 下的時鐘也被 GZBridge 設成模擬時間，照理可以直接用。但 uXRCE-DDS 預設會做時間同步：收進來的時間戳先減掉「agent 牆鐘和 PX4 時鐘的差」。這台機器的模擬只有牆鐘的 0.4 倍快，這個差每秒變 0.6 s，減下去就錯了。所以關掉同步（<code>UXRCE_DDS_SYNCT 0</code>）。EKF2 本身的延遲視窗是 200 ms，SLAM 的 0.1 s 在裡面；時間戳已經是拍攝的時刻，<code>EKF2_EV_DELAY</code> 設 0。</p>
+<figure class="code" data-src="scripts/px4_ev_slam.params" data-rev="WORKTREE"><figcaption><code>scripts/px4_ev_slam.params:10–13</code>（工作目錄）— step-5 的 px4_ev.params 之上，SLAM 這一步蓋掉或加上的 4 個值，每個都附原因</figcaption><pre data-start="10" data-hl="10,12"><code>EKF2_EV_CTRL 3      # horizontal and vertical position only: the SLAM node sends no velocity (NaN), and ev_yaw_control.cpp stops EV yaw while GNSS is fused unless the frame is NED, which the SLAM's is not (FRD, G15)
+EKF2_HGT_REF 1      # GNSS (PX4's default) stays the height reference while GPS is on; px4_ev.params's 3 (vision) was for step-5's truth with GPS off. Needs a reboot
+UXRCE_DDS_SYNCT 0   # timestamp_sample is the image's Gazebo time, which in lockstep SITL is PX4's own clock; with sync on, uxrce_dds_client subtracts the agent's wall-clock offset (msg.h.em), wrong whenever Gazebo runs slower than real time (0.4 here). Needs a reboot
+SDLOG_PROFILE 3     # default set + estimator replay (bit 1), which logs vehicle_visual_odometry at full rate (logged_topics.cpp). The posix rcS sets 131 with set-default (bits 0, 1, 7); 3 drops bit 7 (vision and avoidance), which would log the same topic again at 30 ms, and the readback guarantees bit 1
+</code></pre></figure>
+<p>實飛的檢查：PX4 收到每筆的時間減掉 <code>timestamp_sample</code>，中位數 96～100 ms，和 step-16 用模擬時間量到的 90～96 ms 一致；把視覺位置整體平移 −100～+100 ms 對真值，最好的位移是 0～+4 ms（一個物理步）。時間這條路是通的。</p>
+
+<h2 id="s4">4. 換世界：讓 EKF2 知道那不是移動</h2>
+<p>step-3、step-16 都看到：雙目＋IMU 在 IMU 初始化（和兩次細化）時，ORB-SLAM3 重新定義整個世界，送出來的位姿一下跳好幾公尺。step-3 的節點已經數得出這些時刻（patch 0005），只是沒有告訴下游。這一步加一個參數，讓世界的編號跟著 frame_id 走：</p>
+<figure class="code" data-src="ros2/learn_slam_orbslam3/src/node.cpp" data-rev="WORKTREE"><figcaption><code>ros2/learn_slam_orbslam3/src/node.cpp:261–268</code>（工作目錄）— 每一幀都數（追蹤失敗的幀也是），下一筆送出的位姿就在新世界裡</figcaption><pre data-start="261" data-hl="262,268"><code>      // counted for every frame, OK or not: the next published pose is in the new world
+      if (o.map_changed) ++world_epoch_;
+      if (o.state != kOk) continue;
+      const Eigen::Isometry3d T = is_inertial(mode_) ? o.T_w_b : o.T_c_w.inverse();
+      nav_msgs::msg::Odometry msg;
+      msg.header.stamp = f.stamp;
+      msg.header.frame_id =
+          world_frame_epochs_ ? world_frame_ + "/" + std::to_string(world_epoch_) : world_frame_;
+</code></pre></figure>
+<p>轉換節點看到編號變了，就把 <code>reset_counter</code> 加 1；沒有編號的 frame_id 直接拒收，因為那表示上游沒開這個參數，換世界會被當成移動送進 EKF2。實飛時雙目＋IMU 每次換 5～6 次世界。換的那一筆，EKF2 記下的 innovation 是用舊偏差算的（最大 26 m），接著就走重設的路，沒有融合；前後 0.5 s 的 EKF 誤差只變 0.04 m，和不融合時一樣。</p>
+
+<h2 id="s5">5. 怎麼飛：三批、每批 5 次</h2>
+<p>沿用 step-16 的即時模式，<code>run_sitl_gps_square.sh</code> 多了 <code>--ev</code>：節點開 <code>world_frame_epochs</code>、轉換節點在模擬器之前起好、PX4 帶著 <code>px4_params_ev.sh --gps on --slam</code> 的參數開機，每個值讀回（要重開才生效的讀回不對就算啟動失敗）。三批：雙目＋IMU 融合、雙目融合、雙目＋IMU 但 <code>--ev-ctrl 0</code>（什麼都一樣，只是不融合）。第三批是比較的基準：同一台機器、同一個負載、同一份真值。15 次全部飛完。</p>
+<p>真值要小心：ULog 裡 GZBridge 抄的真值是<em>模型座標</em>，step-16 查過它比 base_link 低 0.24 m；EKF、GPS 天線、轉換節點說的都是 base_link。報告工具用真值的姿態把它移到 base_link。</p>
+
+<h2 id="s6">6. 融合有沒有發生</h2>
+<div class="out"><div class="lab">雲端容器上實跑：tools/sitl_slam_ev_report.py 的 ev_report.json（每批 5 次的中位數，括號是 5 次的範圍），用 step17_table.py 排成幾行</div><pre>                      融合 雙目＋IMU                 融合 雙目                     
+cs_ev_pos 為真的比例       1.000                       1.000                       
+innovation 中位數 [m]    0.037（0.027～0.072）          0.278（0.222～0.289）          
+innovation 最大 [m]     5.29（0.98～26.04）            0.55（0.43～1.10）             
+  拿掉重設那幾筆 [m]         0.148（0.129～0.167）          0.549（0.434～1.097）          
+fused 比例              0.984（0.984～0.984）          1.000                       
+換世界次數                 5（5～6）                      0                           
+延遲中位數 [ms]            100（96～100）                 96（92～96）                   </pre></div>
+<ul>
+<li>離地到開始降落之間，<code>cs_ev_pos</code> 10 次都是 100% 為真：EKF2 真的在用 SLAM。</li>
+<li>雙目＋IMU 的 innovation 中位數 0.04 m，拿掉換世界那幾筆之後最大 0.15 m。雙目的 innovation 中位數卻是 0.28 m，而雙目 SLAM 本身並不比較差。這是 §8 的線索。</li>
+</ul>
+
+<h2 id="s7">7. GPS、SLAM、真值：三方對照</h2>
+<div class="out"><div class="lab">同上，水平誤差（對 base_link 真值）</div><pre>水平誤差中位數 [m]       融合 雙目＋IMU                 融合 雙目                     不融合（對照）                   
+GPS 定位            0.034（0.025～0.037）          0.033（0.032～0.035）          0.030（0.026～0.035）          
+SLAM（各世界段對齊）      0.077（0.063～0.101）          0.089（0.031～0.234）          0.075（0.063～0.106）          
+EKF 估計            0.055（0.034～0.085）          0.302（0.250～0.311）          0.042（0.026～0.049）          
+EKF 最大            0.122（0.109～0.184）          0.447（0.332～0.500）          0.101（0.089～0.118）          </pre></div>
+<figure>
+<svg viewBox="0 0 720 360" width="100%" role="img" aria-label="三組各 5 次的水平誤差中位數：GPS 都約 0.03 公尺、SLAM 約 0.08 公尺；EKF 不融合 0.04、融合雙目加 IMU 0.06、融合雙目 0.30 公尺">
+<line x1="70" y1="290.0" x2="700" y2="290.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="294.0" text-anchor="end">0.00 m</text>
+<line x1="70" y1="252.9" x2="700" y2="252.9" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="256.9" text-anchor="end">0.05 m</text>
+<line x1="70" y1="215.7" x2="700" y2="215.7" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="219.7" text-anchor="end">0.10 m</text>
+<line x1="70" y1="178.6" x2="700" y2="178.6" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="182.6" text-anchor="end">0.15 m</text>
+<line x1="70" y1="141.4" x2="700" y2="141.4" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="145.4" text-anchor="end">0.20 m</text>
+<line x1="70" y1="104.3" x2="700" y2="104.3" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="108.3" text-anchor="end">0.25 m</text>
+<line x1="70" y1="67.1" x2="700" y2="67.1" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="71.1" text-anchor="end">0.30 m</text>
+<line x1="70" y1="30.0" x2="700" y2="30.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="34.0" text-anchor="end">0.35 m</text>
+<circle cx="111.0" cy="270.6" r="3.5" fill="var(--muted)" opacity="0.85"/>
+<circle cx="117.0" cy="269.9" r="3.5" fill="var(--muted)" opacity="0.85"/>
+<circle cx="123.0" cy="268.0" r="3.5" fill="var(--muted)" opacity="0.85"/>
+<circle cx="129.0" cy="265.5" r="3.5" fill="var(--muted)" opacity="0.85"/>
+<circle cx="135.0" cy="264.0" r="3.5" fill="var(--muted)" opacity="0.85"/>
+<line x1="105.0" y1="268.0" x2="141.0" y2="268.0" stroke="var(--ink)" stroke-width="2"/>
+<text class="s-sm" x="123.0" y="308" text-anchor="middle">GPS</text>
+<circle cx="163.0" cy="243.4" r="3.5" fill="var(--third)" opacity="0.85"/>
+<circle cx="169.0" cy="237.4" r="3.5" fill="var(--third)" opacity="0.85"/>
+<circle cx="175.0" cy="234.2" r="3.5" fill="var(--third)" opacity="0.85"/>
+<circle cx="181.0" cy="230.2" r="3.5" fill="var(--third)" opacity="0.85"/>
+<circle cx="187.0" cy="211.4" r="3.5" fill="var(--third)" opacity="0.85"/>
+<line x1="157.0" y1="234.2" x2="193.0" y2="234.2" stroke="var(--ink)" stroke-width="2"/>
+<text class="s-sm" x="175.0" y="308" text-anchor="middle">SLAM</text>
+<circle cx="215.0" cy="270.9" r="3.5" fill="var(--ours)" opacity="0.85"/>
+<circle cx="221.0" cy="267.1" r="3.5" fill="var(--ours)" opacity="0.85"/>
+<circle cx="227.0" cy="258.5" r="3.5" fill="var(--ours)" opacity="0.85"/>
+<circle cx="233.0" cy="257.6" r="3.5" fill="var(--ours)" opacity="0.85"/>
+<circle cx="239.0" cy="253.8" r="3.5" fill="var(--ours)" opacity="0.85"/>
+<line x1="209.0" y1="258.5" x2="245.0" y2="258.5" stroke="var(--ink)" stroke-width="2"/>
+<text class="s-sm" x="227.0" y="308" text-anchor="middle">EKF</text>
+<text class="s-lbl" x="175.0" y="334" text-anchor="middle">不融合（對照）</text>
+<circle cx="321.0" cy="271.4" r="3.5" fill="var(--muted)" opacity="0.85"/>
+<circle cx="327.0" cy="266.7" r="3.5" fill="var(--muted)" opacity="0.85"/>
+<circle cx="333.0" cy="264.9" r="3.5" fill="var(--muted)" opacity="0.85"/>
+<circle cx="339.0" cy="263.4" r="3.5" fill="var(--muted)" opacity="0.85"/>
+<circle cx="345.0" cy="262.4" r="3.5" fill="var(--muted)" opacity="0.85"/>
+<line x1="315.0" y1="264.9" x2="351.0" y2="264.9" stroke="var(--ink)" stroke-width="2"/>
+<text class="s-sm" x="333.0" y="308" text-anchor="middle">GPS</text>
+<circle cx="373.0" cy="243.4" r="3.5" fill="var(--third)" opacity="0.85"/>
+<circle cx="379.0" cy="237.4" r="3.5" fill="var(--third)" opacity="0.85"/>
+<circle cx="385.0" cy="233.1" r="3.5" fill="var(--third)" opacity="0.85"/>
+<circle cx="391.0" cy="230.4" r="3.5" fill="var(--third)" opacity="0.85"/>
+<circle cx="397.0" cy="215.0" r="3.5" fill="var(--third)" opacity="0.85"/>
+<line x1="367.0" y1="233.1" x2="403.0" y2="233.1" stroke="var(--ink)" stroke-width="2"/>
+<text class="s-sm" x="385.0" y="308" text-anchor="middle">SLAM</text>
+<circle cx="425.0" cy="264.6" r="3.5" fill="var(--ours)" opacity="0.85"/>
+<circle cx="431.0" cy="257.7" r="3.5" fill="var(--ours)" opacity="0.85"/>
+<circle cx="437.0" cy="249.2" r="3.5" fill="var(--ours)" opacity="0.85"/>
+<circle cx="443.0" cy="235.6" r="3.5" fill="var(--ours)" opacity="0.85"/>
+<circle cx="449.0" cy="227.0" r="3.5" fill="var(--ours)" opacity="0.85"/>
+<line x1="419.0" y1="249.2" x2="455.0" y2="249.2" stroke="var(--ink)" stroke-width="2"/>
+<text class="s-sm" x="437.0" y="308" text-anchor="middle">EKF</text>
+<text class="s-lbl" x="385.0" y="334" text-anchor="middle">融合雙目＋IMU</text>
+<circle cx="531.0" cy="266.2" r="3.5" fill="var(--muted)" opacity="0.85"/>
+<circle cx="537.0" cy="265.4" r="3.5" fill="var(--muted)" opacity="0.85"/>
+<circle cx="543.0" cy="265.1" r="3.5" fill="var(--muted)" opacity="0.85"/>
+<circle cx="549.0" cy="265.0" r="3.5" fill="var(--muted)" opacity="0.85"/>
+<circle cx="555.0" cy="263.7" r="3.5" fill="var(--muted)" opacity="0.85"/>
+<line x1="525.0" y1="265.1" x2="561.0" y2="265.1" stroke="var(--ink)" stroke-width="2"/>
+<text class="s-sm" x="543.0" y="308" text-anchor="middle">GPS</text>
+<circle cx="583.0" cy="267.3" r="3.5" fill="var(--third)" opacity="0.85"/>
+<circle cx="589.0" cy="259.8" r="3.5" fill="var(--third)" opacity="0.85"/>
+<circle cx="595.0" cy="224.2" r="3.5" fill="var(--third)" opacity="0.85"/>
+<circle cx="601.0" cy="219.0" r="3.5" fill="var(--third)" opacity="0.85"/>
+<circle cx="607.0" cy="116.1" r="3.5" fill="var(--third)" opacity="0.85"/>
+<line x1="577.0" y1="224.2" x2="613.0" y2="224.2" stroke="var(--ink)" stroke-width="2"/>
+<text class="s-sm" x="595.0" y="308" text-anchor="middle">SLAM</text>
+<circle cx="635.0" cy="104.5" r="3.5" fill="var(--ours)" opacity="0.85"/>
+<circle cx="641.0" cy="74.6" r="3.5" fill="var(--ours)" opacity="0.85"/>
+<circle cx="647.0" cy="65.6" r="3.5" fill="var(--ours)" opacity="0.85"/>
+<circle cx="653.0" cy="64.8" r="3.5" fill="var(--ours)" opacity="0.85"/>
+<circle cx="659.0" cy="58.8" r="3.5" fill="var(--ours)" opacity="0.85"/>
+<line x1="629.0" y1="65.6" x2="665.0" y2="65.6" stroke="var(--ink)" stroke-width="2"/>
+<text class="s-sm" x="647.0" y="308" text-anchor="middle">EKF</text>
+<text class="s-lbl" x="595.0" y="334" text-anchor="middle">融合雙目</text>
+</svg>
+<figcaption>圖 17.2 — 每一次的水平誤差中位數，黑線是 5 次的中位數。灰＝GPS 定位、橘＝SLAM（每個世界段各自 SE(3) 對齊）、藍＝EKF 估計。</figcaption>
+</figure>
+<p>Gazebo 的 GPS 幾乎沒有雜訊（0.03 m），比 SLAM 還準，所以在模擬裡，GPS 開著時融合 SLAM 不會讓 EKF 變好：雙目＋IMU 從 0.042 m 變 0.055 m，雙目變 0.302 m。真實的 GPS 是公尺級，這張圖說的是機制，不是真機上的好壞。雙目那一欄還有一個怪處：SLAM 好的那幾次（0.03～0.04 m），EKF 一樣是 0.3 m。EKF 的誤差不是 SLAM 帶來的。</p>
+
+<h2 id="s8">8. EKF2 記住了起飛前的航向誤差</h2>
+<div class="out"><div class="lab">同上，航向</div><pre>航向 [°]                    融合 雙目＋IMU                 融合 雙目                     不融合（對照）                   
+EKF 航向誤差：離地時              6.06（5.96～6.18）             6.07（6.01～6.24）             5.92（5.85～5.98）             
+EKF 航向誤差：降落前              -0.03（-0.07～0.22）           0.78（0.65～0.88）             -0.03（-0.06～0.06）           
+EKF2 轉視覺用的航向誤差            0.19（0.00～1.12）             4.67（3.63～4.74）             —                           </pre></div>
+<p>三批在地上時，EKF 的航向都錯約 6°（磁力計對準，原因沒查），飛起來靠 GPS 慢慢修好。差別在視覺什麼時候開始送：雙目在地上就有位姿，比離地早 4.5～5 s；雙目＋IMU 要等起飛的加速度才初始化。EKF2 的那個誤差旋轉在視覺開始時取當下的值，等於把「錯 6° 的航向」記了下來；之後一直沒有重設，低通又跟得很慢，到降落前還錯 3.6～4.7°。在 20 m 的方形上，4.7° 就是一公尺以上的位置不一致，偏差估計器和 GPS 互相拉扯，EKF 誤差變 0.3 m，連它自己的航向都被拉偏到 0.8°。</p>
+<p>雙目＋IMU 在飛行中換 5～6 次世界，每次換都重設那個誤差旋轉；最後一次重設時 EKF 的航向已經修好，所以只錯 0.19°。換世界在這裡反而幫了忙。</p>
+<figure>
+<svg viewBox="0 0 720 330" width="100%" role="img" aria-label="離地後的 15 秒：EKF 的航向誤差兩組都從 6 度降到 1 度內；EKF2 轉視覺用的航向，雙目一直錯 4 到 5 度，雙目加 IMU 在換世界後只錯 1 度內">
+<line x1="70" y1="270.0" x2="700" y2="270.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="274.0" text-anchor="end">-1°</text>
+<line x1="70" y1="240.0" x2="700" y2="240.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="244.0" text-anchor="end">0°</text>
+<line x1="70" y1="210.0" x2="700" y2="210.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="214.0" text-anchor="end">1°</text>
+<line x1="70" y1="180.0" x2="700" y2="180.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="184.0" text-anchor="end">2°</text>
+<line x1="70" y1="150.0" x2="700" y2="150.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="154.0" text-anchor="end">3°</text>
+<line x1="70" y1="120.0" x2="700" y2="120.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="124.0" text-anchor="end">4°</text>
+<line x1="70" y1="90.0" x2="700" y2="90.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="94.0" text-anchor="end">5°</text>
+<line x1="70" y1="60.0" x2="700" y2="60.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="64.0" text-anchor="end">6°</text>
+<line x1="70" y1="30.0" x2="700" y2="30.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="34.0" text-anchor="end">7°</text>
+<text class="s-sm" x="70.0" y="288" text-anchor="middle">0 s</text>
+<text class="s-sm" x="280.0" y="288" text-anchor="middle">5 s</text>
+<text class="s-sm" x="490.0" y="288" text-anchor="middle">10 s</text>
+<text class="s-sm" x="700.0" y="288" text-anchor="middle">15 s</text>
+<text class="s-sm" x="385" y="308" text-anchor="middle">離地後的時間</text>
+<line x1="154.4" y1="30" x2="154.4" y2="270" stroke="var(--third)" stroke-width="1" stroke-dasharray="2 3"/>
+<line x1="255.2" y1="30" x2="255.2" y2="270" stroke="var(--third)" stroke-width="1" stroke-dasharray="2 3"/>
+<line x1="257.3" y1="30" x2="257.3" y2="270" stroke="var(--third)" stroke-width="1" stroke-dasharray="2 3"/>
+<line x1="677.3" y1="30" x2="677.3" y2="270" stroke="var(--third)" stroke-width="1" stroke-dasharray="2 3"/>
+<line x1="704.6" y1="30" x2="704.6" y2="270" stroke="var(--third)" stroke-width="1" stroke-dasharray="2 3"/>
+<polyline points="70.0,57.7 91.0,66.7 112.0,74.4 133.0,70.6 154.0,75.8 175.0,78.1 196.0,79.7 217.0,78.7 238.0,79.0 259.0,172.6 280.0,235.0 301.0,241.3 322.0,243.3 343.0,238.9 364.0,225.8 385.0,226.1 406.0,227.5 427.0,227.2 448.0,226.1 469.0,223.1 490.0,218.1 511.0,217.3 532.0,218.8 553.0,221.9 574.0,223.1 595.0,219.8 616.0,213.7 637.0,211.5 658.0,214.1 679.0,216.8 700.0,216.8" fill="none" stroke="var(--muted)" stroke-width="3"/>
+<polyline points="280.0,92.9 301.0,95.0 322.0,94.6 343.0,94.5 364.0,94.5 385.0,94.5 406.0,95.6 427.0,97.3 448.0,98.9 469.0,100.0 490.0,101.0 511.0,101.5 532.0,101.9 553.0,102.8 574.0,104.6 595.0,106.3 616.0,107.1 637.0,107.0 658.0,105.8 679.0,101.9 700.0,91.3" fill="none" stroke="var(--ours)" stroke-width="2.2"/>
+<polyline points="280.0,211.9 301.0,220.8 322.0,223.6 343.0,225.2 364.0,226.3 385.0,225.9 406.0,225.5 427.0,225.6 448.0,226.4 469.0,227.0 490.0,227.2 511.0,227.0 532.0,227.1 553.0,227.7 574.0,228.8 595.0,228.9 616.0,229.0 637.0,229.6 658.0,230.0 679.0,230.8" fill="none" stroke="var(--third)" stroke-width="2.2" stroke-dasharray="5 3"/>
+<line x1="80" y1="14" x2="104" y2="14" stroke="var(--muted)" stroke-width="3"/>
+<text class="s-sm" x="110" y="18">EKF 航向誤差</text>
+<line x1="230" y1="14" x2="254" y2="14" stroke="var(--ours)" stroke-width="2.2"/>
+<text class="s-sm" x="260" y="18">EKF2 轉視覺的航向誤差：雙目</text>
+<line x1="470" y1="14" x2="494" y2="14" stroke="var(--third)" stroke-width="2.2" stroke-dasharray="5 3"/>
+<text class="s-sm" x="500" y="18">同上：雙目＋IMU</text>
+</svg>
+<figcaption>圖 17.3 — 兩次飛行的航向，橫軸從離地算起。灰色粗線：EKF 自己的航向誤差（對真值）。藍線與橘色虛線：EKF2 拿來轉視覺位置的航向，對「視覺位置對真值對齊出來的航向」的誤差；離視覺原點 3 m 以內的不畫；橘色細虛直線是雙目＋IMU 換世界的時刻。</figcaption>
+</figure>
+<p>EKF2 實際用的航向沒有記在 ULog 裡，報告工具是倒推出來的：FRD 時 EKF2 融合的觀測值＝誤差旋轉 × 視覺位置 − 偏差，而偏差有記，所以從觀測值加偏差、對照同一筆視覺位置，就還原得出那個旋轉：</p>
+<figure class="code" data-src="tools/sitl_slam_ev_report.py" data-rev="WORKTREE"><figcaption><code>tools/sitl_slam_ev_report.py:196–206</code>（工作目錄）— 觀測值＋偏差＝R·p_ev，比對角度就得到 R 的航向</figcaption><pre data-start="196" data-hl="198,203"><code>def applied_heading_deg(obs_xy, bias_xy, ev_xy, min_r=3.0):
+    """Median heading [deg] of the rotation taking ev_xy to observation + bias."""
+    m = np.asarray(obs_xy, float) + np.asarray(bias_xy, float)
+    p = np.asarray(ev_xy, float)
+    ok = np.hypot(p[:, 0], p[:, 1]) &gt; min_r
+    if not ok.any():
+        return None
+    a = np.degrees(np.arctan2(m[ok, 1], m[ok, 0]) - np.arctan2(p[ok, 1], p[ok, 0]))
+    a = (a + 180.0) % 360.0 - 180.0
+    ref = np.median(a)
+    return float(ref + np.median((a - ref + 180.0) % 360.0 - 180.0))
+</code></pre></figure>
+<p>一個推論（沒有另外驗證）：那個低通的係數用 EKF 的週期 10 ms 算，卻只在每筆視覺（50 ms）更新一次，實際的時間常數約 50 s，不是 10 s；觀察到 18 秒只修了 1°，和這個一致。step-18 關掉 GPS 之後，航向只剩視覺可以參考，這個問題會更重要。可以考慮：EKF 航向收斂後才開始送（或送一次 <code>reset_counter</code>）、只用雙目＋IMU、或改成 NED 自己對準北。這一步都還沒試。</p>
+
+<h2 id="s9">9. 測試與驗收</h2>
+<p>換算、欄位、<code>reset_counter</code>、參數、報告工具都先寫測試、先紅再改。整條 ROS 2 鏈也有一條測試：step-3 的假引擎（在第 20 幀故意換一次世界）讀 step-16 測試用的小 bag，轉換節點把結果送到一個用 PX4 QoS 訂閱的聽者；每一筆都要到、<code>timestamp_sample</code> 等於影像時間、<code>reset_counter</code> 剛好在第 20 幀加 1。</p>
+<div class="out"><div class="lab">雲端容器上實跑：pytest -v tests/test_slam_to_px4.py tests/test_sitl_slam_ev_report.py tests/test_px4_params_ev.py</div><pre>test_slam_to_px4.py::test_gzbridge_copy_is_what_px4_does_for_a_known_pose PASSED
+test_slam_to_px4.py::test_inertial_pose_matches_gzbridge_up_to_a_heading PASSED
+test_slam_to_px4.py::test_stereo_pose_matches_gzbridge_up_to_a_heading PASSED
+test_slam_to_px4.py::test_a_tilted_start_is_a_tilted_frd_frame PASSED
+test_slam_to_px4.py::test_message_fields PASSED
+test_slam_to_px4.py::test_reset_counter_follows_the_world_epoch PASSED
+test_slam_to_px4.py::test_a_frame_id_without_an_epoch_is_refused PASSED
+test_slam_to_px4.py::test_sensor_frames_from_the_model PASSED
+test_slam_to_px4.py::test_usage PASSED
+test_slam_to_px4.py::test_live_chain_with_the_fake_engine PASSED
+test_slam_to_px4.py::test_a_bad_message_is_counted_not_fatal PASSED
+test_slam_to_px4.py::test_the_model_cameras_need_no_rectification PASSED
+test_sitl_slam_ev_report.py::test_model_truth_moves_to_base_link PASSED
+test_sitl_slam_ev_report.py::test_lever_from_the_model_files PASSED
+test_sitl_slam_ev_report.py::test_share_true_from_and_after PASSED
+test_sitl_slam_ev_report.py::test_segmentwise_alignment_removes_each_world PASSED
+test_sitl_slam_ev_report.py::test_lag_scan_finds_an_injected_lag PASSED
+test_sitl_slam_ev_report.py::test_jump_across_a_reset PASSED
+test_sitl_slam_ev_report.py::test_innovation_stats PASSED
+test_sitl_slam_ev_report.py::test_usage PASSED
+test_sitl_slam_ev_report.py::test_batch_with_nothing_to_report_fails PASSED
+test_sitl_slam_ev_report.py::test_heading_of_the_rotation_ekf2_applied PASSED
+test_sitl_slam_ev_report.py::test_yaw_error_wraps PASSED
+test_sitl_slam_ev_report.py::test_innovation_stats_can_leave_the_reset_samples_out PASSED
+test_sitl_slam_ev_report.py::test_transport_counts_only_inside_the_logged_span PASSED
+test_sitl_slam_ev_report.py::test_one_broken_run_does_not_sink_the_batch PASSED
+test_px4_params_ev.py::test_every_line_has_a_value_and_a_reason PASSED
+test_px4_params_ev.py::test_the_roadmap_parameters_are_all_there PASSED
+test_px4_params_ev.py::test_every_name_exists_in_px4_v1_17_0 PASSED
+test_px4_params_ev.py::test_boot_off_turns_gps_fusion_off_and_vision_on PASSED
+test_px4_params_ev.py::test_gps_on_keeps_gps_fusion_for_the_in_flight_cut PASSED
+test_px4_params_ev.py::test_ev_ctrl_override PASSED
+test_px4_params_ev.py::test_usage_errors[args0] PASSED
+test_px4_params_ev.py::test_usage_errors[args1] PASSED
+test_px4_params_ev.py::test_usage_errors[args2] PASSED
+test_px4_params_ev.py::test_usage_errors[args3] PASSED
+test_px4_params_ev.py::test_usage_errors[args4] PASSED
+test_px4_params_ev.py::test_usage_errors[args5] PASSED
+test_px4_params_ev.py::test_slam_overrides_have_values_and_reasons PASSED
+test_px4_params_ev.py::test_slam_names_exist_in_px4_v1_17_0 PASSED
+test_px4_params_ev.py::test_slam_variant PASSED
+test_px4_params_ev.py::test_without_slam_nothing_changes PASSED</pre></div>
+<div class="box"><b>對照 ROADMAP 的驗收標準</b>① <code>cs_ev_pos</code> 為真，ulog 的外部視覺 innovation 統計記入基線：10 次融合都 100% 為真，innovation 見 §6，過。② GPS 與外部視覺並存時，GPS、SLAM、Gazebo 真值三方對照記入基線：§7、§8，過。</div>
+
+<h2 id="s10">10. 常見錯誤</h2>
+<div class="mistakes">
+<div><h4>SLAM 的世界說成 NED</h4><p><b>症狀：</b>融合後位置朝某個方向一直歪。</p><p><b>後果：</b>EKF2 直接用一個錯的航向。</p><p><b>正解：</b>沒有對準北就用 FRD，讓 EKF2 自己估誤差旋轉（§1、§2）。</p></div>
+<div><h4>lockstep SITL 開著 uXRCE-DDS 時間同步</h4><p><b>症狀：</b>視覺的時間差忽大忽小，模擬越慢越嚴重。</p><p><b>後果：</b>EKF2 在錯的時刻融合位置。</p><p><b>正解：</b>送模擬時間就關掉同步（<code>UXRCE_DDS_SYNCT 0</code>）；先量 PX4 端的延遲再說（§3）。</p></div>
+<div><h4>換世界不告訴 EKF2</h4><p><b>症狀：</b>IMU 初始化時 EKF 位置跳好幾公尺。</p><p><b>後果：</b>跳動被當成移動融合。</p><p><b>正解：</b>上游把世界編號送下來，換了就加 <code>reset_counter</code>（§4）。</p></div>
+<div><h4>速度沒有就不填 <code>velocity_frame</code></h4><p><b>症狀：</b><code>cs_ev_pos</code> 一直是假。</p><p><b>後果：</b>以為參數沒設好。</p><p><b>正解：</b>EKF2 遇到不認得的速度座標會整筆丟掉；速度給 NaN、座標給它認得的值（§1）。</p></div>
+<div><h4>EKF 航向還沒好就開始送視覺</h4><p><b>症狀：</b>融合後反而更差，誤差和 SLAM 的好壞無關。</p><p><b>後果：</b>EKF2 把當時的航向誤差記下來，很久都不忘。</p><p><b>正解：</b>看 EKF2 實際用的航向（§8）；等航向收斂再送，或之後送一次重設。</p></div>
+</div>
+
+<h2 id="s11">11. 小結與下一步</h2>
+<ul>
+<li>轉換節點：FRD（沒有北）、影像時間（關掉 uXRCE-DDS 同步）、換世界就加 <code>reset_counter</code>；換算對 PX4 GZBridge 的公式測過。</li>
+<li>融合的 10 次 <code>cs_ev_pos</code> 都 100% 為真，PX4 端延遲約 0.1 s，換世界沒有造成跳動。</li>
+<li>GPS 很準的模擬裡，融合 SLAM 不會變好；雙目在地上就開始送，EKF2 記住了 6° 的航向誤差，EKF 誤差變 0.3 m。</li>
+</ul>
+<p><b>下一步（step-18）</b>：關掉 GPS，只靠 SLAM 定點 60 秒。到時候 <code>reset_counter</code> 會讓 EKF 的位置直接跳到視覺，航向也只剩視覺可以參考，§8 的問題要先決定怎麼處理。</p>
+
+<h3>自我測驗</h3>
+<details><summary>1. 為什麼 <code>pose_frame</code> 用 FRD 而不是 NED？</summary><p>SLAM 的世界航向是開機時相機看的方向，和真北無關。FRD 告訴 EKF2「差一個固定航向」，它會用自己的姿態和視覺的姿態估出那個旋轉；說成 NED 會讓它直接用錯的航向。</p></details>
+<details><summary>2. 為什麼要關掉 uXRCE-DDS 的時間同步？</summary><p>送的是模擬時間，PX4 的時鐘也是模擬時間；同步會減掉 agent 牆鐘和 PX4 時鐘的差，而模擬比牆鐘慢時這個差一直在變。</p></details>
+<details><summary>3. <code>reset_counter</code> 一變，GPS 開著時 EKF2 做什麼？</summary><p>重設視覺位置偏差和姿態誤差濾波器，那一筆不當成移動融合。GPS 關掉時則是把 EKF 的位置重設到視覺。</p></details>
+<details><summary>4. 為什麼融合雙目讓 EKF 變差，雙目＋IMU 卻不會？</summary><p>雙目在地上就開始送，EKF2 的誤差旋轉記下了當時錯 6° 的航向，之後沒有重設、又跟得很慢；雙目＋IMU 起飛後才開始送，飛行中又換了好幾次世界，每次都重設，最後一次時航向已經修好。</p></details>
+<details><summary>5. 這裡的「EKF 不融合 0.042 m」為什麼不能和 step-5 的數字比？</summary><p>這一步的真值移到了 base_link（step-5 用的是模型座標），世界也換成有紋理的那個；要比就和同一批條件下的對照組比。</p></details>
+
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step16.html">← Step 16</a><span class="off">Step 18（還沒寫）→</span></nav>
+</div>
+<script>
+// Line numbers for source excerpts: line i of an excerpt shows (data-start + i),
+// i.e. the line number in the original file. Drawn with ::before, so copying
+// the code does not copy the numbers. Whole-line comments are dimmed.
+document.addEventListener("DOMContentLoaded", () => {
+  for (const pre of document.querySelectorAll("figure.code pre[data-start]")) {
+    const start = +pre.dataset.start;
+    const hl = new Set((pre.dataset.hl || "").split(",").filter(Boolean).map(Number));
+    const code = pre.querySelector("code");
+    const lines = code.innerHTML.split("\n");
+    if (lines.at(-1) === "") lines.pop();
+    code.innerHTML = lines.map((html, i) => {
+      const n = start + i;
+      const cls = "l" + (hl.has(n) ? " hl" : "");
+      const body = /^\s*#/.test(html) ? `<span class="c">${html}</span>` : html;
+      return `<span class="${cls}" data-n="${n}">${body || " "}</span>`;
+    }).join("");
+  }
+});
+
+</script>
+</body>
+</html>

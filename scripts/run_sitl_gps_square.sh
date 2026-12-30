@@ -19,7 +19,8 @@
 #      agent; each group must be gone (rule 8). A run not finished after
 #      --timeout s is stopped the same way (status timeout).
 # status: ok | flight_failed (the node reported a failure) | timeout |
-#   start_failed (a process died before the flight could start).
+#   start_failed (a process died before or during the flight) |
+#   ev_failed (--ev: tools/slam_to_px4.py ended during the flight).
 # run.json: status, the flight's result and phase times, wall time, the
 #   bag's message count per topic. Evaluation (GPS error, sensor rates) is
 #   done afterwards from the bags (tools/sitl_gps_report.py).
@@ -27,6 +28,7 @@
 # Usage: scripts/run_sitl_gps_square.sh [--sim gz|sih] [--runs N]
 #            [--timeout SECONDS] [--out DIR] [--side M] [--alt M]
 #            [--world default|arena] [--slam stereo|stereo_inertial]
+#            [--ev [--ev-ctrl N]]
 #   defaults: --sim gz --runs 3 --timeout 600 --out out/sitl_gps_square
 #             --side 20 --alt 5 --world default
 #   --world arena (step-16): sim/worlds/learn_slam_arena.sdf, PX4's default
@@ -47,6 +49,16 @@
 #             evaluates against the truth in the bag (frames = what the node
 #             and the recorder saw; <run>/slam/run.json,
 #             and tools/summarize_sim_slam.py over the batch at the end).
+#   --ev (step-17, needs --slam): the live SLAM goes to EKF2 as external
+#             vision, GPS kept on: the node publishes its world epoch in
+#             frame_id (world_frame_epochs), tools/slam_to_px4.py (started
+#             after the node, before the simulator) converts and publishes
+#             /fmu/in/vehicle_visual_odometry (<run>/slam/ev_sent.csv,
+#             ev_stats.json); PX4 boots with scripts/px4_params_ev.sh --gps on
+#             --slam [--ev-ctrl N], each value read back once PX4 is up
+#             (<run>/px4_params.json; a wrong reboot parameter is a start
+#             failure). --ev-ctrl 0 keeps everything but the fusion: the
+#             control batch. Evaluation: tools/sitl_slam_ev_report.py.
 #   --out must not hold an earlier batch.
 # Env: PX4_BUILD, XRCE_AGENT (see scripts/px4_env.sh), PX4_HOME_LAT/LON/ALT
 #      (PX4's own defaults if unset)
@@ -56,7 +68,7 @@
 set -euo pipefail
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-SIM=gz RUNS=3 TIMEOUT=600 OUT=$REPO/out/sitl_gps_square SIDE=20 ALT=5 WORLD=default SLAM=
+SIM=gz RUNS=3 TIMEOUT=600 OUT=$REPO/out/sitl_gps_square SIDE=20 ALT=5 WORLD=default SLAM= EV=0 EV_CTRL=
 usage() { sed -n '/^# Usage:/,/^# Env:/p' "$0" >&2; echo "error: $*" >&2; exit 2; }
 die() { echo "ERROR: $*" >&2; exit 1; }
 need() { [[ $# -ge 2 && -n $2 ]] || usage "$1 needs a value"; }
@@ -70,6 +82,8 @@ while (($#)); do
         --alt) need "$@"; ALT=$2; shift 2 ;;
         --world) need "$@"; WORLD=$2; shift 2 ;;
         --slam) need "$@"; SLAM=$2; shift 2 ;;
+        --ev) EV=1; shift ;;
+        --ev-ctrl) need "$@"; EV_CTRL=$2; shift 2 ;;
         *) usage "unknown argument '$1'" ;;
     esac
 done
@@ -78,6 +92,10 @@ case $WORLD in default|arena) ;; *) usage "--world must be default or arena" ;; 
 [[ $WORLD == default || $SIM == gz ]] || usage "--world arena needs --sim gz"
 case $SLAM in ""|stereo|stereo_inertial) ;; *) usage "--slam must be stereo or stereo_inertial" ;; esac
 [[ -z $SLAM || $WORLD == arena ]] || usage "--slam needs --world arena (the default world has nothing to track)"
+(( ! EV )) || [[ -n $SLAM ]] || usage "--ev needs --slam (it sends the live SLAM to EKF2)"
+[[ -z $EV_CTRL ]] || (( EV )) || usage "--ev-ctrl needs --ev"
+[[ -z $EV_CTRL ]] || { [[ $EV_CTRL =~ ^[0-9]+$ ]] && (( 10#$EV_CTRL <= 15 )); } || usage "--ev-ctrl must be 0-15"
+[[ -z $EV_CTRL ]] || EV_CTRL=$((10#$EV_CTRL))   # review: "03" would be no JSON number in meta.json
 [[ $RUNS =~ ^[1-9][0-9]*$ ]] || usage "--runs must be a positive integer"
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || usage "--timeout must be a positive integer (s)"
 # plain positive decimals: they go into meta.json as JSON numbers
@@ -122,6 +140,13 @@ if [[ -n $SLAM ]]; then
     [[ -s $ORB/Vocabulary/ORBvoc.txt ]] || die "no ORB-SLAM3 vocabulary under $ORB"
     [[ -x $EPY ]] || die "no Python for the evaluation at $EPY"
 fi
+PARAMS=() PARAM_ENV=()
+REBOOT_PARAMS=" EKF2_HGT_REF EKF2_EV_DELAY EKF2_GPS_DELAY UXRCE_DDS_SYNCT SDLOG_PROFILE "
+if (( EV )); then
+    mapfile -t PARAMS < <("$REPO/scripts/px4_params_ev.sh" --gps on --slam ${EV_CTRL:+--ev-ctrl "$EV_CTRL"})
+    (( ${#PARAMS[@]} )) || die "scripts/px4_params_ev.sh gave no parameters"
+    for kv in "${PARAMS[@]}"; do PARAM_ENV+=("PX4_PARAM_$kv"); done
+fi
 # the Gazebo world's origin (default.sdf's spherical_coordinates), given to
 # PX4 too (px4-rc.gzsim sets it in Gazebo), so the truth's origin is known
 HOME_LAT=${PX4_HOME_LAT:-47.397971057728974}
@@ -137,6 +162,7 @@ OUT=$(cd "$OUT" && pwd)
     echo "{"
     echo "  \"date_utc\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\", \"sim\": \"$SIM\", \"runs\": $RUNS,"
     echo "  \"timeout_s\": $TIMEOUT, \"side_m\": $SIDE, \"alt_m\": $ALT, \"nproc\": $(nproc), \"world\": \"$WORLD\", \"slam\": \"$SLAM\","
+    echo "  \"ev\": $( ((EV)) && echo true || echo false ), \"ev_ctrl\": ${EV_CTRL:-null},"
     echo "  \"px4_commit\": \"$(git -C "$PX4_BUILD/../.." rev-parse HEAD 2>/dev/null || printf unknown)\","
     echo "  \"world_origin\": [$HOME_LAT, $HOME_LON, $HOME_ALT], \"gz_sim\": \"$(gz sim --versions 2>/dev/null | head -1 || true)\""
     echo "}"
@@ -177,13 +203,16 @@ start_sim_gz() {  # dir port dom -> sets SIM_PGS; returns 1 if the world or PX4 
     gz_genv "learnslam_$$_$RUN_NO"
     start_gz_world "$d" "$GZ_WORLD_FILE" || return 1
     start_px4 "$d" "$port" "$dom" PX4_GZ_STANDALONE=1 PX4_GZ_WORLD="$GZ_WORLD" PX4_SYS_AUTOSTART=4090 \
-        PX4_HOME_LAT="$HOME_LAT" PX4_HOME_LON="$HOME_LON" PX4_HOME_ALT="$HOME_ALT" || return 1
+        PX4_HOME_LAT="$HOME_LAT" PX4_HOME_LON="$HOME_LON" PX4_HOME_ALT="$HOME_ALT" "${PARAM_ENV[@]}" || return 1
     # No ground station here: x500's airframe sets NAV_DLL_ACT 2 (data-link
     # loss -> RTL) with param set-default, so PX4 refuses to arm ("No
     # connection to the GCS"). An env PX4_PARAM_NAV_DLL_ACT=0 does not help:
     # rcS applies it before the airframe, and 0 is the parameter's built-in
     # default, so the airframe's set-default 2 wins. Set it once PX4 is up.
     px4_cmd "$d" param set NAV_DLL_ACT 0 >> "$d/px4_param.log" 2>&1 || return 1
+    if (( EV )); then
+        read_back "$d" || { echo "  a parameter that needs a reboot is wrong (see $d/px4_param.log)" >&2; return 1; }
+    fi
     ( exec setsid env "${GENV[@]}" ROS_DOMAIN_ID="$dom" ROS_LOG_DIR="$d/roslog" \
         ros2 run ros_gz_bridge parameter_bridge "${GZ_BRIDGE_TOPICS[@]}" > "$d/bridge.log" 2>&1 ) &
     track "$!"
@@ -201,25 +230,38 @@ start_slam() {  # dir dom -> sets node_pg, srec_pg (in ACTIVE); 1 if either neve
         -p settings:="$REPO/sim/orbslam3/x500_stereo.yaml" -p out_dir:="$s" \
         -p stats_file:="$s/node_stats.json" -p ready_file:="$s/node.ready" -p idle_exit_s:=5.0 \
         -p cam0_topic:=/stereo/left/image_raw -p cam1_topic:=/stereo/right/image_raw \
-        -p imu_topic:=/stereo/imu > "$s/node.log" 2>&1 ) &
+        -p imu_topic:=/stereo/imu -p world_frame_epochs:=$( ((EV)) && echo true || echo false ) \
+        > "$s/node.log" 2>&1 ) &
     node_pg=$!; ACTIVE+=("$node_pg")
     ( exec setsid env ROS_DOMAIN_ID="$dom" ROS_LOG_DIR="$d/roslog" python3 "$REPO/tools/odom_recorder.py" \
         --topic /learn_slam/orbslam3/odom --csv "$s/odom.csv" --images-topic /stereo/left/image_raw \
         --images-csv "$s/images.csv" --clock-topic /clock --stats "$s/recorder_stats.json" \
         --ready-file "$s/recorder.ready" > "$s/recorder.log" 2>&1 ) &
     srec_pg=$!; ACTIVE+=("$srec_pg")
+    if (( EV )); then
+        ( exec setsid env ROS_DOMAIN_ID="$dom" ROS_LOG_DIR="$d/roslog" python3 "$REPO/tools/slam_to_px4.py" \
+            --mode "$SLAM" --csv "$s/ev_sent.csv" --stats "$s/ev_stats.json" --ready-file "$s/ev.ready" \
+            > "$s/ev.log" 2>&1 ) &
+        conv_pg=$!; ACTIVE+=("$conv_pg")
+    fi
     for i in $(seq 1 240); do
-        [[ -e $s/node.ready && -e $s/recorder.ready ]] && return 0
+        if [[ -e $s/node.ready && -e $s/recorder.ready ]] && { (( ! EV )) || [[ -e $s/ev.ready ]]; }; then return 0; fi
         dead "$node_pg" && return 1
         dead "$srec_pg" && return 1
+        if (( EV )) && dead "$conv_pg"; then return 1; fi
         sleep 0.5
     done
     return 1
 }
-finish_slam() {  # dir: the node drains its queue and exits by itself (at most --timeout s), then the recorder
-    local d=$1 i deadline
+finish_slam() {  # dir started(yes|no): the node drains its queue and exits by itself (at most --timeout s), then the recorder
+    local d=$1 started=$2 i deadline
     # review: its own deadline from now, not what is left of the flight's
     deadline=$(( $(date +%s) + TIMEOUT ))
+    # a simulator that never came up sent nothing: the node, idle since its
+    # start, has no last message to time its exit from (step-17: it waited
+    # the whole --timeout). Only then: a process that died mid-flight is also
+    # start_failed, but the node has a queue to drain (review)
+    [[ $started == yes ]] || deadline=$(( $(date +%s) + 10 ))
     while kill -0 "$node_pg" 2>/dev/null && (( $(date +%s) < deadline )); do sleep 0.5; done
     if kill -0 "$node_pg" 2>/dev/null; then
         echo "  the SLAM node had not ended by itself: SIGINT" >&2
@@ -231,6 +273,7 @@ finish_slam() {  # dir: the node drains its queue and exits by itself (at most -
     echo "$nrc" > "$d/slam/node_exit_code"
     sleep 1
     kill_group "$srec_pg" INT || true
+    if [[ -n $conv_pg ]]; then kill_group "$conv_pg" INT || true; fi
 }
 evaluate_slam() {  # dir i flight_status
     local d=$1 i=$2 fst=$3 s=$1/slam
@@ -289,7 +332,7 @@ run_one() {  # i
     ( exec setsid "$XRCE_AGENT" udp4 -p "$port" > "$d/agent.log" 2>&1 ) &
     agent_pg=$!; ACTIVE+=("$agent_pg")
     SIM_PGS=()
-    local started=yes node_pg="" srec_pg=""
+    local started=yes node_pg="" srec_pg="" conv_pg=""
     # live SLAM first: the node takes seconds to load its vocabulary, and a
     # frame bridged before it subscribes is never seen (step-16: 31 frames)
     if [[ -n $SLAM ]] && ! start_slam "$d" "$dom"; then
@@ -298,8 +341,9 @@ run_one() {  # i
         # review: stop both now; the node would never get data to idle-exit on
         kill_group "$node_pg" INT 20 || true
         kill_group "$srec_pg" INT || true
+        [[ -z $conv_pg ]] || kill_group "$conv_pg" INT || true
         echo start_failed > "$d/slam/node_stopped"
-        node_pg="" srec_pg=""
+        node_pg="" srec_pg="" conv_pg=""
     fi
     if [[ $started == yes ]]; then "start_sim_$SIM" "$d" "$port" "$dom" || started=no; fi
     # start_gz_world / start_px4 / track put each group in ACTIVE as it starts
@@ -310,6 +354,7 @@ run_one() {  # i
             [[ -n $SLAM && $t == */image_raw ]] || topics+=("$t")
         done
     fi
+    (( ! EV )) || topics+=(/fmu/in/vehicle_visual_odometry)
 
     ( exec setsid env ROS_DOMAIN_ID="$dom" ROS_LOG_DIR="$d/roslog" ros2 bag record -s mcap \
         -o "$d/bag" "${topics[@]}" > "$d/bag_record.log" 2>&1 ) &
@@ -325,6 +370,8 @@ run_one() {  # i
         for g in "$agent_pg" "${SIM_PGS[@]}" "$rec_pg"; do
             if dead "$g"; then status=start_failed; echo "  a process ended early (group $g)" >&2; break 2; fi
         done
+        # review: EKF2 must not lose its vision silently mid-flight
+        if [[ -n $conv_pg ]] && dead "$conv_pg"; then status=ev_failed; echo "  tools/slam_to_px4.py ended during the flight (see $d/slam/ev.log)" >&2; break; fi
         sleep 0.5
     done
     if [[ $status != ok ]]; then kill_group "$flight_pg" INT || true; fi
@@ -342,7 +389,7 @@ run_one() {  # i
     local g
     for g in "${SIM_PGS[@]}"; do kill_group "$g" INT || true; done
     kill_group "$agent_pg" INT || true
-    if [[ -n $node_pg ]]; then finish_slam "$d"; fi
+    if [[ -n $node_pg ]]; then finish_slam "$d" "$started"; fi
     kill_active
     t1=$(date +%s.%N)
     local flight='{}'
