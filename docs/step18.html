@@ -178,7 +178,7 @@ summary{cursor:pointer;font-weight:600}
 <text class="s-sm" x="743.0" y="134" text-anchor="middle">100 s</text>
 <line x1="315.2" y1="40" x2="315.2" y2="118" stroke="var(--bad)" stroke-width="2.5"/>
 <text class="s-lbl" x="315.2" y="32" text-anchor="middle">param set EKF2_GPS_CTRL 0</text>
-<text class="s-sm" x="325.2" y="166">EKF2：視覺偏差估計器停掉 → 位置重設到視覺（0.1 s 內）</text>
+<text class="s-sm" x="325.2" y="166">EKF2：視覺偏差估計器停掉 → 位置重設到視覺（0.02～0.23 s 內）</text>
 <text class="s-sm" x="440" y="206" text-anchor="middle">模擬時間，從起飛指令算；起飛約 10 s，降落沒有另外計時</text>
 </svg>
 <figcaption>圖 18.1 — 一次飛行的四段。前 30 秒 GPS 和 SLAM 一起融合，讓 SLAM 先追一陣子；紅線那一刻關 GPS，量的是之後的 60 秒。</figcaption>
@@ -192,7 +192,7 @@ summary{cursor:pointer;font-weight:600}
         [[ -z $GPS_OFF ]] || fly+=(--event "$GPS_OFF:param set EKF2_GPS_CTRL 0")
 </code></pre></figure>
 <p>關 GPS 用的是 step-5 驗證過的方法：<code>failure gps off</code> 在 Gazebo Harmonic 沒有人處理，<code>param set EKF2_GPS_CTRL 0</code> 才有效，而且不用重開。<code>run_sitl_slam_ev_hold.sh</code> 只是把這些選項組好：</p>
-<figure class="code" data-src="scripts/run_sitl_slam_ev_hold.sh" data-rev="WORKTREE"><figcaption><code>scripts/run_sitl_slam_ev_hold.sh:58–59</code>（工作目錄）— 定點總長＝SETTLE＋HOLD（預設 30＋60 秒），在第 SETTLE 秒關 GPS</figcaption><pre data-start="58" data-hl="59"><code>CMD=("$REPO/scripts/run_sitl_gps_square.sh" --sim gz --world arena --slam "$SLAM" --ev
+<figure class="code" data-src="scripts/run_sitl_slam_ev_hold.sh" data-rev="WORKTREE"><figcaption><code>scripts/run_sitl_slam_ev_hold.sh:59–60</code>（工作目錄）— 定點總長＝SETTLE＋HOLD（預設 30＋60 秒），在第 SETTLE 秒關 GPS</figcaption><pre data-start="59" data-hl="60"><code>CMD=("$REPO/scripts/run_sitl_gps_square.sh" --sim gz --world arena --slam "$SLAM" --ev
      --hold "$TOTAL" --gps-off-at "$SETTLE" --alt "$ALT" --runs "$RUNS" --timeout "$TIMEOUT" --out "$OUT")
 </code></pre></figure>
 
@@ -342,6 +342,7 @@ test_run_sitl_slam_ev_hold.py::test_usage_errors[args9] PASSED
 test_run_sitl_slam_ev_hold.py::test_defaults_give_the_step18_batch PASSED
 test_run_sitl_slam_ev_hold.py::test_options_go_through PASSED
 test_run_sitl_slam_ev_hold.py::test_settle_zero_cuts_gps_at_the_start_of_the_hold PASSED
+test_run_sitl_slam_ev_hold.py::test_a_long_hold_stays_a_plain_number PASSED
 test_sitl_slam_hold_report.py::test_gps_cut_is_where_the_command_finished PASSED
 test_sitl_slam_hold_report.py::test_no_gps_cut_is_an_error PASSED
 test_sitl_slam_hold_report.py::test_a_failed_gps_cut_is_an_error PASSED
@@ -355,7 +356,10 @@ test_sitl_slam_hold_report.py::test_first_false_after PASSED
 test_sitl_slam_hold_report.py::test_verdict_against_the_threshold PASSED
 test_sitl_slam_hold_report.py::test_usage PASSED
 test_sitl_slam_hold_report.py::test_batch_with_nothing_to_report_fails PASSED
-test_sitl_slam_hold_report.py::test_one_broken_run_does_not_sink_the_batch PASSED</pre></div>
+test_sitl_slam_hold_report.py::test_one_broken_run_does_not_sink_the_batch PASSED
+test_sitl_slam_hold_report.py::test_a_counter_step_over_one_is_flagged PASSED
+test_sitl_slam_hold_report.py::test_verdict_needs_every_run_and_the_full_hold PASSED
+test_sitl_slam_hold_report.py::test_no_before_stretch_when_the_cut_is_at_the_start PASSED</pre></div>
 <div class="box"><b>對照 ROADMAP 的驗收標準</b>① <code>run_sitl_slam_ev_hold.sh</code> 自動完成起飛、關 GPS（step-5 的方式）、Position 模式定點 60 秒、降落，連續 5 次：雙目 5/5（雙目＋IMU 也 5/5），過。② 水平漂移中位數與最大值記入基線、與 step-5 並列、和 0.5 m 比較：§5、§6，全部低於 0.5 m，門檻維持並寫明理由，過。</div>
 
 <h2 id="s8">8. 常見錯誤</h2>
@@ -369,7 +373,7 @@ test_sitl_slam_hold_report.py::test_one_broken_run_does_not_sink_the_batch PASSE
 <h2 id="s9">9. 小結與下一步</h2>
 <ul>
 <li>最終鏈路通了：GPS 關掉後只靠雙目 SLAM 定點 60 秒，5 次最大漂移 1.9～5.3 cm，門檻 0.5 m 維持。</li>
-<li>關 GPS 時 EKF2 把位置直接重設到視覺，0.1 秒內完成；高度改用氣壓計，航向用磁力計。</li>
+<li>關 GPS 時 EKF2 把位置直接重設到視覺，指令後 0.02～0.23 秒內完成；高度改用氣壓計，航向用磁力計。</li>
 <li>雙目＋IMU 在純懸停時初始化不了，每幾秒重設地圖，漂移大 3～4 倍，仍在門檻內。</li>
 </ul>
 <p><b>下一步（step-19）</b>：在這條鏈上故意加入時間戳偏移、外參誤差、影像中斷，看漂移和 EKF2 的反應怎麼變。</p>

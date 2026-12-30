@@ -2224,12 +2224,12 @@ ATE 是 SE(3)、5 次的中位數（最小～最大），單位 m。
 
 ### 6. 測試
 
-先紅後綠：`tests/test_run_sitl_slam_ev_hold.py`（用法錯誤、`--print-command` 的參數轉換、預設值）、`tests/test_run_sitl_gps_square.py` 的 `--hold`、`--gps-off-at` 用法錯誤、`tests/test_sitl_slam_hold_report.py`（關 GPS 時刻、扣掉 EKF 自己的重設含 8 位元繞回、從關 GPS 算的漂移、估計漂移誤差、門檻判定、一次壞的不拖累整批）。在 main 上跑這幾個新測試：14 failed、12 errors（證據 `01`；用法錯誤有幾條在 main 上也會因為「不認得的參數」回 2 而過，不算紅過）；分支上 56 passed（`02`）。預設改成雙目時先改測試，1 failed 再改腳本。
+先紅後綠：`tests/test_run_sitl_slam_ev_hold.py`（用法錯誤、`--print-command` 的參數轉換、預設值）、`tests/test_run_sitl_gps_square.py` 的 `--hold`、`--gps-off-at` 用法錯誤、`tests/test_sitl_slam_hold_report.py`（關 GPS 時刻、扣掉 EKF 自己的重設含 8 位元繞回、從關 GPS 算的漂移、估計漂移誤差、門檻判定、一次壞的不拖累整批）。在 main 上跑這幾個新測試：14 failed、12 errors（證據 `01`；用法錯誤有幾條在 main 上也會因為「不認得的參數」回 2 而過，不算紅過）；分支上 56 passed（`02`）。預設改成雙目時先改測試，1 failed 再改腳本。自審 6 條全部修了（先紅：4 failed，證據 `06`；綠 `07`）：報告的整批判定改成「每次都有報告、沒有離開 Position 模式、每次的窗都夠長、最大漂移在門檻以下」才算過，不再只看有報告的那幾次；`--settle 0` 時沒有「關 GPS 前」那段就記成空，不讓整次報告失敗；EKF 的重設計數一次跳超過 1（兩次重設落在兩筆記錄之間，`delta_xy` 只剩最後一次）會計數並警告。查過這兩批的 ULog：`vehicle_local_position` 每 8 ms 記一筆（`SDLOG_PROFILE` 的 bit 1），10 次都沒有一次跳超過 1，數字不變。包裝腳本加總定點時間改成定點小數（`%g` 會變成 `1.00005e+06`）；兩條用法檢查改成專案慣例的寫法；「0.1 s 內」改成實測的 0.02～0.23 s。修完之後雙目再飛 1 次（`out/s18_check`）：成功，最大漂移 3.3 cm。
 
 ### 踩坑（原本以為 → 實際）
 
 - **雙目＋IMU 在哪都比較好** → 懸停給不了 IMU 初始化需要的運動，ORB-SLAM3 每幾秒重設地圖；step-17 的方形航線沒有這個問題。
-- **關 GPS 時 EKF 會慢慢轉到視覺** → 是一次直接重設（偏差估計器停掉算成重設），0.1 s 內完成。
+- **關 GPS 時 EKF 會慢慢轉到視覺** → 是一次直接重設（偏差估計器停掉算成重設），指令後 0.02～0.23 s 內完成。
 - **位置重設會把機體拉過去** → Position 模式的設定點跟著 `delta_xy` 平移；雙目＋IMU 一次跳 6 m 也沒動。
 - **關 GPS 之後高度沒有參考** → EKF2 自己改用氣壓計（`EKF2_HGT_REF` 不用改）。
 

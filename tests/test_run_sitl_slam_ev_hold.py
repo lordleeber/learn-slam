@@ -71,3 +71,11 @@ def test_options_go_through(tmp_path):
 def test_settle_zero_cuts_gps_at_the_start_of_the_hold():
     w = inner("--settle", "0")
     assert float(opt(w, "--gps-off-at")) == 0 and float(opt(w, "--hold")) == 60
+
+
+def test_a_long_hold_stays_a_plain_number():
+    # review: printf %g gave 1.00005e+06, which the inner script refuses
+    w = inner("--settle", "999990", "--hold", "60")
+    assert opt(w, "--hold") == "1000050" and opt(w, "--gps-off-at") == "999990"
+    w = inner("--settle", "12.5", "--hold", "60.25")
+    assert opt(w, "--hold") == "72.75"

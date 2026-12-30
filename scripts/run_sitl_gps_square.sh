@@ -111,13 +111,13 @@ case $SLAM in ""|stereo|stereo_inertial) ;; *) usage "--slam must be stereo or s
 [[ -z $EV_CTRL ]] || EV_CTRL=$((10#$EV_CTRL))   # review: "03" would be no JSON number in meta.json
 num='^([1-9][0-9]*|0)(\.[0-9]+)?$'
 if [[ -n $HOLD ]]; then
-    [[ $HOLD =~ $num ]] && awk -v h="$HOLD" 'BEGIN { exit !(h > 0) }' || usage "--hold must be a positive number (s)"
+    { [[ $HOLD =~ $num ]] && awk -v h="$HOLD" 'BEGIN { exit !(h > 0) }'; } || usage "--hold must be a positive number (s)"
     [[ $SIM == gz ]] || usage "--hold needs --sim gz (the hold node runs on Gazebo's /clock)"
 fi
 if [[ -n $GPS_OFF ]]; then
     [[ -n $HOLD ]] || usage "--gps-off-at needs --hold"
     (( EV )) || usage "--gps-off-at needs --ev (without the SLAM, EKF2 would have no horizontal aiding)"
-    [[ $GPS_OFF =~ $num ]] && awk -v e="$GPS_OFF" -v h="$HOLD" 'BEGIN { exit !(e < h) }' \
+    { [[ $GPS_OFF =~ $num ]] && awk -v e="$GPS_OFF" -v h="$HOLD" 'BEGIN { exit !(e < h) }'; } \
         || usage "--gps-off-at must be a number of seconds below --hold"
 fi
 [[ $RUNS =~ ^[1-9][0-9]*$ ]] || usage "--runs must be a positive integer"

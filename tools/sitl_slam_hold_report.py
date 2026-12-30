@@ -78,6 +78,24 @@ def without_resets(xy, reset_counter, delta_xy):
     return xy - jump
 
 
+def missed_resets(reset_counter):
+    """Logged counter steps over one (mod 256): resets between two samples,
+    whose earlier jumps delta_xy no longer shows (review)."""
+    d = np.diff(np.asarray(reset_counter).astype(int)) % 256
+    return int(np.sum(d > 1))
+
+
+def drift_or_none(t, xy, t0, t1, min_s=0.5):
+    """drift_from, or None for a stretch under min_s (--settle 0: no
+    'before' stretch to speak of, review)."""
+    if t1 - t0 < min_s:
+        return None
+    try:
+        return drift_from(t, xy, t0, t1)
+    except ValueError:
+        return None
+
+
 def drift_from(t, xy, t0, t1):
     """Horizontal distance from the first sample at or after t0, over [t0, t1]."""
     t, xy = np.asarray(t, float), np.asarray(xy, float)
@@ -114,6 +132,27 @@ def verdict(max_drifts, threshold):
     return {"threshold_m": threshold, "max_m": m, "below": m < threshold}
 
 
+def batch_verdict(reps, threshold, hold_s=None, slack_s=0.5):
+    """The ROADMAP's reading: every run reported, none left Position mode,
+    each window as long as the hold asked for, and the largest drift under
+    the threshold. why_not lists what failed (review: a verdict from the
+    reported runs alone said 'below' for a batch with failed runs)."""
+    ok = [r for r in reps if "drift_truth" in r]
+    v = verdict([r["drift_truth"]["max"] for r in ok], threshold) if ok else {"threshold_m": threshold, "max_m": None, "below": False}
+    why = []
+    if len(ok) < len(reps):
+        why.append(f"{len(reps) - len(ok)} of {len(reps)} runs not reported")
+    if any(r.get("left_posctl") for r in ok):
+        why.append("left Position mode early")
+    if hold_s is not None and any((r.get("window_s") or 0) < hold_s - slack_s for r in ok):
+        why.append(f"a window shorter than {hold_s} s")
+    if ok and not v["below"]:
+        why.append("drift over the threshold")
+    v["below"] = bool(ok) and not why
+    v["why_not"] = "; ".join(why) or None
+    return v
+
+
 def report_run(run_dir):
     sev = _load("sitl_ev_report")
     sse = _load("sitl_slam_ev_report")
@@ -134,6 +173,7 @@ def report_run(run_dir):
         raise ValueError("flight.json has no hold window")
     cut = gps_cut_px4_s(flight.get("events", []), hw[0], h0)
     planned_end = h0 + float(flight.get("hold_s") or np.inf)
+    rep["planned_window_s"] = round(planned_end - cut, 2) if np.isfinite(planned_end) else None
     rep["hold_px4_s"] = [h0, h1]
     rep["gps_cut_px4_s"] = cut
     rep["window_s"] = round(h1 - cut, 2)
@@ -142,10 +182,11 @@ def report_run(run_dir):
     _, q = sse.interp(tg, att["timestamp"] * 1e-6, np.c_[[sse.col(att, "q", i) for i in range(4)]].T, max_gap_s=1.0)
     truth = sse.base_link_truth(np.c_[gt["x"], gt["y"], gt["z"]], q, sse.base_link_in_model_frd())
     rep["drift_truth"] = drift_from(tg, truth[:, :2], cut, h1)
-    rep["drift_truth_before"] = drift_from(tg, truth[:, :2], h0, cut)
+    rep["drift_truth_before"] = drift_or_none(tg, truth[:, :2], h0, cut)
     # the estimate, its resets taken out
     te = est["timestamp"] * 1e-6
     rc = est["xy_reset_counter"]
+    rep["est_missed_resets"] = missed_resets(rc[(te >= cut - 1.0) & (te <= h1)])
     dxy = np.c_[sse.col(est, "delta_xy", 0), sse.col(est, "delta_xy", 1)]
     cont = without_resets(np.c_[est["x"], est["y"]], rc, dxy)
     rep["est_drift_error"] = estimate_drift_error(te, cont, tg, truth[:, :2], cut, h1)
@@ -163,8 +204,9 @@ def report_run(run_dir):
     # flags
     tf = fl["timestamp"] * 1e-6
     rep["flags_share"] = {f: round(sse.share_true(tf, fl[f], cut, h1), 4) for f in EV_FLAGS + GNSS_FLAGS + OTHER_FLAGS}
-    rep["flags_share_before"] = {f: round(sse.share_true(tf, fl[f], h0, cut), 4)
-                                 for f in EV_FLAGS + GNSS_FLAGS + OTHER_FLAGS}
+    rep["flags_share_before"] = (None if cut - h0 < 0.5 else
+                                 {f: round(sse.share_true(tf, fl[f], h0, cut), 4)
+                                  for f in EV_FLAGS + GNSS_FLAGS + OTHER_FLAGS})
     off = first_false_after(tf, fl["cs_gnss_pos"], cut)
     rep["gnss_pos_false_after_s"] = None if off is None else round(off - cut, 3)
     left = sev.posctl_exit_after(st["timestamp"] * 1e-6, st["nav_state"], cut, planned_end)
@@ -199,6 +241,7 @@ def summarize(reps, threshold):
          "drift_truth_max_m": g(lambda r: r["drift_truth"]["max"]),
          "drift_truth_end_m": g(lambda r: r["drift_truth"]["end"]),
          "drift_truth_before_cut_max_m": g(lambda r: (r.get("drift_truth_before") or {}).get("max")),
+         "est_missed_resets": sum(r.get("est_missed_resets") or 0 for r in ok),
          "est_drift_error_median_m": g(lambda r: r["est_drift_error"]["median"]),
          "est_drift_error_max_m": g(lambda r: r["est_drift_error"]["max"]),
          "cs_ev_pos_share": g(lambda r: (r.get("flags_share") or {}).get("cs_ev_pos")),
@@ -209,8 +252,8 @@ def summarize(reps, threshold):
          "ev_pos_innovation_median_m": g(lambda r: (r.get("ev_pos_innovation") or {}).get("norm", {}).get("median")),
          "ev_pos_fused_share": g(lambda r: (r.get("ev_pos_innovation") or {}).get("fused_share")),
          "left_posctl": sum(1 for r in ok if r.get("left_posctl"))}
-    if ok:
-        s["verdict"] = verdict([r["drift_truth"]["max"] for r in ok], threshold)
+    planned = [r.get("planned_window_s") for r in ok if r.get("planned_window_s")]
+    s["verdict"] = batch_verdict(reps, threshold, hold_s=min(planned) if planned else None)
     return s
 
 
@@ -245,7 +288,11 @@ def main(argv=None):
             lines.append(f"| {k} | {f(v)} |")
     lines += ["", f"left Position mode early: {s['left_posctl']} run(s)",
               f"largest drift {s['verdict']['max_m']:.3f} m against {a.threshold} m: "
-              + ("below" if s["verdict"]["below"] else "NOT below")]
+              + ("below, every run held the whole window" if s["verdict"]["below"]
+                 else f"NOT accepted ({s['verdict']['why_not']})")]
+    if s["est_missed_resets"]:
+        lines.append(f"WARNING: {s['est_missed_resets']} EKF reset(s) fell between two logged samples; "
+                     "the est_drift_error figures leave their jumps in")
     (a.batch / "hold_summary.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
     return 0

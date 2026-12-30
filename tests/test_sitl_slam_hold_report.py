@@ -151,3 +151,39 @@ def test_one_broken_run_does_not_sink_the_batch(rp, tmp_path, monkeypatch):
     rep = json.loads((tmp_path / "hold_report.json").read_text())
     assert "KeyError" in rep["runs"][0]["error"]
     assert rep["summary"]["reported"] == 1
+
+
+# ---- self-review -------------------------------------------------------------
+
+def test_a_counter_step_over_one_is_flagged(rp):
+    # two resets between two logged samples: delta_xy holds only the last one,
+    # so the estimate with its resets taken out cannot be trusted (review)
+    rc = np.array([7, 7, 9, 9])
+    assert rp.missed_resets(rc) == 1
+    assert rp.missed_resets(np.array([255, 0, 1, 1])) == 0
+    assert rp.missed_resets(np.array([254, 0])) == 1
+
+
+def test_verdict_needs_every_run_and_the_full_hold(rp):
+    good = {"drift_truth": {"max": 0.05}, "window_s": 60.1, "left_posctl": None}
+    assert rp.batch_verdict([good] * 5, 0.5, hold_s=60)["below"] is True
+    # a run that did not report
+    v = rp.batch_verdict([good] * 4 + [{"run": 5, "status": "timeout"}], 0.5, hold_s=60)
+    assert v["below"] is False and "1 of 5" in v["why_not"]
+    # PX4 left Position mode early
+    left = dict(good, left_posctl={"after_cut_s": 10.0, "nav_state": 1})
+    assert rp.batch_verdict([good] * 4 + [left], 0.5, hold_s=60)["below"] is False
+    # a window shorter than the hold asked for
+    short = dict(good, window_s=12.0)
+    assert rp.batch_verdict([good] * 4 + [short], 0.5, hold_s=60)["below"] is False
+    # over the threshold
+    big = dict(good, drift_truth={"max": 0.7})
+    assert rp.batch_verdict([good] * 4 + [big], 0.5, hold_s=60)["below"] is False
+
+
+def test_no_before_stretch_when_the_cut_is_at_the_start(rp):
+    t = np.linspace(0, 10, 101)
+    xy = np.zeros((101, 2))
+    assert rp.drift_or_none(t, xy, 5.0, 5.02) is None
+    assert rp.drift_or_none(t, xy, 5.0, 4.0) is None
+    assert rp.drift_or_none(t, xy, 0.0, 5.0)["max"] == 0.0

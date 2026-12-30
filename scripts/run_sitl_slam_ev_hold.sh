@@ -54,7 +54,8 @@ case $SLAM in stereo|stereo_inertial) ;; *) usage "--slam must be stereo or ster
 [[ $SETTLE =~ $num ]] || usage "--settle must be a number of seconds >= 0"
 pos "$HOLD" || usage "--hold must be a positive number (s)"
 pos "$ALT" || usage "--alt must be a positive number (m)"
-TOTAL=$(awk -v a="$SETTLE" -v b="$HOLD" 'BEGIN { printf "%g", a + b }')
+# review: %g kept 6 digits (1.00005e+06); a fixed point with the zeros trimmed
+TOTAL=$(awk -v a="$SETTLE" -v b="$HOLD" 'BEGIN { x = sprintf("%.6f", a + b); sub(/0+$/, "", x); sub(/\.$/, "", x); print x }')
 CMD=("$REPO/scripts/run_sitl_gps_square.sh" --sim gz --world arena --slam "$SLAM" --ev
      --hold "$TOTAL" --gps-off-at "$SETTLE" --alt "$ALT" --runs "$RUNS" --timeout "$TIMEOUT" --out "$OUT")
 if ((PRINT)); then
