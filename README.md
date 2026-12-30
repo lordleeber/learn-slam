@@ -29,7 +29,7 @@
 | 18 | 關 GPS，只靠 SLAM 定點 60 秒（最終鏈路） | 完成。GPS＋SLAM 起飛、定點 30 s 後 `param set EKF2_GPS_CTRL 0`、只靠 SLAM 再定點 60 s：雙目 5/5，水平漂移中位數 0.8～3.2 cm、最大 1.9～5.3 cm；雙目＋IMU 5/5，最大 10.3～13.5 cm（懸停時 IMU 初始化不了，每幾秒重設地圖）。step-5 完美視覺最大 3.6～12.4 mm；全部 < 0.5 m，門檻維持 |
 | 19 | 故障注入特性化：時間戳偏移、外參誤差、影像中斷 | 完成。在 step-18 的最終鏈路上每種 3 次，都沒有離開 Position 模式：時間戳 +100 ms 被 PX4 截成「延遲 0」（實際只偏 96 ms），外參 +2° 被 EKF2 的姿態誤差濾波器吸收，兩者懸停時都看不出來；影像中斷 3 s 時 0.55 s 停融合、純慣性推算 2.7 s、只漂 0.8～2.0 cm。要修的 5 項排成 step-21 |
 | 20 | （選修）換引擎接進同一鏈路：OpenVINS | 完成。SLAM 節點加 OpenVINS 引擎（`openvins_node`），step-18 腳本原樣、只用 `SLAM_NODE` 換節點：5/5，關 GPS 後最大漂移 2.0～4.4 cm（ORB-SLAM3 雙目 1.9～5.3、雙目＋IMU 10.3～13.5）；不換世界（ORB-SLAM3 雙目＋IMU 整趟 36～43 次）、PX4 端延遲 72 ms（雙目 96）、每幀 12～14 ms（34～41）；降落著地時 OpenVINS 誤差 4～21 cm（試飛一次著地後發散到 2.4 m） |
-| 21 | 見 ROADMAP §6 | 未開始 |
+| 21 | 修整合行為（step-17～20 的發現） | 完成。報告在 PX4 端延遲 ≤ 0 超過 10% 時警告（step-19 的 +100 ms 3/3）；影像中斷 4 s 撐住、5 s 以上 4.6 s 時退到 Altitude 並落地；關 GPS 後飛 1.4 m 小方形時 +100 ms 看得出來（回原點差 8～19 cm）、+2° 看不出來；轉換節點在 EKF 航向收斂後送一次 `reset_counter`（預設 2°），step-17 雙目融合 EKF 誤差 0.302 → 0.044 m；雙目＋IMU 先飛一段可以不換世界、但懸停 50 s 後漂（預設維持雙目）；OpenVINS 加健康檢查，著地後擋下。⟨READMEFINAL⟩ |
 
 step-1 已驗證與未驗證的部分：
 
@@ -211,6 +211,16 @@ step-20 已驗證與未驗證的部分：
 | `openvins_node`（`ros2/learn_slam_orbslam3/src/openvins_engine.cpp`、`sim/openvins/x500_stereo/`） | 測試；step-16 的 bag 重播一次 ATE 0.139 m；step-18 腳本原樣 5 次成功，結果在 `docs/baseline.md` step-20 段 |
 | 降落著地時 OpenVINS 誤差變大、發散的原因、方形航線上比 ORB-SLAM3 差的原因、起飛後才送視覺對航向的影響、線 A 的自製 VO | 還沒做 |
 
+step-21 已驗證與未驗證的部分：
+
+| 項目 | 狀態 |
+|---|---|
+| `tools/sitl_slam_hold_report.py` 的延遲 ≤ 0 警告 | 測試；重算 step-18～20 的批次與本步的移動批次 |
+| `tools/px4_hold_mission.py` 的推桿動作（`--square`、`--move`） | 測試；三種故障各飛 3 次小方形，結果在 `docs/baseline.md` step-21 段 |
+| `tools/slam_to_px4.py` 的航向同步（`--ev-heading-sync`，預設 2°） | 測試；step-17 雙目融合批次 5 次、step-18 批次 5 次 |
+| `feature_health.hpp`、OpenVINS 健康檢查 | 測試（c++ 直接編）；step-16 bag 重播；step-18 腳本 OpenVINS 各 5 次（門檻 10、12） |
+| 懸停時 EKF 航向約 6° 的錯、ORB-SLAM3 雙目＋IMU 初始化後懸停漂、OpenVINS 降落中的發散、每種中斷長度多飛幾次、更大的移動 | 還沒做 |
+
 ## 快速開始
 
 在 repo 根目錄：
@@ -265,6 +275,8 @@ scripts/run_sitl_slam_ev_hold.sh --out out/s18_st      # step-18：最終鏈路�
 .venv/bin/python tools/sitl_slam_hold_report.py out/s18_st    # 關 GPS 後的水平漂移（中位數、最大）對 0.5 m
 scripts/run_sitl_slam_ev_hold.sh --runs 3 --fault drop=80:3 --out out/s19_drop3   # step-19：故障注入（dt=100、rot=2:y、drop=80:3），每種約 15 分鐘
 SLAM_NODE=$PWD/build/ros2/learn_slam_orbslam3/openvins_node scripts/run_sitl_slam_ev_hold.sh --slam stereo_inertial --out out/s20_ov   # step-20：同一腳本換成 OpenVINS，5 次約 20 分鐘
+scripts/run_sitl_slam_ev_hold.sh --runs 3 --square 40:3:0.3 --fault dt=100 --out out/s21_mv_dt100   # step-21：關 GPS 後飛小方形時注入故障，約 15 分鐘
+scripts/run_sitl_gps_square.sh --world arena --slam stereo --ev --runs 5 --out out/s21_ev_st   # step-21：step-17 的雙目融合，現在預設有航向同步（--ev-heading-sync 0 重現 step-17）
 .venv/bin/python tools/compare_vo.py --base out/vo_euroc --test out/vo_ba3 --out-dir out/vo_ba3_compare   # 同種子一對一比
 ```
 

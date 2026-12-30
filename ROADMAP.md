@@ -695,15 +695,32 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 **目標**：把 step-17～20 量到、但當時只記錄不修的整合問題修掉，每一項修完都重跑 step-18 的批次對照基線（行為 PR）。
 
 **內容**（依影響排序；每項先寫會紅的測試或先量出現狀）
-- [ ] 時間戳偏移的防呆：PX4 會把晚於收到時刻的 `timestamp_sample` 截掉（step-19），偏移比延遲大時從 PX4 端看不出來。轉換節點或報告要在「PX4 端延遲 ≤ 0」時警告
-- [ ] 影像中斷的極限：3 s 撐得住（step-19），`EKF2_NOAID_TOUT` 5 s 之後位置無效、會離開 Position 模式（step-5 的反例約 4 s）。量出極限，決定中斷時的保護動作
-- [ ] 移動中的故障：時間戳 +100 ms、外參 +2° 在懸停時被吸收（step-19），在關 GPS 後的移動（例如小方形）中重量
-- [ ] 視覺在 EKF 航向收斂前就開始送（step-17：EKF2 記住約 6° 的航向誤差，雙目融合後 EKF 誤差 0.30 m）：等航向收斂再送，或之後送一次 `reset_counter`
-- [ ] 雙目＋IMU 在純懸停時 IMU 初始化不了、每幾秒重設地圖（step-18）：關 GPS 前先飛一段讓它初始化
-- [ ] OpenVINS 沒有「跟丟」的狀態（step-20）：初始化之後每一幀都送，著地時誤差跳到 4～21 cm、有一次發散到 2.4 m 也照送。節點要有健康檢查（例如位置共變異數、追蹤到的特徵數、速度上限），不健康時不送
+- [x] 時間戳偏移的防呆：PX4 會把晚於收到時刻的 `timestamp_sample` 截掉（step-19），偏移比延遲大時從 PX4 端看不出來。轉換節點或報告要在「PX4 端延遲 ≤ 0」時警告
+- [x] 影像中斷的極限：3 s 撐得住（step-19），`EKF2_NOAID_TOUT` 5 s 之後位置無效、會離開 Position 模式（step-5 的反例約 4 s）。量出極限，決定中斷時的保護動作
+- [x] 移動中的故障：時間戳 +100 ms、外參 +2° 在懸停時被吸收（step-19），在關 GPS 後的移動（例如小方形）中重量
+- [x] 視覺在 EKF 航向收斂前就開始送（step-17：EKF2 記住約 6° 的航向誤差，雙目融合後 EKF 誤差 0.30 m）：等航向收斂再送，或之後送一次 `reset_counter`
+- [x] 雙目＋IMU 在純懸停時 IMU 初始化不了、每幾秒重設地圖（step-18）：關 GPS 前先飛一段讓它初始化
+- [x] OpenVINS 沒有「跟丟」的狀態（step-20）：初始化之後每一幀都送，著地時誤差跳到 4～21 cm、有一次發散到 2.4 m 也照送。節點要有健康檢查（例如位置共變異數、追蹤到的特徵數、速度上限），不健康時不送
 
 **驗收標準**
 - 每一項修完，對應的現象在基線上不再出現（或有寫明理由的新數字），step-18 的批次重跑 5 次仍然全部在 0.5 m 以下。
+
+**實作備註（2026-12-30）**
+- 時間戳：`tools/sitl_slam_hold_report.py` 算每一次 PX4 端延遲 ≤ 0 的比例（`latency_stats`），超過 10% 就印 WARNING、摘要多一欄 `vision_latency_capped_runs`。放在報告不放轉換節點：轉換節點看不到 PX4 收到的時刻。
+- 影像中斷：不加新的保護動作。PX4 自己在位置無效時從 Position 退到 Altitude（`failsafe.cpp` 的 `checkModeFallback`，寫死、沒有參數），定點任務（`tools/px4_hold_mission.py`）看到離開 Position 就下降落地，視覺回來後轉成 AUTO_LAND。極限量在 4～4.6 s 之間。
+- 移動：定點任務加 `--move AT:DUR:PITCH:ROLL` 與 `--square AT:LEG:STICK`（Position 模式下推桿：前、右、後、左），`run_sitl_gps_square.sh --hold-square`、`run_sitl_slam_ev_hold.sh --square` 往下傳。
+- 航向：`tools/slam_to_px4.py` 訂閱 `/fmu/out/vehicle_attitude` 與 `/fmu/out/estimator_status_flags`，記下 EKF2 開始融合 EV 時的「EKF 姿態 × 視覺姿態⁻¹」航向差（EKF2 自己也在那時記住它），之後只要這個差穩定（2 s 內變化 ≤ 1°）而且和記住的值差超過 `--heading-sync-deg`，就送一次 `reset_counter`（`resets` 記 `reason: heading`），讓 EKF2 重新記住；兩次之間至少 3 s。EKF 姿態取影像時刻（30 ms 內最近的一筆）。`run_sitl_gps_square.sh --ev-heading-sync DEG` 預設 2°，0 是 step-17～20 的行為。`tools/sitl_slam_ev_report.py` 多報最後一段的航向誤差（`ev_heading_deg_last`）。
+- 雙目＋IMU：用 `--square 2:3:0.3`（關 GPS 前先飛小方形）試，關 GPS 後不再換世界，但懸停約 50 s 後 ORB-SLAM3 開始漂。預設維持雙目，懸停要雙目＋IMU 就用 OpenVINS（step-20）。
+- OpenVINS 健康檢查：`ros2/learn_slam_orbslam3/include/learn_slam_orbslam3/feature_health.hpp`（只有標頭，`tests/test_feature_health.py` 用 c++ 直接編測試，不用 ROS）。MSCKF＋SLAM 特徵少於 12 個、而且 IMU 靜止（1 s 內加速度計樣本標準差 < 0.3 m/s²）持續 1 s，就回 LOST、不送；特徵恢復 1 s 後再送，送的第一幀標 `map_changed`（轉換節點因此加 `reset_counter`）。`openvins_health.csv` 記每幀的特徵數、位置標準差、速度、健康與否。只看特徵數會在 10 m/s 的轉角誤判（3～8 個特徵 1.2 s，誤差只有 8～15 cm），所以加了靜止條件；懸停也算靜止。
+
+**驗收狀態（2026-12-30，雲端容器、沒有 GPU，詳見 `docs/baseline.md` step-21 段）**
+- [x] 時間戳：step-19 的 +100 ms 三次延遲 ≤ 0 的比例 94%、85%、97%，都印出警告；step-18 雙目、step-19 外參與中斷、step-20 OpenVINS 都是 0%。移動中的 +100 ms 也被抓到。
+- [x] 影像中斷：4 s 撐住（0.56 s 停融合、恢復 0.20 s，中斷期間漂 2.4 cm、最大 3.7 cm）；5、6、8 s 都在最後一筆視覺後 4.56 s 水平位置無效、4.57～4.62 s 退到 Altitude 模式，任務 0.04 s 後下降，視覺回來 0.7 s 後轉 AUTO_LAND 落地。極限 4～4.6 s，保護動作用 PX4 本來的退回加任務落地。
+- [x] 移動中的故障（關 GPS 10 s 後飛約 1.4 m 的小方形，各 3 次）：⟨MV2⟩
+- [x] 航向：step-17 的雙目融合批次（GPS 開著）EKF 水平誤差中位數 0.302 m（0.250～0.311）→ 0.044 m（0.032～0.073），和不融合的 0.042 m、融合雙目＋IMU 的 0.055 m 同一個量級；最後一段視覺的航向誤差 4.7° → 0.37°（−0.08～0.51）。5 次各同步 1～2 次，大的一次在 GPS 方形航線開始加速後（EKF 航向從約 6° 錯收斂到 0），一次在起飛前（EKF 對準磁北，航向從 0 跳到 96°）。
+- [x] 雙目＋IMU：關 GPS 前飛小方形 2 次，關 GPS 後 60 s 內換世界 0 次（step-18 19～25 次），但懸停約 50 s 後漂到最大 0.36 m、12.0 m。有寫明理由的新數字：預設維持雙目。
+- [x] OpenVINS 健康檢查：⟨OV2⟩
+- [x] step-18 的批次（雙目、預設參數，現在包含航向同步）重跑 5 次：⟨FINAL⟩
 
 ## 8. 里程碑
 
@@ -713,7 +730,7 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 | M2 | step-6～15 | 線 A 完成：每個核心元件都自己寫過、量過 |
 | M3 | step-18 | 最終鏈路：不靠 GPS、靠 SLAM 定點 |
 | M4 | step-19、20 | 故障特性化與換引擎對照 |
-| M5 | step-21 | 整合行為修正：step-17～19 記錄下來的問題修掉 |
+| M5 | step-21 | 整合行為修正：step-17～20 記錄下來的問題修掉 |
 
 ## 9. 延伸參考（不在 step 內）
 
