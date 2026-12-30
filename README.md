@@ -28,7 +28,8 @@
 | 17 | SLAM 位姿送進 EKF2，GPS 與外部視覺並存 | 完成。`tools/slam_to_px4.py` 把 ORB-SLAM3 的位姿轉成 FRD、送到 `/fmu/in/vehicle_visual_odometry`，換世界時加 `reset_counter`。融合的 10 次 `cs_ev_pos` 都 100% 為真，PX4 端延遲中位數 96～100 ms；水平誤差 GPS 0.03 m、SLAM 0.08～0.09 m、EKF 不融合 0.042 m、融合雙目＋IMU 0.055 m、融合雙目 0.302 m（EKF2 記住了起飛前約 6° 的航向誤差） |
 | 18 | 關 GPS，只靠 SLAM 定點 60 秒（最終鏈路） | 完成。GPS＋SLAM 起飛、定點 30 s 後 `param set EKF2_GPS_CTRL 0`、只靠 SLAM 再定點 60 s：雙目 5/5，水平漂移中位數 0.8～3.2 cm、最大 1.9～5.3 cm；雙目＋IMU 5/5，最大 10.3～13.5 cm（懸停時 IMU 初始化不了，每幾秒重設地圖）。step-5 完美視覺最大 3.6～12.4 mm；全部 < 0.5 m，門檻維持 |
 | 19 | 故障注入特性化：時間戳偏移、外參誤差、影像中斷 | 完成。在 step-18 的最終鏈路上每種 3 次，都沒有離開 Position 模式：時間戳 +100 ms 被 PX4 截成「延遲 0」（實際只偏 96 ms），外參 +2° 被 EKF2 的姿態誤差濾波器吸收，兩者懸停時都看不出來；影像中斷 3 s 時 0.55 s 停融合、純慣性推算 2.7 s、只漂 0.8～2.0 cm。要修的 5 項排成 step-21 |
-| 20–21 | 見 ROADMAP §6 | 未開始 |
+| 20 | （選修）換引擎接進同一鏈路：OpenVINS | 完成。SLAM 節點加 OpenVINS 引擎（`openvins_node`），step-18 腳本原樣、只用 `SLAM_NODE` 換節點：5/5，關 GPS 後最大漂移 2.0～4.4 cm（ORB-SLAM3 雙目 1.9～5.3、雙目＋IMU 10.3～13.5）；不換世界（ORB-SLAM3 雙目＋IMU 整趟 36～43 次）、PX4 端延遲 72 ms（雙目 96）、每幀 12～14 ms（34～41）；降落著地時 OpenVINS 誤差 4～21 cm（試飛一次著地後發散到 2.4 m） |
+| 21 | 見 ROADMAP §6 | 未開始 |
 
 step-1 已驗證與未驗證的部分：
 
@@ -203,6 +204,13 @@ step-19 已驗證與未驗證的部分：
 | `tools/sitl_slam_hold_report.py` 的延遲、拒收、影像中斷前後 | 跑完三批 |
 | 移動中的故障、其他大小與軸、更長的中斷 | 還沒做（ROADMAP step-21） |
 
+step-20 已驗證與未驗證的部分：
+
+| 項目 | 狀態 |
+|---|---|
+| `openvins_node`（`ros2/learn_slam_orbslam3/src/openvins_engine.cpp`、`sim/openvins/x500_stereo/`） | 測試；step-16 的 bag 重播一次 ATE 0.139 m；step-18 腳本原樣 5 次成功，結果在 `docs/baseline.md` step-20 段 |
+| 降落著地時 OpenVINS 誤差變大、發散的原因、方形航線上比 ORB-SLAM3 差的原因、起飛後才送視覺對航向的影響、線 A 的自製 VO | 還沒做 |
+
 ## 快速開始
 
 在 repo 根目錄：
@@ -256,6 +264,7 @@ scripts/run_sitl_gps_square.sh --world arena --slam stereo_inertial --ev --runs 
 scripts/run_sitl_slam_ev_hold.sh --out out/s18_st      # step-18：最終鏈路，雙目 5 次（GPS＋SLAM 起飛、關 GPS、定點 60 s），約 25 分鐘；--slam stereo_inertial 換模式
 .venv/bin/python tools/sitl_slam_hold_report.py out/s18_st    # 關 GPS 後的水平漂移（中位數、最大）對 0.5 m
 scripts/run_sitl_slam_ev_hold.sh --runs 3 --fault drop=80:3 --out out/s19_drop3   # step-19：故障注入（dt=100、rot=2:y、drop=80:3），每種約 15 分鐘
+SLAM_NODE=$PWD/build/ros2/learn_slam_orbslam3/openvins_node scripts/run_sitl_slam_ev_hold.sh --slam stereo_inertial --out out/s20_ov   # step-20：同一腳本換成 OpenVINS，5 次約 20 分鐘
 .venv/bin/python tools/compare_vo.py --base out/vo_euroc --test out/vo_ba3 --out-dir out/vo_ba3_compare   # 同種子一對一比
 ```
 

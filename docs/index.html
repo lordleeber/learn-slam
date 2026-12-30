@@ -237,7 +237,8 @@ cd learn-slam</pre></div>
 <a class="card" href="step17.html"><b>Step 17　SLAM 位姿送進 EKF2</b>座標用 FRD、時間用影像那一刻、換世界就告訴 EKF2：10 次飛行全程融合。GPS 很準時融合沒有變好，雙目還讓 EKF 記住了起飛前 6° 的航向誤差。</a>
 <a class="card" href="step18.html"><b>Step 18　關 GPS，只靠 SLAM 定點</b>最終鏈路：GPS 關掉後只靠雙目 SLAM 定點 60 秒，5 次最大漂移 1.9～5.3 cm，門檻 0.5 m 維持。雙目＋IMU 在懸停時連 IMU 初始化都做不起來。</a>
 <a class="card" href="step19.html"><b>Step 19　故障注入</b>時間戳 +100 ms、外參 +2°、影像中斷 3 秒，最終鏈路都撐住了。懸停時前兩種一個被 PX4 截掉、一個被 EKF2 吸收，看不出來；要修的排成 step-21。</a>
-<div class="card off"><b>Step 20　換引擎接進同一鏈路（選修）</b>還沒寫</div>
+<a class="card" href="step20.html"><b>Step 20　換一顆引擎：OpenVINS（選修）</b>同一個節點換成 OpenVINS，step-18 的腳本原樣飛 5 次：定點和 ORB-SLAM3 雙目一樣好、比它的雙目＋IMU 好三倍，延遲少 24 ms；代價是著地時誤差會跳。</a>
+<div class="card off"><b>Step 21　修整合行為</b>還沒寫</div>
 </div>
 
 <nav class="book bottom"><span><a href="index.html">↑ 目錄</a></span><span class="off">← 沒有上一章</span><a href="step01.html">Step 1 →</a></nav>

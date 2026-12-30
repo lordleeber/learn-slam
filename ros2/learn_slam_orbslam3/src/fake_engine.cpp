@@ -15,6 +15,8 @@
 // frames BEFORE k are reported in an old world frame shifted by +1 m in x
 // (as ORB-SLAM3 before its IMU initialisation); f_traj.txt is all in the
 // final frame, as SaveTrajectoryEuRoC writes it after the change.
+// $LEARN_SLAM_FAKE_THROW=k: track() throws std::runtime_error at frame k
+// (after logging the call), as an engine can on a bad frame.
 // shutdown() writes f_traj.txt like SaveTrajectoryEuRoC (t[ns] tx ty tz qx
 // qy qz qw), the child pose of every OK frame.
 // Copyright: MIT (learn-slam).
@@ -25,6 +27,7 @@
 #include <iomanip>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 
 #include "learn_slam_orbslam3/engine.hpp"
@@ -42,6 +45,7 @@ class FakeEngine : public Engine {
       while (std::getline(ss, tok, ',')) if (!tok.empty()) lost_.insert(std::stoi(tok));
     }
     if (const char* c = std::getenv("LEARN_SLAM_FAKE_MAP_CHANGE")) change_at_ = std::stoi(c);
+    if (const char* c = std::getenv("LEARN_SLAM_FAKE_THROW")) throw_at_ = std::stoi(c);
   }
 
   TrackOutput track(const cv::Mat& left, const cv::Mat& right, double t,
@@ -57,6 +61,7 @@ class FakeEngine : public Engine {
       log_ << "]}\n";
       log_.flush();
     }
+    if (n_ == throw_at_) throw std::runtime_error("fake engine: throw at frame " + std::to_string(n_));
     const double s = t - t0_;
     Eigen::Isometry3d Twc = Eigen::Isometry3d::Identity();
     Twc.linear() = Eigen::AngleAxisd(0.1 * s, Eigen::Vector3d::UnitZ()).toRotationMatrix();
@@ -97,13 +102,14 @@ class FakeEngine : public Engine {
   std::set<int> lost_;
   int n_ = 0;
   int change_at_ = -1;
+  int throw_at_ = -1;
   double t0_ = 0.0;
   std::vector<std::pair<double, Eigen::Isometry3d>> saved_;
 };
 
 }  // namespace
 
-std::unique_ptr<Engine> make_engine(Mode mode, const std::string&, const std::string&, bool) {
+std::unique_ptr<Engine> make_engine(Mode mode, const std::string&, const std::string&, bool, const std::string&) {
   return std::make_unique<FakeEngine>(mode);
 }
 

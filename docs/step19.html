@@ -118,7 +118,7 @@ summary{cursor:pointer;font-weight:600}
 </head>
 <body>
 <div class="wrap">
-<nav class="book"><a href="index.html">↑ 目錄</a><a href="step18.html">← Step 18</a><span class="off">Step 20（還沒寫）→</span></nav>
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step18.html">← Step 18</a><a href="step20.html">Step 20 →</a></nav>
 
 <span class="badge">Step 19</span>
 <h1>故意弄壞它：時間戳、外參、影像中斷</h1>
@@ -356,7 +356,7 @@ test_run_sitl_slam_ev_hold.py::test_fault_needs_a_value PASSED</pre></div>
 <details><summary>4. 為什麼 innovation 的拒收門檻看不出幾公分的錯？</summary><p>視覺的噪聲參數 0.1 m 遠大於 3 mm 左右的 innovation，test ratio 只有 0.001 以下；幾公分的錯也還在門檻裡。</p></details>
 <details><summary>5. 中斷時為什麼要繼續追世界編號？</summary><p>中斷中 ORB-SLAM3 可能換了世界；如果不追，恢復後的第一筆就會在新世界裡卻沒有加 <code>reset_counter</code>，EKF2 會把跳動當成移動。</p></details>
 
-<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step18.html">← Step 18</a><span class="off">Step 20（還沒寫）→</span></nav>
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step18.html">← Step 18</a><a href="step20.html">Step 20 →</a></nav>
 </div>
 <script>
 // Line numbers for source excerpts: line i of an excerpt shows (data-start + i),
