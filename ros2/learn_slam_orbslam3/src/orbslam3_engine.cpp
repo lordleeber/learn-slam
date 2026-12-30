@@ -83,7 +83,8 @@ class OrbSlam3Engine : public Engine {
 }  // namespace
 
 std::unique_ptr<Engine> make_engine(Mode mode, const std::string& vocabulary,
-                                    const std::string& settings, bool viewer) {
+                                    const std::string& settings, bool viewer,
+                                    const std::string& /*engine_config*/) {
   return std::make_unique<OrbSlam3Engine>(mode, vocabulary, settings, viewer);
 }
 

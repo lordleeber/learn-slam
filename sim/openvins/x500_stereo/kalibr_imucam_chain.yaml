@@ -1,0 +1,35 @@
+%YAML:1.0
+# Cameras of sim/models/x500_stereo, learn-slam step-20, from the same model
+# numbers as sim/orbslam3/x500_stereo.yaml: 640 x 480, fx = fy = 320,
+# cx = 320, cy = 240, no distortion (Gazebo renders an ideal pinhole).
+# T_imu_cam: the camera (optical: x right, y down, z forward) in the IMU
+# frame (vio_imu on stereo_link, FLU): R_CtoI = [[0,0,1],[-1,0,0],[0,-1,0]],
+# p_CinI = (0, +0.06, 0) left, (0, -0.06, 0) right; checked against
+# tools/sim_truth.py by tests/test_openvins_sim_config.py.
+
+cam0:
+  T_imu_cam: #rotation from camera to IMU R_CtoI, position of camera in IMU p_CinI
+    - [0.0, 0.0, 1.0, 0.0]
+    - [-1.0, 0.0, 0.0, 0.06]
+    - [0.0, -1.0, 0.0, 0.0]
+    - [0.0, 0.0, 0.0, 1.0]
+  cam_overlaps: [1]
+  camera_model: pinhole
+  distortion_coeffs: [0.0, 0.0, 0.0, 0.0]
+  distortion_model: radtan
+  intrinsics: [320.0, 320.0, 320.0, 240.0] #fu, fv, cu, cv
+  resolution: [640, 480]
+  rostopic: /stereo/left/image_raw
+cam1:
+  T_imu_cam: #rotation from camera to IMU R_CtoI, position of camera in IMU p_CinI
+    - [0.0, 0.0, 1.0, 0.0]
+    - [-1.0, 0.0, 0.0, -0.06]
+    - [0.0, -1.0, 0.0, 0.0]
+    - [0.0, 0.0, 0.0, 1.0]
+  cam_overlaps: [0]
+  camera_model: pinhole
+  distortion_coeffs: [0.0, 0.0, 0.0, 0.0]
+  distortion_model: radtan
+  intrinsics: [320.0, 320.0, 320.0, 240.0] #fu, fv, cu, cv
+  resolution: [640, 480]
+  rostopic: /stereo/right/image_raw

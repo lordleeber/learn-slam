@@ -38,6 +38,9 @@
 // none dropped; stereo pairs matched by equal header.stamp; IMU windows as
 // imu_window.hpp. Callbacks only queue; one worker thread runs the engine,
 // so a slow frame delays the next instead of dropping it.
+// engine_config (step-20): the engine's own configuration file, for the
+// OpenVINS engine (openvins_node), which ignores vocabulary and settings;
+// "" = its default (sim/openvins/x500_stereo/estimator_config.yaml).
 // Lifecycle: ready_file is written once the engine is up and the topics
 // exist; with idle_exit_s > 0 the node ends by itself that many seconds
 // after the last message, AFTER processing everything queued; on SIGINT it
@@ -88,6 +91,7 @@ class EurocSlamNode : public rclcpp::Node {
     const std::string voc = declare_parameter<std::string>("vocabulary", "");
     const std::string settings = declare_parameter<std::string>("settings", "");
     const bool viewer = declare_parameter<bool>("viewer", false);
+    const std::string engine_config = declare_parameter<std::string>("engine_config", "");
     out_dir_ = declare_parameter<std::string>("out_dir", "");
     stats_file_ = declare_parameter<std::string>("stats_file", "");
     const std::string ready_file = declare_parameter<std::string>("ready_file", "");
@@ -109,7 +113,7 @@ class EurocSlamNode : public rclcpp::Node {
 
     RCLCPP_INFO(get_logger(), "mode %s, vocabulary %s, settings %s", mode.c_str(), voc.c_str(),
                 settings.c_str());
-    engine_ = make_engine(mode_, voc, settings, viewer);
+    engine_ = make_engine(mode_, voc, settings, viewer, engine_config);
 
     auto qos_img = rclcpp::QoS(rclcpp::KeepLast(100)).reliable().durability_volatile();
     auto qos_imu = rclcpp::QoS(rclcpp::KeepLast(2000)).reliable().durability_volatile();

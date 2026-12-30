@@ -668,8 +668,27 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 
 **目標**：把線 A 的自製 VIO 或 step-15 的 OpenVINS 接進 step-18 的鏈路，對照基線。
 
+**內容**
+- [x] 選 step-15 的 OpenVINS（雙目＋IMU；線 A 的 VO 沒有 IMU、也沒有即時節點）：SLAM 節點本來就把引擎藏在 `Engine` 介面後面，加 `ros2/learn_slam_orbslam3/src/openvins_engine.cpp`，建成另一個執行檔 `openvins_node`（同一個 `node.cpp`、同樣的話題、同樣的輸出），`scripts/build_ros2_pkgs.sh` 在有 `third_party/opt/openvins` 時一起建
+- [x] 模擬機體的 OpenVINS 設定 `sim/openvins/x500_stereo/`（內外參、IMU 雜訊照模型檔與 step-16 的 ORB-SLAM3 設定，關線上標定）
+- [x] step-18 的腳本原樣，只用它本來就有的 `SLAM_NODE` 換節點：`SLAM_NODE=build/ros2/learn_slam_orbslam3/openvins_node scripts/run_sitl_slam_ev_hold.sh --slam stereo_inertial --out out/s20_ov`
+
 **驗收標準**
 - 只改 SLAM 節點，step-18 腳本原樣重跑 5 次；差異可歸因到引擎。
+
+**實作備註（2026-12-30）**
+- OpenVINS 輸出的是 IMU 在它的世界（重力對齊、z 朝上、航向是初始化時的）的位姿，和 ORB-SLAM3 雙目＋IMU 一樣（`T_w_b`、子座標 `imu0`），所以 `tools/slam_to_px4.py` 用 `stereo_inertial` 的換法、不用改；OpenVINS 沒有迴環也不換世界，`map_changed` 一直是假。話題名 `/learn_slam/orbslam3/odom` 和 frame_id `orbslam3_world` 照舊（只換節點，不改腳本）。只收 `stereo_inertial`，其他模式啟動就拒絕。
+- 每一幀照 step-15 的 `openvins_euroc`：先餵這一幀的 IMU 視窗，再餵雙目；單執行緒訂閱。
+- OpenVINS 的靜態初始化等「晃一下」：1 s 內加速度計的樣本標準差超過 `init_imu_thresh`。EuRoC 的 1.5 是手持的值；這台機體站著 0.05 m/s²、PX4 起飛時 0.68～0.85，1.5 要等到方形航線的第一個轉角才觸發（離地後 5.0 s），純懸停永遠不會。改成 0.5，離地後 0.3～0.4 s 就初始化（`tests/test_openvins_sim_config.py` 照 step-16 的 bag 檢查範圍）。
+
+**驗收狀態（2026-12-30，雲端容器、沒有 GPU，詳見 `docs/baseline.md` step-20 段）**
+- [x] 只改 SLAM 節點、step-18 腳本原樣 5 次：5/5 成功，都沒有離開 Position 模式；關 GPS 後 60 s 水平漂移中位數 1.0～2.1 cm、最大 2.0～4.4 cm（ORB-SLAM3 雙目 1.9～5.3 cm、雙目＋IMU 10.3～13.5 cm）。
+- [x] 差異歸因到引擎（腳本、轉換節點、PX4 參數都相同）：
+  - 換世界：整趟 0 次；ORB-SLAM3 雙目＋IMU 整趟 36～43 次、關 GPS 後 60 s 內 19～25 次（懸停時 IMU 初始化一直失敗、重設地圖，step-18），這是它漂移大的原因。OpenVINS 的濾波器只初始化一次、之後不換世界。
+  - 延遲：PX4 端中位數 72 ms（68～72），ORB-SLAM3 雙目 96 ms；每幀處理 12～14 ms，ORB-SLAM3 34～41 ms。
+  - 起飛前沒有位姿（每次約 6 s、112～128 幀）：OpenVINS 等起飛的加速度才初始化，視覺在離地後 0.3～0.4 s 才開始送（ORB-SLAM3 雙目在地上就送）；這對 step-17 的航向誤差有沒有影響沒量。
+  - innovation 中位數 1.5 mm（ORB-SLAM3 雙目 3.2 mm）。
+  - 降落與著地：下降時 OpenVINS 的位置誤差長到 2.5～6.3 cm（ORB-SLAM3 雙目 1.1～3.4 cm），著地那一刻再跳一次，到 4～21 cm 後停住（ORB-SLAM3 雙目著地後 0.3～4.0 cm）；試飛那一次著地時 26 cm、之後 4 s 內往下發散到 2.4 m。定點段不受影響；原因沒查（推測是著地的衝擊或相機離地太近）。
 
 ### step-21：修整合行為（step-17～19 的發現）
 

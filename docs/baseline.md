@@ -2315,3 +2315,71 @@ ATE 是 SE(3)、5 次的中位數（最小～最大），單位 m。
 - 全部在懸停時量；移動中的影響沒有量（排進 step-21）。
 - 外參錯誤只讓轉換節點以為錯，SLAM 自己的雙目標定沒有動（ORB-SLAM3 看到的影像是對的）。
 - 沒有 GPU，即時倍率約 0.4；工作站上的數字還沒量；`docs/step19.html` 沒有人用瀏覽器看過。
+
+## step-20：換引擎接進同一鏈路（OpenVINS，2026-12-30）
+
+**機器**：和 step-17～19 同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、沒有 GPU，Xeon @ 2.60GHz）。本段數字都在 `step-20` 分支上量。證據在 `/mnt/project-files/learn-slam/step20-evidence/`（不進 repo）。沒有裝新的套件、沒有改白名單：OpenVINS 是 step-15 建好的 `third_party/opt/openvins`（上游 master 6948812，不用 ROS）。
+
+### 1. 只換節點
+
+- 線 A 的 VO（step-11～14）沒有 IMU、也沒有即時節點；step-15 的 OpenVINS 是雙目＋IMU 的濾波器，和最終鏈路用的感測器一樣，所以選它。
+- SLAM 節點（`ros2/learn_slam_orbslam3`）本來就把引擎藏在 `Engine` 介面後面（step-16 的 `fake_slam_node` 就是這樣做的）。加 `src/openvins_engine.cpp`，建成第三個執行檔 `openvins_node`：同一個 `node.cpp`、同樣的訂閱、同樣的 `/learn_slam/orbslam3/odom`（frame_id `orbslam3_world`，子座標 `imu0`）、同樣的 `node_stats.json`、`f_traj.txt`。新參數 `engine_config`（預設 `sim/openvins/x500_stereo/estimator_config.yaml`）；ORB-SLAM3 的詞彙檔與設定檔它不讀。只收 `stereo_inertial`，其他模式啟動就拒絕。
+- 每一幀照 step-15 的 `openvins_euroc`：先餵這一幀的 IMU 視窗（上一幀之後、到這一幀為止），再餵雙目；單執行緒訂閱。位姿是 IMU 在 OpenVINS 世界（重力對齊、z 朝上）的 `T_w_b`，和 ORB-SLAM3 雙目＋IMU 的慣例一樣，所以 `tools/slam_to_px4.py` 用它 `stereo_inertial` 的換法，不用改。OpenVINS 沒有迴環、不換世界，`map_changed` 一直是假。
+- `scripts/run_sitl_slam_ev_hold.sh`、`run_sitl_gps_square.sh`、轉換節點、PX4 參數都沒動；只用腳本本來就有的 `SLAM_NODE` 換節點：
+
+```
+SLAM_NODE=$PWD/build/ros2/learn_slam_orbslam3/openvins_node \
+  scripts/run_sitl_slam_ev_hold.sh --slam stereo_inertial --out out/s20_ov
+```
+
+### 2. 模擬機體的 OpenVINS 設定（`sim/openvins/x500_stereo/`）
+
+- 內參（針孔 fx = fy = 320、cx 320、cy 240、無畸變）、相機對 IMU 的外參（基線 0.12 m）、IMU 雜訊（陀螺 1.6968e-4、加速度計 2.0e-3、隨機漫步 1.9393e-5、3.0e-3，200 Hz）都和 step-16 的 ORB-SLAM3 設定與模型檔一樣（`tests/test_openvins_sim_config.py` 對 `tools/sim_truth.py` 的模型座標檢查）。
+- 和 EuRoC 設定的差別：關掉線上標定（模擬的內外參是準的）、`track_frequency` 21（相機 20 Hz）、OpenCV 2 個執行緒、`verbosity WARNING`，以及初始化門檻。
+- **初始化門檻**：OpenVINS 的靜態初始化等「晃一下」，1 s 內加速度計的樣本標準差超過 `init_imu_thresh`。step-16 的 bag 裡：站著 0.046～0.051 m/s²、PX4 起飛 0.68～0.85、方形航線的轉角 2.4～2.8。EuRoC 的 1.5 是手持的值，在這台機體上要等到第一個轉角（離地後 5.0 s）才初始化，純懸停永遠不會。改成 0.5：離地（真值高 0.1 m）後 0.3～0.4 s 就初始化。
+
+### 3. 離線：step-16 的方形航線 bag
+
+`scripts/run_ros2_sim_replay.sh --bags out/s16_bags/run1/bag --modes stereo_inertial --node .../openvins_node`（763 幀，約 1 分 50 秒）：
+
+| | ATE（SE(3)） | 最大 | RPE | 有位姿的幀 |
+|---|---|---|---|---|
+| OpenVINS，門檻 0.5 | 0.139 m | 0.252 m | 0.040 m | 575/763 |
+| OpenVINS，EuRoC 的 1.5 | 0.152 m | 0.547 m | 0.064 m | 482/763 |
+| ORB-SLAM3 雙目＋IMU（step-16，5 次中位數） | 0.103 m | | | |
+| ORB-SLAM3 雙目（step-16） | 0.068 m | | | |
+
+只跑一個 bag、一次（依序餵、單執行緒時 OpenVINS 每次結果相同，step-15）。方形航線上 OpenVINS 比 ORB-SLAM3 差；原因沒查（關了線上標定，雜訊參數也沒有調）。
+
+### 4. 即時：step-18 腳本原樣 5 次（關 GPS 後 60 s；中位數，括號是各次的範圍）
+
+先試飛 1 次（`out/s20_try1`）：成功，最大漂移 3.8 cm。再 5 次（`out/s20_ov`），5/5 成功，每次牆鐘 223～240 s，結束時沒有殘留程序。對照是 step-18 的兩批（同一個腳本、同一個世界、同一個轉換節點與參數）：
+
+| | ORB-SLAM3 雙目（`s18_st`） | ORB-SLAM3 雙目＋IMU（`s18_si`） | OpenVINS（`s20_ov`） |
+|---|---|---|---|
+| 成功 | 5/5 | 5/5 | 5/5 |
+| 機體漂移 中位數 | 1.1 cm（0.8～3.2） | 4.8 cm（2.6～8.2） | 1.1 cm（1.0～2.1） |
+| 機體漂移 最大 | 3.4 cm（1.9～5.3） | 11.7 cm（10.3～13.5） | 3.2 cm（2.0～4.4） |
+| 關 GPS 前（GPS＋SLAM）最大 | 7.5 cm（5.7～8.7） | 8.7 cm（5.5～9.7） | 6.3 cm（5.0～9.2） |
+| EKF 以為的移動之差 最大 | 1.4 cm（1.2～2.6） | 8.9 cm（8.3～10.8） | 1.5 cm（1.2～2.1） |
+| 關 GPS 後換世界 | 0 | 20（19～25） | 0 |
+| 整趟換世界 | 0 | 36～43 | 0 |
+| PX4 端延遲 中位數 | 96 ms（92～100） | 100 ms（92～100） | 72 ms（68～72） |
+| 每幀處理 中位數 | 34～41 ms | 35～45 ms | 12～14 ms |
+| 第一筆位姿（對離地 0.1 m 的時刻） | 4.4～6.0 s 前 | 0.3 s 前 | 0.31～0.36 s 後 |
+| innovation 中位數 | 3.2 mm | 5.1 mm | 1.5 mm |
+| 離開 Position 模式 | 0 | 0 | 0 |
+
+### 5. 差異歸因到引擎
+
+腳本、轉換節點、PX4 參數、世界、航線都相同，差的只有節點裡的引擎：
+
+- **漂移**：OpenVINS 和 ORB-SLAM3 雙目同一個量級（最大 2.0～4.4 cm 對 1.9～5.3 cm），比 ORB-SLAM3 雙目＋IMU 小三倍。ORB-SLAM3 雙目＋IMU 大，是因為懸停時它的 IMU 初始化一直失敗、每幾秒重設地圖（step-18），每次重設 EKF2 都跳一次位置；OpenVINS 的濾波器只在起飛時初始化一次，之後不換世界，所以同樣是雙目＋IMU，沒有這個問題。
+- **延遲**：PX4 端少 24 ms（72 對 96 ms）。每幀處理少 22～27 ms（濾波器每幀只更新一次，ORB-SLAM3 每幀要追蹤局部地圖，另有局部建圖執行緒），延遲差和處理時間差一致。
+- **起飛前沒有位姿**：OpenVINS 等起飛的加速度才初始化（§2），所以視覺在離地後 0.3～0.4 s 才開始送；ORB-SLAM3 雙目在地上就送（離地前 4.4～6.0 s）。這對 step-17 的航向誤差有沒有影響沒量。
+- **降落與著地**：下降時 OpenVINS 的位置誤差長到 2.5～6.3 cm（ORB-SLAM3 雙目 1.1～3.4 cm），著地那一刻再跳一次，到 4～21 cm 後停住（ORB-SLAM3 雙目著地後 0.3～4.0 cm）；試飛那一次著地時 26 cm、之後 4 s 內往下發散到 2.4 m（誤差是整趟對真值、只用下降前的位姿做一次 SE(3) 對齊；著地＝真值高度到最後高度的 5 cm 內）。定點段不受影響。原因沒查（推測和著地的衝擊、相機離地太近有關）。
+
+### 6. 測試
+
+- `tests/test_openvins_sim_config.py`（4 條）：內參與 ORB-SLAM3 設定一樣、外參對模型座標、IMU 雜訊、估計器設定（含初始化門檻的範圍）。在 main 上跑：4 failed（設定檔不在，證據 `01`）。初始化門檻那條是看了離線結果才加的：用 EuRoC 的 1.5 時 1 failed，改成 0.5 後綠。
+- `tests/test_openvins_node.py`（5 條）：只收 `stereo_inertial`（三種模式各一條）、設定檔不在就拒絕、step-16 bag 的重播（狀態、不換世界、子座標 `imu0`、離地後 2 s 內初始化（實際 0.36 s）、之後每幀都有位姿、ATE < 0.3 m）。在 main 上 skipped（沒有 `openvins_node`，證據 `01`）。第一版的重播條件「有位姿的幀 > 80%」用 EuRoC 的門檻時 482/763 沒過，這是看出初始化門檻問題的地方；改成「離地後 2 s 內初始化、之後每幀都有」。

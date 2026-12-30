@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step 20：換引擎接進同一鏈路（OpenVINS）</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* learn-slam book — shared styles (every chapter inlines this same file).
+   Dark only, desktop, 1080px. Palette after a metro map: each line colour is
+   one kind of actor, fixed for the whole book (see the legend on index.html). */
+:root{
+  color-scheme:dark;
+  --bg:#0e1116; --panel:#161b23; --panel2:#1c2330; --rule:#2a3342;
+  --ink:#e8ecf2; --muted:#9aa6b8; --dim:#6b778a;
+  --ours:#4d8dff;     /* our scripts and tools (blue line)          */
+  --third:#ffb400;    /* third-party programs: evo, CMake, git, curl */
+  --sys:#19c27a;      /* the machine: OS, apt packages, GPU driver   */
+  --ext:#ff5147;      /* outside sources: GitHub, ETH, PyPI          */
+  --ok:#19c27a; --bad:#ff5147; --key:#ffcf5c;
+  --mono:"JetBrains Mono","Noto Sans Mono",ui-monospace,monospace;
+  --sans:"Figtree","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.7 var(--sans);overflow-x:clip}
+.wrap{max-width:67.5rem;margin:0 auto;padding:0 1.25rem}
+a{color:#8fb6ff;text-underline-offset:3px}
+h1,h2,h3,h4{line-height:1.2;margin:2.2em 0 .6em}
+h1{font-size:46px;font-weight:800;line-height:1.05;margin:.3em 0 .4em}
+h2{font-size:30px;font-weight:800;padding-top:.6em;border-top:1px solid var(--rule)}
+h3{font-size:21px;font-weight:700}
+h4{font-size:17px;font-weight:700;color:var(--muted);margin-top:1.6em}
+p,li{margin:.5em 0}
+code{font-family:var(--mono);font-size:.88em;background:var(--panel2);padding:.08em .35em;border-radius:4px;overflow-wrap:anywhere}
+strong.ok{color:var(--ok)} strong.bad{color:var(--bad)} strong.key{color:var(--key)}
+
+/* top and bottom navigation */
+nav.book{display:flex;justify-content:space-between;gap:1rem;padding:14px 0;font-size:15px;border-bottom:1px solid var(--rule)}
+nav.book.bottom{border-bottom:0;border-top:1px solid var(--rule);margin-top:3rem}
+nav.book .off{color:var(--dim)}
+
+/* chapter head */
+.badge{display:inline-block;background:var(--ours);color:#fff;font-weight:800;font-size:14px;padding:3px 12px;border-radius:999px;margin-top:2.2rem}
+.lede{font-size:19px;color:#cfd6e2}
+.guide{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:1.4rem 0}
+.guide div{background:var(--panel);border-radius:10px;padding:14px 16px}
+.guide b{display:block;color:var(--muted);font-size:14px;font-weight:600;margin-bottom:4px}
+
+/* tables */
+.tw{overflow-x:auto;margin:1rem 0}
+table{border-collapse:collapse;width:100%;font-size:15.5px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--rule)}
+th{color:var(--muted);font-weight:600;font-size:14px}
+td.new{color:var(--ours);font-weight:700}
+
+/* boxes */
+.box{background:var(--panel);border-left:4px solid var(--ours);border-radius:0 10px 10px 0;padding:12px 18px;margin:1.2rem 0}
+.box.warn{border-left-color:var(--third)}
+.box.sim{border-left-color:var(--ext)}
+.box > b:first-child{display:block;margin-bottom:2px}
+
+/* command blocks vs output blocks: two different looks, one marker each */
+.cmd,.out{margin:1rem 0;border-radius:10px;overflow:hidden}
+.cmd .lab,.out .lab{font-size:13px;padding:5px 14px;color:var(--muted)}
+.cmd{background:#101a2c;border-left:4px solid var(--ours)}
+.cmd .lab::before{content:"貼上執行 · "; color:var(--ours);font-weight:700}
+.out{background:#0b0d11;border:1px solid var(--rule)}
+.out .lab::before{content:"輸出 · ";color:var(--third);font-weight:700}
+pre{margin:0;padding:12px 16px;overflow-x:auto;font:14px/1.55 var(--mono);color:#dfe5ee}
+.out pre{color:#c9d1dc}
+.n{display:inline-block;min-width:1.45em;height:1.45em;line-height:1.45em;text-align:center;border-radius:50%;background:var(--third);color:#111;font:700 12px var(--sans);margin-left:.4em}
+
+/* source excerpts */
+figure.code{margin:1.2rem 0;background:#0b0d11;border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+figure.code figcaption{font-size:13.5px;color:var(--muted);padding:6px 14px;border-bottom:1px solid var(--rule)}
+figure.code pre{padding:10px 0}
+figure.code .l{display:block;padding:0 16px 0 0}
+figure.code .l::before{content:attr(data-n);display:inline-block;width:3.4em;padding-right:1em;text-align:right;color:var(--dim);user-select:none}
+figure.code .l.hl{background:#1f2a3d;box-shadow:inset 3px 0 0 var(--ours)}
+figure.code .c{color:#7d8aa0}
+
+/* figures */
+figure.fig{margin:1.6rem 0;background:var(--panel);border-radius:12px;padding:14px;overflow-x:auto}
+figure.fig svg{width:100%;height:auto;display:block}
+figure.fig figcaption{font-size:14.5px;color:var(--muted);margin-top:8px}
+.s-box{fill:var(--panel2);stroke:var(--rule);stroke-width:1.5}
+.s-lbl{fill:var(--ink);font:13px var(--sans)}
+.s-sm{fill:var(--muted);font:11.5px var(--sans)}
+.s-mono{fill:var(--muted);font:11.5px var(--mono);font-variant-ligatures:none}
+.s-key{fill:var(--key);font:12.5px var(--mono);font-variant-ligatures:none}
+.s-ours{stroke:var(--ours)} .s-third{stroke:var(--third)} .s-sys{stroke:var(--sys)} .s-ext{stroke:var(--ext)}
+svg a{cursor:pointer} svg a:hover .s-box{stroke:var(--ink)}
+
+/* legend */
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14.5px;margin:.8rem 0}
+.legend span::before{content:"";display:inline-block;width:22px;height:5px;border-radius:3px;margin-right:7px;vertical-align:middle;background:var(--c)}
+
+/* common-mistakes grid */
+.mistakes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:1.2rem 0}
+.mistakes div{background:var(--panel);border-radius:10px;padding:14px 16px;font-size:15.5px}
+.mistakes h4{margin:0 0 6px;color:var(--ink);font-size:16px}
+.mistakes p{margin:.3em 0}
+.mistakes p b{color:var(--muted);font-weight:600}
+
+details{background:var(--panel);border-radius:10px;padding:10px 16px;margin:.6rem 0}
+summary{cursor:pointer;font-weight:600}
+
+/* index page */
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.card{display:block;background:var(--panel);border-radius:12px;padding:16px 18px;text-decoration:none;color:var(--ink);border-left:5px solid var(--ours)}
+.card.off{border-left-color:var(--rule);color:var(--dim)}
+.card b{display:block;font-size:18px;margin-bottom:4px}
+
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step19.html">← Step 19</a><span class="off">Step 21（還沒寫）→</span></nav>
+
+<span class="badge">Step 20（選修）</span>
+<h1>換一顆引擎：OpenVINS 接進同一條鏈路</h1>
+<p class="lede">step-18 的最終鏈路用 ORB-SLAM3。如果把 SLAM 換成另一個引擎，其他東西一個都不動，結果會差多少？差的部分又能不能說清楚是引擎造成的？這一步把 step-15 跑過的 <strong class="key">OpenVINS</strong> 包成同一個 ROS 2 節點的另一種引擎，用 step-18 的腳本原樣飛 5 次。它定點和 ORB-SLAM3 雙目一樣好，比 ORB-SLAM3 雙目＋IMU 好三倍，延遲少 24 ms；代價是降落著地時誤差會跳一下，有一次還發散了。</p>
+
+<h3>這一章動到的檔案</h3>
+<div class="tw"><table>
+<tr><th>小節</th><th>檔案</th><th>做什麼</th></tr>
+<tr><td><a href="#s1">§1</a></td><td>ros2/learn_slam_orbslam3/src/openvins_engine.cpp</td><td>新的引擎：把 OpenVINS 接到節點的 <code>Engine</code> 介面</td></tr>
+<tr><td><a href="#s1">§1</a></td><td>ros2/learn_slam_orbslam3/include/…/engine.hpp、src/node.cpp、CMakeLists.txt、scripts/build_ros2_pkgs.sh</td><td><code>engine_config</code> 參數、建出 <code>openvins_node</code></td></tr>
+<tr><td><a href="#s2">§2</a></td><td>sim/openvins/x500_stereo/</td><td>模擬機體的 OpenVINS 設定（內外參、IMU 雜訊、初始化門檻）</td></tr>
+<tr><td><a href="#s6">§6</a></td><td>tests/test_openvins_sim_config.py、tests/test_openvins_node.py</td><td>設定對模型、節點的模式檢查與 bag 重播</td></tr>
+<tr><td>—</td><td>ROADMAP.md、docs/baseline.md、README.md、CLAUDE.md</td><td>驗收、基線、進度、慣例</td></tr>
+</table></div>
+
+<div class="guide">
+<div><b>一句話</b>同一個節點換成 OpenVINS，step-18 腳本原樣 5 次全成功：關 GPS 後最大漂移 2.0～4.4 cm（ORB-SLAM3 雙目 1.9～5.3、雙目＋IMU 10.3～13.5），不換世界、延遲 72 ms（ORB-SLAM3 96 ms）。</div>
+<div><b>這一章的互動雙方</b>Gazebo 的雙目與 IMU ⇄ SLAM 節點（換掉的只有引擎）⇄ 轉換節點 ⇄ EKF2；量的方法和 step-18 一樣。</div>
+<div><b>這一步不做</b>線 A 的自製 VO（沒有 IMU、也沒有即時節點）；查 OpenVINS 著地時誤差變大的原因；調 OpenVINS 的參數。</div>
+</div>
+
+<div class="box"><b>先認識幾個名詞</b>
+<div class="tw"><table>
+<tr><th>名詞</th><th>是什麼</th><th>這一章為什麼碰到它</th></tr>
+<tr><td>引擎介面</td><td>節點只認得「給影像和 IMU，還我位姿」這個介面，背後是誰都行</td><td>§1：換引擎不用改節點的其他部分</td></tr>
+<tr><td>MSCKF 濾波器</td><td>OpenVINS 的核心：每幀用特徵點更新一次狀態，不留整張地圖</td><td>§5：為什麼它不換世界、每幀比較快</td></tr>
+<tr><td>靜態初始化</td><td>機體靜止時估重力方向與偏差，等到「晃一下」才開始</td><td>§2：EuRoC 的門檻在無人機起飛時不會觸發</td></tr>
+<tr><td>歸因</td><td>只改一個東西，差異才能算到那個東西頭上</td><td>§5：腳本、轉換節點、PX4 參數全部相同</td></tr>
+</table></div></div>
+
+<div class="box"><b>這一章停在哪個版本</b>step-20 的合併 commit <code>MERGE7</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout MERGE7</code>，並照 step-15 建好 OpenVINS。</div>
+
+<div class="box warn"><b>這一章的數字是在哪台機器量的</b>和 step-17～19 同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、沒有 GPU）。Gazebo 軟體算圖，即時倍率約 0.4。OpenVINS 是 step-15 建好的，沒有裝新的套件。</div>
+
+<h2 id="s1">1. 只換引擎：同一個節點、另一個執行檔</h2>
+<p>選 OpenVINS 而不是線 A 自己寫的 VO，是因為最終鏈路用雙目＋IMU，而線 A 的 VO 沒有 IMU，也還沒有即時節點。step-16 寫 SLAM 節點時，就把 ORB-SLAM3 藏在 <code>Engine</code> 介面後面（測試用的 <code>fake_slam_node</code> 也是這樣換的）。所以這一步只加一個 <code>openvins_engine.cpp</code>，和同一個 <code>node.cpp</code> 建成第三個執行檔 <code>openvins_node</code>：訂閱、話題名、輸出檔都一樣。</p>
+<p>每一幀照 step-15 的做法：先餵這一幀的 IMU 視窗，再餵雙目；初始化之後讀 IMU 在 OpenVINS 世界裡的位姿。OpenVINS 的四元數是 JPL 慣例（世界到 IMU），要轉置才是 <code>T_w_b</code> 的旋轉：</p>
+<figure class="code" data-src="ros2/learn_slam_orbslam3/src/openvins_engine.cpp" data-rev="WORKTREE"><figcaption><code>ros2/learn_slam_orbslam3/src/openvins_engine.cpp:78–103</code>（工作目錄）— 先 IMU 再影像；還沒初始化就回 NOT_INITIALIZED</figcaption><pre data-start="78" data-hl="85,92,100"><code>  TrackOutput track(const cv::Mat&amp; left, const cv::Mat&amp; right, double t,
+                    const std::vector&lt;ImuSample&gt;&amp; imu) override {
+    for (const auto&amp; s : imu) {
+      ov_core::ImuData d;
+      d.timestamp = s.t;
+      d.wm &lt;&lt; s.gx, s.gy, s.gz;
+      d.am &lt;&lt; s.ax, s.ay, s.az;
+      sys_-&gt;feed_measurement_imu(d);
+    }
+    ov_core::CameraData c;
+    c.timestamp = t;
+    c.sensor_ids = {0, 1};
+    c.images = {left, right};
+    c.masks = {cv::Mat::zeros(left.rows, left.cols, CV_8UC1), cv::Mat::zeros(right.rows, right.cols, CV_8UC1)};
+    sys_-&gt;feed_measurement_camera(c);
+    TrackOutput out;
+    if (!sys_-&gt;initialized()) {
+      out.state = kNotInitialized;
+      return out;
+    }
+    const auto st = sys_-&gt;get_state();
+    out.state = kOk;
+    out.T_w_b.linear() = R_GtoI(st-&gt;_imu-&gt;quat()).transpose();
+    out.T_w_b.translation() = st-&gt;_imu-&gt;pos();
+    traj_.push_back({t, out.T_w_b});
+    return out;
+</code></pre></figure>
+<p>OpenVINS 的世界重力對齊、z 朝上、航向是初始化時的；位姿是 IMU 的。這和 ORB-SLAM3 雙目＋IMU 的慣例一樣，所以轉換節點用它 <code>stereo_inertial</code> 的換法，一行都不用改。OpenVINS 沒有迴環、不換世界，<code>map_changed</code> 一直是假。換節點也不用改腳本，step-18 的腳本本來就讀 <code>SLAM_NODE</code>：</p>
+<div class="out"><div class="lab">這一步跑的批次</div><pre>SLAM_NODE=$PWD/build/ros2/learn_slam_orbslam3/openvins_node \
+  scripts/run_sitl_slam_ev_hold.sh --slam stereo_inertial --out out/s20_ov</pre></div>
+
+<h2 id="s2">2. 模擬機體的設定，和一個等不到的「晃一下」</h2>
+<p>內參、相機對 IMU 的外參、IMU 雜訊都照模型檔，和 step-16 的 ORB-SLAM3 設定一樣（測試直接對模型座標檢查）。模擬的標定是準的，所以關掉線上標定。</p>
+<p>第一次用 step-16 的 bag 重播時，763 幀只有 482 幀有位姿。原因在初始化：OpenVINS 的靜態初始化等機體「晃一下」，看 1 秒內加速度計的樣本標準差有沒有超過 <code>init_imu_thresh</code>。EuRoC 的 1.5 是手持相機的值；這台機體站著時 0.05 m/s²，PX4 起飛只有 0.68～0.85，要等到方形航線的第一個轉角（2.4～2.8）才初始化。懸停的飛行根本沒有轉角，永遠不會初始化。改成 0.5：</p>
+<figure class="code" data-src="sim/openvins/x500_stereo/estimator_config.yaml" data-rev="WORKTREE"><figcaption><code>sim/openvins/x500_stereo/estimator_config.yaml:53–54</code>（工作目錄）— 1 秒內的樣本標準差超過門檻才算「晃一下」</figcaption><pre data-start="53" data-hl="54"><code>init_window_time: 2.0 # how many seconds to collect initialization information
+init_imu_thresh: 0.5 # step-20: EuRoC 1.5 never fires at PX4's take-off (std 0.68-0.85 m/s^2, standing 0.05); threshold for variance of the accelerometer to detect a "jerk" in motion
+</code></pre></figure>
+<p>改完之後，離地 0.3～0.4 秒就初始化。這也表示 OpenVINS 在地上不給位姿，視覺要等起飛後才開始送。</p>
+
+<h2 id="s3">3. 先離線：step-16 的方形航線</h2>
+<div class="tw"><table>
+<tr><th></th><th>ATE（SE(3)）</th><th>有位姿的幀</th></tr>
+<tr><td>OpenVINS，門檻 0.5</td><td>0.139 m</td><td>575/763</td></tr>
+<tr><td>OpenVINS，EuRoC 的 1.5</td><td>0.152 m</td><td>482/763</td></tr>
+<tr><td>ORB-SLAM3 雙目＋IMU（step-16）</td><td>0.103 m</td><td></td></tr>
+<tr><td>ORB-SLAM3 雙目（step-16）</td><td>0.068 m</td><td></td></tr>
+</table></div>
+<p>在急速的方形航線上，OpenVINS 比 ORB-SLAM3 差一些（只跑一個 bag；參數沒調）。這一步要比的是 step-18 的定點，那才是最終鏈路。</p>
+
+<h2 id="s4">4. step-18 的腳本原樣飛 5 次</h2>
+<div class="out"><div class="lab">雲端容器上實跑：tools/sitl_slam_hold_report.py 的 hold_report.json 與節點的 node_stats.json（各次的中位數，括號是範圍），用 step20_table.py 排成幾行</div><pre>關 GPS 之後 60 s         ORB-SLAM3 雙目        ORB-SLAM3 雙目+IMU    OpenVINS            
+成功                    5/5                   5/5                   5/5                   
+漂移 中位數 [cm]           1.1（0.8～3.2）          4.8（2.6～8.2）          1.1（1.0～2.1）          
+漂移 最大 [cm]            3.4（1.9～5.3）          11.7（10.3～13.5）       3.2（2.0～4.4）          
+關 GPS 後換世界            0                     20                    0                     
+整趟換世界                 0                     36～43                 0                     
+PX4 端延遲 [ms]          96                    100                   72                    
+每幀處理 [ms]             34～41                 35～45                 12～14                 
+innovation [mm]       3.2                   5.1                   1.5                   
+離開 Position 模式        0                     0                     0                     </pre></div>
+<figure>
+<svg viewBox="0 0 720 330" width="100%" role="img" aria-label="每次飛行關 GPS 後的最大水平漂移：ORB-SLAM3 雙目 2 到 5 公分，雙目加 IMU 10 到 13 公分，OpenVINS 2 到 4 公分；都遠低於 0.5 公尺">
+<line x1="70" y1="270.0" x2="700" y2="270.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="274.0" text-anchor="end">0 cm</text>
+<line x1="70" y1="235.7" x2="700" y2="235.7" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="239.7" text-anchor="end">2 cm</text>
+<line x1="70" y1="201.4" x2="700" y2="201.4" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="205.4" text-anchor="end">4 cm</text>
+<line x1="70" y1="167.1" x2="700" y2="167.1" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="171.1" text-anchor="end">6 cm</text>
+<line x1="70" y1="132.9" x2="700" y2="132.9" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="136.9" text-anchor="end">8 cm</text>
+<line x1="70" y1="98.6" x2="700" y2="98.6" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="102.6" text-anchor="end">10 cm</text>
+<line x1="70" y1="64.3" x2="700" y2="64.3" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="68.3" text-anchor="end">12 cm</text>
+<line x1="70" y1="30.0" x2="700" y2="30.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="34.0" text-anchor="end">14 cm</text>
+<circle cx="155.0" cy="237.8" r="4.5" fill="var(--muted)" opacity="0.9"/>
+<circle cx="165.0" cy="232.7" r="4.5" fill="var(--muted)" opacity="0.9"/>
+<circle cx="175.0" cy="211.5" r="4.5" fill="var(--muted)" opacity="0.9"/>
+<circle cx="185.0" cy="195.6" r="4.5" fill="var(--muted)" opacity="0.9"/>
+<circle cx="195.0" cy="178.4" r="4.5" fill="var(--muted)" opacity="0.9"/>
+<line x1="147.0" y1="211.5" x2="203.0" y2="211.5" stroke="var(--ink)" stroke-width="2"/>
+<text class="s-sm" x="175.0" y="292" text-anchor="middle">ORB-SLAM3 雙目</text>
+<circle cx="365.0" cy="93.2" r="4.5" fill="var(--muted)" opacity="0.9"/>
+<circle cx="375.0" cy="79.3" r="4.5" fill="var(--muted)" opacity="0.9"/>
+<circle cx="385.0" cy="69.4" r="4.5" fill="var(--muted)" opacity="0.9"/>
+<circle cx="395.0" cy="58.4" r="4.5" fill="var(--muted)" opacity="0.9"/>
+<circle cx="405.0" cy="39.4" r="4.5" fill="var(--muted)" opacity="0.9"/>
+<line x1="357.0" y1="69.4" x2="413.0" y2="69.4" stroke="var(--ink)" stroke-width="2"/>
+<text class="s-sm" x="385.0" y="292" text-anchor="middle">ORB-SLAM3 雙目＋IMU</text>
+<circle cx="575.0" cy="236.4" r="4.5" fill="var(--ours)" opacity="0.9"/>
+<circle cx="585.0" cy="219.2" r="4.5" fill="var(--ours)" opacity="0.9"/>
+<circle cx="595.0" cy="214.5" r="4.5" fill="var(--ours)" opacity="0.9"/>
+<circle cx="605.0" cy="210.4" r="4.5" fill="var(--ours)" opacity="0.9"/>
+<circle cx="615.0" cy="194.1" r="4.5" fill="var(--ours)" opacity="0.9"/>
+<line x1="567.0" y1="214.5" x2="623.0" y2="214.5" stroke="var(--ink)" stroke-width="2"/>
+<text class="s-sm" x="595.0" y="292" text-anchor="middle">OpenVINS</text>
+<text class="s-sm" x="696" y="44" text-anchor="end">門檻 0.5 m 在圖外（約高 4 倍）</text>
+</svg>
+<figcaption>圖 20.1 — 每次飛行關 GPS 後 60 秒的最大水平漂移。黑線是中位數。OpenVINS 和 ORB-SLAM3 雙目同一個量級，ORB-SLAM3 雙目＋IMU 大三倍。</figcaption>
+</figure>
+
+<h2 id="s5">5. 差異是引擎造成的</h2>
+<p>腳本、世界、航線、轉換節點、PX4 參數全部相同，差的只有節點裡的引擎。所以每一項差異都能從引擎的做法說明：</p>
+<ul>
+<li><b>漂移</b>：同樣是雙目＋IMU，ORB-SLAM3 在懸停時 IMU 初始化一直失敗、每幾秒重設地圖（step-18），整趟換 36～43 次世界，每換一次 EKF2 就跳一次位置。OpenVINS 只在起飛時初始化一次，之後不換世界，漂移和 ORB-SLAM3 雙目一樣小。</li>
+<li><b>延遲</b>：PX4 端少 24 ms（72 對 96 ms）。濾波器每幀只更新一次，每幀處理 12～14 ms；ORB-SLAM3 每幀要追蹤局部地圖，34～41 ms。兩個差距一致。</li>
+<li><b>起飛前</b>：OpenVINS 等起飛才初始化（§2），ORB-SLAM3 雙目在地上就送。</li>
+<li><b>降落著地</b>：下降時 OpenVINS 的誤差長到 2.5～6.3 cm，著地那一刻再跳到 4～21 cm；試飛那一次著地後 4 秒內往下發散到 2.4 m。ORB-SLAM3 雙目一直在 4 cm 以內。定點段不受影響，原因還沒查。</li>
+</ul>
+<figure>
+<svg viewBox="0 0 720 330" width="100%" role="img" aria-label="著地前 15 秒到錄影結束，SLAM 位姿對真值的誤差：定點時兩個引擎都在 2 公分左右；下降時 OpenVINS 長到 3 到 6 公分，著地時再跳到 4 到 21 公分，ORB-SLAM3 雙目一直在 4 公分以內">
+<rect x="520.0" y="30" width="180.0" height="240" fill="var(--bad)" opacity="0.08"/>
+<line x1="70" y1="270.0" x2="700" y2="270.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="274.0" text-anchor="end">0 cm</text>
+<line x1="70" y1="230.0" x2="700" y2="230.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="234.0" text-anchor="end">5 cm</text>
+<line x1="70" y1="190.0" x2="700" y2="190.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="194.0" text-anchor="end">10 cm</text>
+<line x1="70" y1="150.0" x2="700" y2="150.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="154.0" text-anchor="end">15 cm</text>
+<line x1="70" y1="110.0" x2="700" y2="110.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="114.0" text-anchor="end">20 cm</text>
+<line x1="70" y1="70.0" x2="700" y2="70.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="74.0" text-anchor="end">25 cm</text>
+<line x1="70" y1="30.0" x2="700" y2="30.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="34.0" text-anchor="end">30 cm</text>
+<text class="s-sm" x="70.0" y="288" text-anchor="middle">-15 s</text>
+<text class="s-sm" x="220.0" y="288" text-anchor="middle">-10 s</text>
+<text class="s-sm" x="370.0" y="288" text-anchor="middle">-5 s</text>
+<text class="s-sm" x="520.0" y="288" text-anchor="middle">0 s</text>
+<text class="s-sm" x="670.0" y="288" text-anchor="middle">5 s</text>
+<text class="s-sm" x="385" y="308" text-anchor="middle">從著地算（淡紅色：在地上）</text>
+<polyline points="70.0,266.5 85.0,268.4 100.0,262.5 115.0,267.1 130.0,266.1 145.0,266.1 160.0,267.8 175.0,262.4 190.0,266.2 205.0,265.9 220.0,263.3 235.0,265.5 250.0,266.2 265.0,263.4 280.0,265.9 295.0,265.1 310.0,266.8 325.0,263.6 340.0,263.0 355.0,267.5 370.0,265.2 385.0,261.9 400.0,258.6 415.0,263.4 430.0,261.0 445.0,258.8 460.0,256.1 475.0,255.0 490.0,255.8 505.0,255.4 520.0,255.0 535.0,254.7 550.0,254.6 565.0,254.5 580.0,254.6 595.0,254.4 610.0,254.4 625.0,254.3 640.0,254.3 655.0,254.3 670.0,254.3" fill="none" stroke="var(--muted)" stroke-width="1.6" opacity="0.85"/>
+<polyline points="70.0,261.9 85.0,264.4 100.0,265.4 115.0,268.5 130.0,264.0 145.0,263.0 160.0,265.0 175.0,266.1 190.0,267.0 205.0,265.2 220.0,263.6 235.0,264.8 250.0,267.0 265.0,267.7 280.0,267.9 295.0,262.8 310.0,263.8 325.0,265.1 340.0,267.4 355.0,262.6 370.0,263.2 385.0,264.4 400.0,262.2 415.0,261.5 430.0,259.7 445.0,262.8 460.0,263.7 475.0,265.7 490.0,266.4 505.0,266.8 520.0,267.4 535.0,267.4 550.0,266.7 565.0,266.8 580.0,266.6 595.0,266.6 610.0,266.6 625.0,266.3 640.0,266.3 655.0,266.4 670.0,266.3" fill="none" stroke="var(--muted)" stroke-width="1.6" opacity="0.85"/>
+<polyline points="70.0,265.8 85.0,267.4 100.0,267.4 115.0,265.4 130.0,265.2 145.0,266.0 160.0,265.8 175.0,267.5 190.0,268.6 205.0,265.7 220.0,266.5 235.0,264.0 250.0,266.4 265.0,265.8 280.0,267.0 295.0,267.0 310.0,265.9 325.0,262.0 340.0,263.3 355.0,256.1 370.0,262.6 385.0,259.8 400.0,259.7 415.0,257.0 430.0,257.0 445.0,254.6 460.0,253.5 475.0,254.1 490.0,256.4 505.0,254.3 520.0,254.7 535.0,255.3 550.0,255.2 565.0,255.2 580.0,255.1 595.0,255.2 610.0,255.2 625.0,255.2 640.0,255.2 655.0,255.3 670.0,255.3" fill="none" stroke="var(--muted)" stroke-width="1.6" opacity="0.85"/>
+<polyline points="70.0,267.0 85.0,264.6 100.0,263.0 115.0,263.9 130.0,264.4 145.0,263.8 160.0,266.8 175.0,264.2 190.0,263.4 205.0,267.0 220.0,265.8 235.0,266.8 250.0,264.4 265.0,263.2 280.0,266.2 295.0,265.8 310.0,265.0 325.0,261.2 340.0,261.6 355.0,254.4 370.0,255.5 385.0,247.7 400.0,243.9 415.0,243.7 430.0,242.7 445.0,237.0 460.0,240.3 475.0,239.2 490.0,240.2 505.0,237.4 520.0,237.8 535.0,238.3 550.0,238.3 565.0,238.2 580.0,238.4 595.0,238.3 610.0,238.2 625.0,238.2 640.0,238.3 655.0,238.3" fill="none" stroke="var(--muted)" stroke-width="1.6" opacity="0.85"/>
+<polyline points="70.0,266.5 85.0,268.9 100.0,267.6 115.0,267.9 130.0,267.7 145.0,267.2 160.0,264.4 175.0,265.3 190.0,266.6 205.0,260.9 220.0,267.4 235.0,267.9 250.0,266.7 265.0,266.2 280.0,265.0 295.0,266.5 310.0,265.3 325.0,258.6 340.0,262.0 355.0,263.5 370.0,266.2 385.0,262.5 400.0,257.0 415.0,258.7 430.0,259.3 445.0,257.4 460.0,258.4 475.0,254.8 490.0,258.7 505.0,259.5 520.0,257.8 535.0,257.9 550.0,257.7 565.0,257.4 580.0,258.2 595.0,258.2 610.0,258.4 625.0,258.3 640.0,258.4 655.0,258.2 670.0,258.1" fill="none" stroke="var(--muted)" stroke-width="1.6" opacity="0.85"/>
+<polyline points="70.0,263.8 85.0,263.3 100.0,262.7 115.0,261.9 130.0,262.1 145.0,261.6 160.0,262.4 175.0,263.8 190.0,263.4 205.0,263.0 220.0,263.5 235.0,262.2 250.0,261.7 265.0,261.8 280.0,262.0 295.0,262.7 310.0,262.1 325.0,258.0 340.0,252.2 355.0,247.6 370.0,243.8 385.0,240.6 400.0,235.4 415.0,232.2 430.0,233.0 445.0,234.7 460.0,232.6 475.0,234.2 490.0,226.4 505.0,223.0 520.0,228.8 535.0,231.6 550.0,232.7 565.0,233.0 580.0,233.4 595.0,233.3 610.0,233.1 625.0,233.0 640.0,232.7 655.0,232.5 670.0,232.3" fill="none" stroke="var(--ours)" stroke-width="1.6" opacity="0.85"/>
+<polyline points="70.0,255.7 85.0,254.5 100.0,254.2 115.0,254.4 130.0,254.6 145.0,254.4 160.0,254.9 175.0,254.9 190.0,256.2 205.0,256.4 220.0,255.9 235.0,256.5 250.0,258.4 265.0,258.5 280.0,256.6 295.0,255.8 310.0,256.4 325.0,254.2 340.0,252.5 355.0,250.1 370.0,245.9 385.0,241.7 400.0,236.3 415.0,229.4 430.0,220.6 445.0,220.3 460.0,223.1 475.0,222.3 490.0,219.2 505.0,232.6 520.0,236.5 535.0,235.1 550.0,234.0 565.0,233.6 580.0,233.4 595.0,233.2 610.0,232.3 625.0,231.3 640.0,230.5 655.0,230.2 670.0,229.4 685.0,228.6" fill="none" stroke="var(--ours)" stroke-width="1.6" opacity="0.85"/>
+<polyline points="70.0,259.4 85.0,258.9 100.0,257.9 115.0,257.0 130.0,257.8 145.0,259.2 160.0,260.5 175.0,260.4 190.0,260.5 205.0,260.2 220.0,259.8 235.0,257.7 250.0,256.2 265.0,256.0 280.0,257.1 295.0,256.2 310.0,257.3 325.0,258.2 340.0,258.2 355.0,257.0 370.0,253.2 385.0,245.0 400.0,230.6 415.0,219.0 430.0,219.6 445.0,217.8 460.0,214.1 475.0,210.6 490.0,196.4 505.0,168.1 520.0,105.0 535.0,56.2 550.0,117.1 565.0,122.4 580.0,128.6 595.0,136.3 610.0,138.9 625.0,139.0 640.0,139.0 655.0,138.8 670.0,138.3" fill="none" stroke="var(--ours)" stroke-width="1.6" opacity="0.85"/>
+<polyline points="70.0,257.6 85.0,256.3 100.0,256.6 115.0,256.4 130.0,256.0 145.0,256.4 160.0,257.0 175.0,257.3 190.0,255.9 205.0,253.9 220.0,254.7 235.0,255.9 250.0,256.1 265.0,257.3 280.0,258.3 295.0,258.2 310.0,257.5 325.0,263.4 340.0,259.7 355.0,251.0 370.0,242.8 385.0,236.4 400.0,233.6 415.0,228.2 430.0,222.2 445.0,213.1 460.0,203.2 475.0,199.9 490.0,196.6 505.0,197.7 520.0,204.6 535.0,206.2 550.0,207.7 565.0,209.2 580.0,210.7 595.0,212.2 610.0,213.0 625.0,214.1 640.0,215.0 655.0,215.5 670.0,216.1" fill="none" stroke="var(--ours)" stroke-width="1.6" opacity="0.85"/>
+<polyline points="70.0,251.7 85.0,252.0 100.0,255.6 115.0,257.6 130.0,257.1 145.0,257.0 160.0,255.8 175.0,254.0 190.0,252.6 205.0,253.0 220.0,254.6 235.0,256.0 250.0,255.4 265.0,256.5 280.0,257.4 295.0,256.4 310.0,256.3 325.0,253.0 340.0,254.0 355.0,253.6 370.0,252.6 385.0,251.8 400.0,249.0 415.0,247.0 430.0,249.8 445.0,254.7 460.0,257.1 475.0,244.0 490.0,227.7 505.0,224.2 520.0,214.6 535.0,224.3 550.0,225.8 565.0,226.8 580.0,226.4 595.0,225.7 610.0,225.5 625.0,225.7 640.0,225.6 655.0,225.8 670.0,225.8" fill="none" stroke="var(--ours)" stroke-width="1.6" opacity="0.85"/>
+<text class="s-sm" x="78" y="44" fill="var(--ours)">OpenVINS</text>
+<text class="s-sm" x="78" y="60" fill="var(--muted)">ORB-SLAM3 雙目</text>
+</svg>
+<figcaption>圖 20.2 — 著地前 15 秒到錄影結束，5 次飛行的 SLAM 位姿對真值的誤差（只用下降前的位姿做一次 SE(3) 對齊）。超過 30 cm 的畫在上緣。</figcaption>
+</figure>
+
+<h2 id="s6">6. 測試與驗收</h2>
+<p>設定的測試對模型座標檢查內外參、對 ORB-SLAM3 設定檢查內參與 IMU 雜訊，再檢查初始化門檻落在「站著」和「起飛」之間。節點的測試檢查只收 <code>stereo_inertial</code>、設定檔不在就拒絕，再重播 step-16 的 bag：不換世界、子座標 <code>imu0</code>、離地後 2 秒內初始化、之後每幀都有位姿。在 main 上跑，設定的 4 條紅、節點的 5 條跳過（還沒有 <code>openvins_node</code>）。</p>
+<div class="out"><div class="lab">雲端容器上實跑：pytest -v 這一步加的測試</div><pre>tests/test_openvins_sim_config.py::test_intrinsics_match_orbslam3 PASSED
+tests/test_openvins_sim_config.py::test_extrinsics_match_the_model PASSED
+tests/test_openvins_sim_config.py::test_imu_noise_matches_orbslam3 PASSED
+tests/test_openvins_sim_config.py::test_estimator_settings PASSED
+tests/test_openvins_node.py::test_only_stereo_inertial[stereo] PASSED
+tests/test_openvins_node.py::test_only_stereo_inertial[mono] PASSED
+tests/test_openvins_node.py::test_only_stereo_inertial[mono_inertial] PASSED
+tests/test_openvins_node.py::test_a_missing_config_is_refused PASSED
+tests/test_openvins_node.py::test_replay_of_the_step16_bag PASSED
+======================== 9 passed in 101.18s (0:01:41) =========================</pre></div>
+<div class="box"><b>對照 ROADMAP 的驗收標準</b>① 只改 SLAM 節點、step-18 腳本原樣重跑 5 次：§1、§4，5/5，過。② 差異可歸因到引擎：§5，腳本、轉換節點、參數都相同，每一項差異都對得上引擎的做法，過。</div>
+
+<h2 id="s7">7. 常見錯誤</h2>
+<div class="mistakes">
+<div><h4>照抄資料集的初始化門檻</h4><p><b>症狀：</b>重播時三分之一的幀沒有位姿；懸停時永遠不初始化。</p><p><b>後果：</b>以為引擎壞了，或是在地上一直等。</p><p><b>正解：</b>量自己機體站著和起飛時的加速度計標準差，門檻放在兩者之間（§2）。</p></div>
+<div><h4>JPL 四元數直接當旋轉用</h4><p><b>症狀：</b>機體一轉，位姿往反方向轉。</p><p><b>後果：</b>EKF2 收到的航向和姿態都是錯的。</p><p><b>正解：</b>OpenVINS 的四元數是世界到 IMU，轉成矩陣後要轉置（§1）。</p></div>
+<div><h4>換引擎時順手改腳本或參數</h4><p><b>症狀：</b>結果變了，說不出是哪個改動造成的。</p><p><b>後果：</b>對照失去意義。</p><p><b>正解：</b>只換節點，其他全部原樣（§1、§5）。</p></div>
+<div><h4>只看整趟的 ATE</h4><p><b>症狀：</b>OpenVINS 有一次整趟 ATE 0.40 m。</p><p><b>後果：</b>以為它定點也不準。</p><p><b>正解：</b>那是著地後發散；只看下降前，ATE 1.6 cm（§5）。</p></div>
+</div>
+
+<h2 id="s8">8. 小結與下一步</h2>
+<ul>
+<li>引擎藏在介面後面，換成 OpenVINS 只加一個檔案、一份設定，腳本原樣。</li>
+<li>定點 5/5，最大漂移 2.0～4.4 cm，和 ORB-SLAM3 雙目同級，比它的雙目＋IMU 好三倍；延遲少 24 ms。</li>
+<li>差異都能歸因到引擎：濾波器不換世界、每幀快；起飛才初始化；著地時誤差會跳。</li>
+</ul>
+<p><b>下一步</b>：step-21 修 step-17～19 找到的整合問題。著地時 OpenVINS 的誤差，和線 A 的自製 VO 接進來，還沒排進 step。</p>
+
+<h3>自我測驗</h3>
+<details><summary>1. 為什麼換引擎不用改 step-18 的腳本？</summary><p>腳本本來就讀 <code>SLAM_NODE</code> 決定跑哪個節點；新節點的話題、輸出檔、位姿慣例都和 ORB-SLAM3 雙目＋IMU 一樣。</p></details>
+<details><summary>2. EuRoC 的初始化門檻 1.5，為什麼這台機體懸停時永遠不會初始化？</summary><p>它看 1 秒內加速度計的樣本標準差；PX4 起飛只有 0.68～0.85，要轉角才有 2.4 以上，懸停沒有轉角。</p></details>
+<details><summary>3. 同樣是雙目＋IMU，為什麼 OpenVINS 漂移比 ORB-SLAM3 小三倍？</summary><p>ORB-SLAM3 懸停時 IMU 初始化一直失敗、重設地圖，每次換世界 EKF2 都跳一次；OpenVINS 只初始化一次、之後不換世界。</p></details>
+<details><summary>4. 延遲少的 24 ms 從哪裡來？</summary><p>每幀處理時間：OpenVINS 12～14 ms，ORB-SLAM3 34～41 ms，差距一樣大。</p></details>
+<details><summary>5. 怎麼確定這些差異是引擎造成的？</summary><p>腳本、世界、航線、轉換節點、PX4 參數全部相同，只換了節點裡的引擎；而且每項差異都對得上引擎的做法。</p></details>
+
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step19.html">← Step 19</a><span class="off">Step 21（還沒寫）→</span></nav>
+</div>
+<script>
+// Line numbers for source excerpts: line i of an excerpt shows (data-start + i),
+// i.e. the line number in the original file. Drawn with ::before, so copying
+// the code does not copy the numbers. Whole-line comments are dimmed.
+document.addEventListener("DOMContentLoaded", () => {
+  for (const pre of document.querySelectorAll("figure.code pre[data-start]")) {
+    const start = +pre.dataset.start;
+    const hl = new Set((pre.dataset.hl || "").split(",").filter(Boolean).map(Number));
+    const code = pre.querySelector("code");
+    const lines = code.innerHTML.split("\n");
+    if (lines.at(-1) === "") lines.pop();
+    code.innerHTML = lines.map((html, i) => {
+      const n = start + i;
+      const cls = "l" + (hl.has(n) ? " hl" : "");
+      const body = /^\s*#/.test(html) ? `<span class="c">${html}</span>` : html;
+      return `<span class="${cls}" data-n="${n}">${body || " "}</span>`;
+    }).join("");
+  }
+});
+
+</script>
+</body>
+</html>

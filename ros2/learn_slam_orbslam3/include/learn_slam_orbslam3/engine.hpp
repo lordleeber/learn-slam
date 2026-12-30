@@ -1,7 +1,9 @@
 // engine.hpp — what the ROS 2 node needs from a SLAM system.
 //
-// Two implementations:
+// Three implementations:
 //   orbslam3_engine.cpp  ORB-SLAM3 v1.0 (the real one, links libORB_SLAM3)
+//   openvins_engine.cpp  OpenVINS (step-15's ov_msckf; step-20): stereo
+//                        inertial only, its own config (engine_config)
 //   fake_engine.cpp      a scripted stand-in for the tests (no ORB-SLAM3):
 //                        it logs every call and returns known poses
 //
@@ -69,7 +71,11 @@ class Engine {
   virtual void shutdown(const std::string& out_dir) = 0;
 };
 
+// engine_config: the engine's own configuration file, for an engine that
+// does not take ORB-SLAM3's vocabulary and settings (OpenVINS); "" = its
+// default. ORB-SLAM3 and the fake ignore it.
 std::unique_ptr<Engine> make_engine(Mode mode, const std::string& vocabulary,
-                                    const std::string& settings, bool viewer);
+                                    const std::string& settings, bool viewer,
+                                    const std::string& engine_config);
 
 }  // namespace learn_slam

@@ -103,7 +103,7 @@ class FakeEngine : public Engine {
 
 }  // namespace
 
-std::unique_ptr<Engine> make_engine(Mode mode, const std::string&, const std::string&, bool) {
+std::unique_ptr<Engine> make_engine(Mode mode, const std::string&, const std::string&, bool, const std::string&) {
   return std::make_unique<FakeEngine>(mode);
 }
 
