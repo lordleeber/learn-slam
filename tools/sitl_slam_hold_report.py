@@ -30,6 +30,10 @@ which in lockstep SITL is Gazebo's:
   cs_ev_pos went false and came back, the truth's drift during the gap and
   5 s past it, xy_valid's lowest value, EKF resets after it; the batch's
   injected faults (meta.json's ev_faults).
+- step-21: the share of vision samples with latency <= 0 ("capped"):
+  uXRCE-DDS caps timestamp_sample at its arrival (step-19), so a time offset
+  larger than the latency shows up on PX4's side only as latency 0; a run
+  with more than CAPPED_WARN_SHARE of them gets a WARNING in the summary.
 Writes <run>/hold_report.json and hold_drift.csv (truth and estimate
 displacement since the cut, 10 Hz), <batch>/hold_report.json and hold_summary.md
 (with the verdict against --threshold, §0's 0.5 m); prints the summary.
@@ -49,6 +53,7 @@ HERE = Path(__file__).resolve().parent
 GPS_CUT = "param set EKF2_GPS_CTRL 0"
 EV_FLAGS = ("cs_ev_pos", "cs_ev_hgt")
 GNSS_FLAGS = ("cs_gnss_pos", "cs_gnss_vel", "cs_gps_hgt")
+CAPPED_WARN_SHARE = 0.1
 OTHER_FLAGS = ("cs_baro_hgt", "cs_mag_hdg", "cs_mag_3d", "cs_inertial_dead_reckoning")   # which height and heading EKF2 fell back on
 
 
@@ -181,6 +186,31 @@ def verdict(max_drifts, threshold):
     return {"threshold_m": threshold, "max_m": m, "below": m < threshold}
 
 
+def latency_stats(lat_ms):
+    """PX4-side latency (arrival - timestamp_sample) [ms]: median, min, max
+    and the share capped at the arrival (<= 0; step-19)."""
+    lat_ms = np.asarray(lat_ms, float)
+    if not len(lat_ms):
+        return None
+    return {"median": float(np.median(lat_ms)), "min": float(lat_ms.min()), "max": float(lat_ms.max()),
+            "capped_share": float(np.mean(lat_ms <= 0))}
+
+
+def warnings(s):
+    """The summary's WARNING lines (step-21: capped timestamps; step-18:
+    resets between logged samples)."""
+    w = []
+    if s.get("vision_latency_capped_runs"):
+        runs = ", ".join(f"run {r}" for r in s["vision_latency_capped_runs"])
+        w.append(f"WARNING: {runs}: over {CAPPED_WARN_SHARE:.0%} of the vision samples arrived with latency <= 0; "
+                 "PX4 caps timestamp_sample at its arrival, so the poses claim a later time than they "
+                 "were taken (a time offset larger than the latency, step-19): check the timestamps")
+    if s.get("est_missed_resets"):
+        w.append(f"WARNING: {s['est_missed_resets']} EKF reset(s) fell between two logged samples; "
+                 "the est_drift_error figures leave their jumps in")
+    return w
+
+
 def batch_verdict(reps, threshold, hold_s=None, slack_s=0.5):
     """The ROADMAP's reading: every run reported, none left Position mode,
     each window as long as the hold asked for, and the largest drift under
@@ -268,8 +298,7 @@ def report_run(run_dir):
         vw = (ev_t >= cut) & (ev_t <= h1)
         vsteps = np.flatnonzero(np.diff(vrc) != 0) + 1
         lat = (vo["timestamp"] - vo["timestamp_sample"]) * 1e-3
-        rep["vision_latency_ms"] = {"median": float(np.median(lat[vw])), "min": float(lat[vw].min()),
-                                    "max": float(lat[vw].max())} if vw.any() else None
+        rep["vision_latency_ms"] = latency_stats(lat[vw])
         rep["vision_gaps"] = []
         for gp in vision_gaps(ev_t, 0.5, cut, h1):
             gp.update(gap_response(gp, tf, fl["cs_ev_pos"], tg, truth[:, :2]))
@@ -322,6 +351,8 @@ def summarize(reps, threshold):
          "gap_drift_in_gap_m": g(lambda r: (main_gap(r.get("vision_gaps") or []) or {}).get("drift_in_gap_m")),
          "gap_drift_and_5s_after_m": g(lambda r: (main_gap(r.get("vision_gaps") or []) or {}).get("drift_gap_and_after_m")),
          "gap_xy_valid_min": g(lambda r: (main_gap(r.get("vision_gaps") or []) or {}).get("xy_valid_min")),
+         "vision_latency_capped_runs": [r["run"] for r in ok
+                                        if ((r.get("vision_latency_ms") or {}).get("capped_share") or 0) > CAPPED_WARN_SHARE],
          "left_posctl": sum(1 for r in ok if r.get("left_posctl"))}
     planned = [r.get("planned_window_s") for r in ok if r.get("planned_window_s")]
     s["verdict"] = batch_verdict(reps, threshold, hold_s=min(planned) if planned else None)
@@ -366,9 +397,7 @@ def main(argv=None):
               f"largest drift {s['verdict']['max_m']:.3f} m against {a.threshold} m: "
               + ("below, every run held the whole window" if s["verdict"]["below"]
                  else f"NOT accepted ({s['verdict']['why_not']})")]
-    if s["est_missed_resets"]:
-        lines.append(f"WARNING: {s['est_missed_resets']} EKF reset(s) fell between two logged samples; "
-                     "the est_drift_error figures leave their jumps in")
+    lines += warnings(s)
     (a.batch / "hold_summary.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
     return 0

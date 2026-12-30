@@ -156,3 +156,53 @@ def test_an_event_due_on_the_last_tick_of_the_hold_still_comes_out():
     out = ms.step(t + 60.0, pos(z=-2.5), st(POS, 2), False)
     assert out.phase == "land"
     assert out.actions == ["param set EKF2_EV_CTRL 0"]
+
+
+# ---- step-21: stick moves during the hold --------------------------------------
+# A move (at_s, dur_s, pitch, roll) deflects the sticks for dur_s seconds,
+# at_s seconds into the hold (Position mode flies the sticks as a velocity);
+# outside every move the sticks are centred. square(at, leg, stick) is four
+# legs (forward, right, back, left) with 2 s centred between them, so the
+# vehicle ends near where it started.
+
+def test_sticks_are_centred_without_moves():
+    ms = m.HoldMission(hold_s=10)
+    t = fly_to_hold(ms)
+    assert ms.step(t, pos(z=-2.5), st(POS, 2), False).sticks == (0.0, 0.0)
+    assert ms.step(t + 5, pos(z=-2.5), st(POS, 2), False).sticks == (0.0, 0.0)
+
+
+def test_a_move_deflects_the_sticks_for_its_duration_only():
+    ms = m.HoldMission(hold_s=30, moves=[(10.0, 3.0, 0.3, -0.2)])
+    t = fly_to_hold(ms)
+    ms.step(t, pos(z=-2.5), st(POS, 2), False)
+    assert ms.step(t + 9.9, pos(z=-2.5), st(POS, 2), False).sticks == (0.0, 0.0)
+    assert ms.step(t + 10.0, pos(z=-2.5), st(POS, 2), False).sticks == (0.3, -0.2)
+    assert ms.step(t + 12.9, pos(z=-2.5), st(POS, 2), False).sticks == (0.3, -0.2)
+    assert ms.step(t + 13.0, pos(z=-2.5), st(POS, 2), False).sticks == (0.0, 0.0)
+
+
+def test_sticks_are_centred_outside_the_hold():
+    ms = m.HoldMission(hold_s=5, moves=[(0.0, 100.0, 0.3, 0.0)])
+    t = fly_to_hold(ms)
+    assert ms.step(t + 0.1, pos(z=-2.5), st(OFF, 2), False).sticks == (0.0, 0.0)   # posctl
+    assert ms.step(t + 0.2, pos(z=-2.5), st(POS, 2), False).sticks == (0.3, 0.0)   # hold
+    out = ms.step(t + 6, pos(z=-2.5), st(POS, 2), False)
+    assert out.phase == "land" and out.sticks == (0.0, 0.0)
+
+
+def test_square_is_four_legs_with_pauses():
+    assert m.square(40.0, 3.0, 0.3) == [(40.0, 3.0, 0.3, 0.0), (45.0, 3.0, 0.0, 0.3),
+                                        (50.0, 3.0, -0.3, 0.0), (55.0, 3.0, 0.0, -0.3)]
+
+
+@pytest.mark.parametrize("bad", [(-1.0, 3.0, 0.3, 0.0), (0.0, 0.0, 0.3, 0.0), (0.0, 3.0, 1.5, 0.0),
+                                 (0.0, 3.0, 0.0, -1.2), (0.0, math.inf, 0.3, 0.0)])
+def test_a_bad_move_is_refused(bad):
+    with pytest.raises(ValueError):
+        m.HoldMission(moves=[bad])
+
+
+def test_overlapping_moves_are_refused():
+    with pytest.raises(ValueError):
+        m.HoldMission(moves=[(0.0, 3.0, 0.3, 0.0), (2.0, 3.0, 0.0, 0.3)])

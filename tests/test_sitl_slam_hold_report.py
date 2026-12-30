@@ -260,3 +260,36 @@ def test_the_summary_takes_every_gap_figure_from_one_gap(rp):
            "est_drift_error": {"median": 0.01, "max": 0.02, "end": 0.01}, "vision_gaps": [short, long_]}
     s = rp.summarize([run], 0.5)
     assert s["gap_length_s"]["median"] == 3.0 and s["gap_drift_in_gap_m"]["median"] == 0.02
+
+
+# ---- step-21: a capped timestamp is warned about ------------------------------
+# uXRCE-DDS caps timestamp_sample at its arrival (step-19), so a time offset
+# larger than the latency shows up on PX4's side only as latency 0. The
+# report counts the samples with latency <= 0 and warns when they are more
+# than CAPPED_WARN_SHARE of a run's window.
+
+def test_latency_stats_count_the_capped_samples(rp):
+    s = rp.latency_stats(np.array([96.0, 92.0, 0.0, 0.0, -0.0]))
+    assert s["median"] == 0.0 and s["max"] == 96.0
+    assert s["capped_share"] == pytest.approx(0.6)
+    assert rp.latency_stats(np.array([]))is None
+
+
+def test_a_capped_batch_is_warned_about(rp):
+    runs = [{"run": i, "drift_truth": {"median": 0.01, "max": 0.03, "end": 0.01},
+             "est_drift_error": {"median": 0.0, "max": 0.01},
+             "vision_latency_ms": {"median": m, "min": 0.0, "max": 96.0, "capped_share": c}}
+            for i, (m, c) in enumerate([(0.0, 0.97), (96.0, 0.0)], 1)]
+    s = rp.summarize(runs, 0.5)
+    assert s["vision_latency_capped_runs"] == [1]
+    w = rp.warnings(s)
+    assert any("timestamp" in x and "run 1" in x for x in w), w
+
+
+def test_no_warning_for_a_normal_latency(rp):
+    runs = [{"run": 1, "drift_truth": {"median": 0.01, "max": 0.03, "end": 0.01},
+             "est_drift_error": {"median": 0.0, "max": 0.01},
+             "vision_latency_ms": {"median": 96.0, "min": 88.0, "max": 100.0, "capped_share": 0.0}}]
+    s = rp.summarize(runs, 0.5)
+    assert s["vision_latency_capped_runs"] == []
+    assert not [x for x in rp.warnings(s) if "timestamp" in x]

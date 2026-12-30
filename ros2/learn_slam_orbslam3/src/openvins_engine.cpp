@@ -47,6 +47,7 @@
 #include "core/VioManagerOptions.h"
 #include "learn_slam_orbslam3/engine.hpp"
 #include "state/State.h"
+#include "state/StateHelper.h"
 #include "types/IMU.h"
 #include "utils/opencv_yaml_parse.h"
 #include "utils/print.h"
@@ -116,6 +117,9 @@ class OpenVinsEngine : public Engine {
     out.T_w_b.linear() = R_GtoI(st->_imu->quat()).transpose();
     out.T_w_b.translation() = st->_imu->pos();
     traj_.push_back({t, out.T_w_b});
+    const Eigen::Matrix3d P = ov_msckf::StateHelper::get_marginal_covariance(st, {st->_imu->p()});
+    health_.push_back({t, sys_->get_good_features_MSCKF().size(), sys_->get_features_SLAM().size(),
+                       std::sqrt(P.trace()), st->_imu->vel()});
     return out;
   }
 
@@ -133,11 +137,31 @@ class OpenVinsEngine : public Engine {
                    T.translation().y(), T.translation().z(), q.x(), q.y(), q.z(), q.w());
     }
     if (std::ferror(f) | std::fclose(f)) std::cerr << "openvins_engine: writing " << path << " failed\n";
+    // per OK frame: what OpenVINS itself knows about its health (step-21)
+    const std::string hp = out_dir + "/openvins_health.csv";
+    std::FILE* h = std::fopen(hp.c_str(), "w");
+    if (!h) {
+      std::cerr << "openvins_engine: cannot write " << hp << "\n";
+      return;
+    }
+    std::fprintf(h, "t_ns,msckf_features,slam_features,pos_std_m,vx,vy,vz\n");
+    for (const auto& r : health_) {
+      std::fprintf(h, "%.0f,%zu,%zu,%.6f,%.6f,%.6f,%.6f\n", r.t * 1e9, r.msckf, r.slam, r.pos_std, r.v.x(),
+                   r.v.y(), r.v.z());
+    }
+    if (std::ferror(h) | std::fclose(h)) std::cerr << "openvins_engine: writing " << hp << " failed\n";
   }
 
  private:
   std::shared_ptr<ov_msckf::VioManager> sys_;
   std::vector<std::pair<double, Eigen::Isometry3d>> traj_;
+  struct Health {
+    double t;
+    size_t msckf, slam;
+    double pos_std;
+    Eigen::Vector3d v;
+  };
+  std::vector<Health> health_;
 };
 
 // the build's path; if the repo moved, the same file from the executable's

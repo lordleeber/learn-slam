@@ -14,7 +14,9 @@ node used the wall clock because it only needed "long enough".
 Manual control: Position mode flies on the sticks, and commander will not
 enter it without a manual-control source (COM_RC_IN_MODE 3: RC or MAVLink,
 whichever comes first). The node streams centred sticks (roll = pitch = yaw
-= throttle = 0, i.e. hold) as data_source SOURCE_MAVLINK_0 from the start.
+= throttle = 0, i.e. hold) as data_source SOURCE_MAVLINK_0 from the start;
+during a --move or --square (step-21) pitch (forward +) and roll (right +)
+are what the mission says, so Position mode flies them as a velocity.
 
 An action is a PX4 shell command ("param set EKF2_EV_CTRL 0", "failure gps
 off"); it runs in its own thread (the sticks keep streaming) as <px4-bin>/px4-<first word> <rest> in --px4-cwd (PX4's
@@ -55,6 +57,27 @@ def topic(base, cls):
     return mission.px4_topic(base, getattr(cls, "MESSAGE_VERSION", 0))
 
 
+def _floats(text, n, what):
+    parts = text.split(":")
+    try:
+        vals = [float(v) for v in parts]
+    except ValueError:
+        vals = []
+    if len(vals) != n:
+        raise argparse.ArgumentTypeError(f"{what} '{text}' is not {n} numbers separated by ':'")
+    return vals
+
+
+def parse_move(text):
+    """'40:3:0.3:0' -> (40.0, 3.0, 0.3, 0.0): AT:DUR:PITCH:ROLL"""
+    return tuple(_floats(text, 4, "move AT:DUR:PITCH:ROLL"))
+
+
+def parse_square(text):
+    """'40:3:0.3' -> the four moves of px4_hold_mission.square(40, 3, 0.3)"""
+    return mission.square(*_floats(text, 3, "square AT:LEG:STICK"))
+
+
 def parse_event(text):
     """'20:param set EKF2_EV_CTRL 0' -> (20.0, 'param set EKF2_EV_CTRL 0')"""
     at, sep, action = text.partition(":")
@@ -74,7 +97,9 @@ class HoldFlight(Node):
         super().__init__("px4_hold_flight", parameter_overrides=[Parameter("use_sim_time", value=True)])
         self.args = args
         self.ms = mission.HoldMission(alt_m=args.alt, hold_s=args.hold, events=args.event,
+                                      moves=args.move + [m for sq in args.square for m in sq],
                                       timeout_s=args.timeout)
+        self.stick = (0.0, 0.0)     # (pitch, roll) of the newest mission output
         self.pos = self.status = None
         self.landed = None
         self.phases = {}
@@ -111,7 +136,8 @@ class HoldFlight(Node):
         mc.timestamp = mc.timestamp_sample = self.stamp_us()
         mc.valid = True
         mc.data_source = ManualControlSetpoint.SOURCE_MAVLINK_0
-        mc.roll = mc.pitch = mc.yaw = mc.throttle = 0.0
+        mc.pitch, mc.roll = self.stick
+        mc.yaw = mc.throttle = 0.0
         mc.flaps = mc.aux1 = mc.aux2 = mc.aux3 = mc.aux4 = mc.aux5 = mc.aux6 = 0.0
         mc.sticks_moving = False
         self.pub_man.publish(mc)
@@ -153,6 +179,7 @@ class HoldFlight(Node):
             mission.Status(self.status.nav_state, self.status.arming_state,
                            bool(self.status.pre_flight_checks_pass)),
             landed=bool(self.landed))
+        self.stick = out.sticks
         if out.phase not in self.phases:
             self.phases[out.phase] = now
             self.get_logger().info(f"phase {out.phase} at sim t={now:.2f} s")
@@ -192,11 +219,19 @@ def main(argv=None):
     ap.add_argument("--hold", type=float, default=60.0, help="hold length [simulated s]")
     ap.add_argument("--event", type=parse_event, action="append", default=[],
                     help="SECONDS:COMMAND, a PX4 shell command run SECONDS into the hold (repeatable)")
+    ap.add_argument("--move", type=parse_move, action="append", default=[],
+                    help="AT:DUR:PITCH:ROLL, sticks deflected DUR s from AT s into the hold (repeatable)")
+    ap.add_argument("--square", type=parse_square, action="append", default=[],
+                    help="AT:LEG:STICK, four stick legs (forward, right, back, left) from AT s into the hold")
     ap.add_argument("--px4-bin", default=".", help="directory with PX4's px4-<command> clients")
     ap.add_argument("--px4-cwd", default=".", help="PX4's working directory")
     ap.add_argument("--rate", type=float, default=20.0, help="setpoint and stick rate [Hz]")
     ap.add_argument("--timeout", type=float, default=300.0, help="mission limit [simulated s]")
     args = ap.parse_args(argv)
+    try:
+        mission.check_moves(args.move + [m for sq in args.square for m in sq])
+    except ValueError as e:
+        ap.error(str(e))
     rclpy.init()
     node = HoldFlight(args)
     try:
@@ -210,7 +245,7 @@ def main(argv=None):
     res = {"result": node.result, "clock": "simulation (Gazebo /clock)", "phases_s": node.phases,
            "hold_window_s": ms.hold_window, "hold_s": args.hold, "alt_m": args.alt,
            "home": list(ms.home) if ms.home else None,
-           "events": node.event_log,
+           "events": node.event_log, "moves": ms.moves,
            "left_posctl": ({"into_hold_s": ms.left_posctl[0], "nav_state": ms.left_posctl[1]}
                            if ms.left_posctl else None)}
     args.out.parent.mkdir(parents=True, exist_ok=True)

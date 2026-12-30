@@ -68,7 +68,18 @@ def go(*args, env=None, timeout=60):
                                   ["--ev", "--world", "arena", "--slam", "stereo", "--ev-fault", "dt=fast"],
                                   ["--ev", "--world", "arena", "--slam", "stereo", "--ev-fault", "rot=2:w"],
                                   ["--ev", "--world", "arena", "--slam", "stereo", "--ev-fault", "drop=80"],
-                                  ["--ev", "--world", "arena", "--slam", "stereo", "--ev-fault", "drop=80:0"]])
+                                  ["--ev", "--world", "arena", "--slam", "stereo", "--ev-fault", "drop=80:0"],
+                                  # step-21: --hold-square needs --hold and AT:LEG:STICK
+                                  ["--hold-square", "5:3:0.3"],
+                                  ["--hold", "30", "--hold-square", "5:3"],
+                                  ["--hold", "30", "--hold-square", "5:0:0.3"],
+                                  ["--hold", "30", "--hold-square", "5:3:1.5"],
+                                  ["--hold", "30", "--hold-square", "5:3:0"],
+                                  ["--hold", "30", "--hold-square", "5:3:0.3:1"],
+                                  # step-21: --ev-heading-sync needs --ev and a number >= 0
+                                  ["--ev-heading-sync", "1"],
+                                  ["--ev", "--world", "arena", "--slam", "stereo", "--ev-heading-sync", "-1"],
+                                  ["--ev", "--world", "arena", "--slam", "stereo", "--ev-heading-sync", "x"]])
 def test_usage_errors(args, tmp_path):
     r = go(*args, "--out", str(tmp_path / "o"))
     assert r.returncode == 2, r.stdout + r.stderr

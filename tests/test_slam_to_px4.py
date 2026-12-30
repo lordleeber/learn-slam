@@ -414,3 +414,74 @@ def test_a_negative_shifted_stamp_is_refused_not_fatal(sp):
     assert stats["refused"] == 1
     d = sp.handle(conv, stats, msg(6))
     assert d is not None and d["timestamp_sample"] == 1_000_000
+
+
+# ---- step-21: re-sync the heading once the EKF's has converged ------------------
+# EKF2 rotates FRD vision into its frame with q_ekf * q_ev^-1, captured when
+# the fusion starts or reset_counter changes, then low-passed slowly
+# (step-17: captured 6 deg wrong on the ground, still 3.6-4.7 deg wrong at
+# the end). HeadingSync watches off = EKF yaw - vision yaw; when it has
+# moved more than thr_deg away from the value at the last capture and has
+# been steady (spread <= tol_deg over steady_s), the converter adds 1 to
+# reset_counter, so EKF2 captures the converged heading.
+
+def yaw_R(deg):
+    return Rotation.from_euler("z", deg, degrees=True).as_matrix()
+
+
+def feed(conv, ekf_yaw_deg, n=200, t0=0.0, dt=0.05, epoch=0):
+    """n vision messages, body yaw 0 in E (FRD), the EKF at ekf_yaw_deg(t)."""
+    out = []
+    for k in range(n):
+        t = t0 + k * dt
+        conv.ekf_heading(math.radians(ekf_yaw_deg(t)))
+        T = np.eye(4)
+        out.append(conv.message(int(t * 1e9), f"orbslam3_world/{epoch}", T))
+    return out
+
+
+def test_heading_sync_off_by_default(sp):
+    conv = sp.Converter(world="sensor0", T_base_sensor=np.eye(4))
+    ms = feed(conv, lambda t: 6.0 if t < 5 else 0.0, n=400)
+    assert {m["reset_counter"] for m in ms} == {0}
+
+
+def test_a_steady_offset_needs_no_sync(sp):
+    conv = sp.Converter(world="sensor0", T_base_sensor=np.eye(4), heading_sync_deg=1.0)
+    ms = feed(conv, lambda t: 6.0, n=400)
+    assert {m["reset_counter"] for m in ms} == {0}
+    assert conv.heading_syncs == []
+
+
+def test_a_converged_heading_is_synced_once(sp):
+    conv = sp.Converter(world="sensor0", T_base_sensor=np.eye(4), heading_sync_deg=1.0)
+    # 6 deg on the ground, converges to 0 in 1 s at t = 5 s (the square's start, step-17)
+    ms = feed(conv, lambda t: 6.0 if t < 5 else max(0.0, 6.0 - 6.0 * (t - 5)), n=600)
+    rc = [m["reset_counter"] for m in ms]
+    assert rc[0] == 0 and rc[-1] == 1                     # one sync
+    first = rc.index(1) * 0.05
+    assert 6.0 + 2.0 <= first <= 6.0 + 2.5                # after it was steady for steady_s (2 s)
+    (s,) = conv.heading_syncs
+    assert s["offset_change_deg"] == pytest.approx(-6.0, abs=0.1)
+    assert conv.resets[-1]["reason"] == "heading"
+
+
+def test_no_sync_while_the_offset_still_moves(sp):
+    conv = sp.Converter(world="sensor0", T_base_sensor=np.eye(4), heading_sync_deg=1.0)
+    ms = feed(conv, lambda t: 6.0 - 0.5 * t, n=200)       # drifting 0.5 deg/s, never steady
+    assert {m["reset_counter"] for m in ms} == {0}
+
+
+def test_a_world_change_recaptures_the_heading(sp):
+    conv = sp.Converter(world="sensor0", T_base_sensor=np.eye(4), heading_sync_deg=1.0)
+    feed(conv, lambda t: 6.0, n=100)
+    ms = feed(conv, lambda t: 0.0, n=200, t0=5.0, epoch=1)  # new world: EKF2 captures 0 then
+    assert {m["reset_counter"] for m in ms} == {1}          # the epoch's reset only
+    assert conv.heading_syncs == []
+
+
+def test_syncs_are_at_least_min_interval_apart(sp):
+    conv = sp.Converter(world="sensor0", T_base_sensor=np.eye(4), heading_sync_deg=1.0,
+                        heading_sync_min_interval_s=10.0)
+    feed(conv, lambda t: 0.0 if t < 1 else 3.0 if t < 6 else 6.0, n=250)   # two steps 5 s apart, 12.5 s
+    assert len(conv.heading_syncs) == 1
