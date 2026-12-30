@@ -1,0 +1,57 @@
+// feature_health.hpp — when to stop trusting OpenVINS (ROADMAP step-21).
+//
+// OpenVINS has no "lost" state: once initialised it gives a pose for every
+// frame, also while it diverges. In step-20/21's flights it diverged once
+// at touchdown (2.4 m in 4 s): the tracked features (MSCKF + SLAM) fell from
+// about 36 to 6 within 0.7 s and stayed there, the velocity kept the
+// descent's 0.7 m/s while the IMU said the vehicle stood still. In the air
+// the count stayed under 10 for 0.65 s right after the initialisation, and
+// on step-16's square for 1.2 s in a 10 m/s corner (3-8 features, the error
+// still 0.08-0.15 m: the IMU carries the filter through the turn).
+// So: fewer than min_features for low_s seconds (frame time) WHILE THE IMU
+// IS AT REST (at_rest: the engine's call, no acceleration to carry the
+// filter) makes the pose unhealthy; low_s seconds with enough features make
+// it healthy again. update() returns whether the frame's pose is healthy.
+// Copyright: MIT (learn-slam).
+#pragma once
+
+#include <cstddef>
+
+namespace learn_slam {
+
+class FeatureHealth {
+ public:
+  FeatureHealth(std::size_t min_features, double low_s) : min_(min_features), low_s_(low_s) {}
+
+  bool update(double t, std::size_t features, bool at_rest) {
+    const bool enough = features >= min_;
+    if (healthy_) {
+      if (enough || !at_rest) {
+        have_low_ = false;
+      } else {
+        if (!have_low_) have_low_ = true, low_since_ = t;
+        if (t - low_since_ >= low_s_ - 1e-9) healthy_ = false, have_good_ = false, ++spans_;
+      }
+    } else {
+      if (!enough) {
+        have_good_ = false;
+      } else {
+        if (!have_good_) have_good_ = true, good_since_ = t;
+        if (t - good_since_ >= low_s_ - 1e-9) healthy_ = true, have_low_ = false;
+      }
+    }
+    return healthy_;
+  }
+
+  bool healthy() const { return healthy_; }
+  std::size_t unhealthy_spans() const { return spans_; }
+
+ private:
+  std::size_t min_;
+  double low_s_;
+  bool healthy_ = true, have_low_ = false, have_good_ = false;
+  double low_since_ = 0.0, good_since_ = 0.0;
+  std::size_t spans_ = 0;
+};
+
+}  // namespace learn_slam

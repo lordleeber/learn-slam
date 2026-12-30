@@ -55,7 +55,7 @@ converged keeps that error (step-17: 6 deg on the ground, 3.6-4.7 deg at
 the end of the flight). With D > 0 the converter subscribes to
 /fmu/out/vehicle_attitude and watches off = EKF yaw - vision yaw (both
 about z down); when off has moved more than D deg from its value at the
-last capture and has been steady (spread <= 0.3 deg) for 2 s, at least
+last capture and has been steady (spread <= 1 deg) for 2 s, at least
 10 s after the previous sync, it adds 1 to reset_counter: EKF2 captures the
 converged heading (and resets its EV position bias, or with no GPS its
 position to the vision's). --stats lists them under heading_syncs.
@@ -168,7 +168,7 @@ def _wrap_deg(a):
 
 class Converter:
     def __init__(self, world, T_base_sensor, fault=None, heading_sync_deg=0.0, heading_sync_steady_s=2.0,
-                 heading_sync_tol_deg=0.3, heading_sync_min_interval_s=10.0):
+                 heading_sync_tol_deg=1.0, heading_sync_min_interval_s=10.0):
         if world not in ("flu", "sensor0"):
             raise Fail(f"unknown world convention {world}")
         self.world = world

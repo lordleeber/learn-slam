@@ -423,7 +423,10 @@ def test_a_negative_shifted_stamp_is_refused_not_fatal(sp):
 # the end). HeadingSync watches off = EKF yaw - vision yaw; when it has
 # moved more than thr_deg away from the value at the last capture and has
 # been steady (spread <= tol_deg over steady_s), the converter adds 1 to
-# reset_counter, so EKF2 captures the converged heading.
+# reset_counter, so EKF2 captures the converged heading. tol 1 deg: while
+# EKF2 still holds the wrong heading the offset keeps creeping (s21_ev_st:
+# 0.3-0.7 deg per 2 s after the square's start), and 0.3 deg only let the
+# sync through 18 s later; standing and hovering it moves 0.05-0.22 deg.
 
 def yaw_R(deg):
     return Rotation.from_euler("z", deg, degrees=True).as_matrix()
@@ -460,7 +463,7 @@ def test_a_converged_heading_is_synced_once(sp):
     rc = [m["reset_counter"] for m in ms]
     assert rc[0] == 0 and rc[-1] == 1                     # one sync
     first = rc.index(1) * 0.05
-    assert 6.0 + 2.0 <= first <= 6.0 + 2.5                # after it was steady for steady_s (2 s)
+    assert 7.5 <= first <= 8.5                            # once the 2 s window is within tol of it
     (s,) = conv.heading_syncs
     assert s["offset_change_deg"] == pytest.approx(-6.0, abs=0.1)
     assert conv.resets[-1]["reason"] == "heading"
@@ -468,7 +471,7 @@ def test_a_converged_heading_is_synced_once(sp):
 
 def test_no_sync_while_the_offset_still_moves(sp):
     conv = sp.Converter(world="sensor0", T_base_sensor=np.eye(4), heading_sync_deg=1.0)
-    ms = feed(conv, lambda t: 6.0 - 0.5 * t, n=200)       # drifting 0.5 deg/s, never steady
+    ms = feed(conv, lambda t: 6.0 - 1.0 * t, n=200)       # drifting 1 deg/s, never steady
     assert {m["reset_counter"] for m in ms} == {0}
 
 
@@ -478,6 +481,14 @@ def test_a_world_change_recaptures_the_heading(sp):
     ms = feed(conv, lambda t: 0.0, n=200, t0=5.0, epoch=1)  # new world: EKF2 captures 0 then
     assert {m["reset_counter"] for m in ms} == {1}          # the epoch's reset only
     assert conv.heading_syncs == []
+
+
+def test_a_slow_creep_after_convergence_is_steady_enough(sp):
+    conv = sp.Converter(world="sensor0", T_base_sensor=np.eye(4), heading_sync_deg=1.0)
+    # converged at 5 s to 0, then creeping 0.3 deg/s (0.6 deg per 2 s)
+    ms = feed(conv, lambda t: 6.0 if t < 4 else 0.3 * (t - 5) if t >= 5 else 6.0 - 6.0 * (t - 4), n=200)
+    rc = [m["reset_counter"] for m in ms]
+    assert rc[-1] >= 1 and rc.index(1) * 0.05 <= 7.5
 
 
 def test_syncs_are_at_least_min_interval_apart(sp):

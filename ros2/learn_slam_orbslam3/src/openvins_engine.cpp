@@ -22,10 +22,13 @@
 // initialiser waits for the take-off's jerk) AND its state is at this
 // frame's time; NOT_INITIALIZED before; RECENTLY_LOST for a frame OpenVINS
 // did not propagate to (out of order, no IMU up to it), so that an older
-// state never goes out under a newer stamp. OpenVINS has no lost state of
-// its own: once initialised it gives a pose for every such frame, also
-// when it diverges (step-20: 2.4 m after one touchdown); nothing here
-// checks its health (ROADMAP step-21).
+// state never goes out under a newer stamp; LOST while too few features are
+// tracked while the IMU is at rest (feature_health.hpp, step-21: fewer than
+// 10 MSCKF + SLAM features for 1 s with the accelerometer's sample std over
+// the last 1 s under 0.3 m/s^2, as when it diverged by 2.4 m after a
+// touchdown in step-20; standing 0.05, PX4's take-off 0.68-0.85):
+// OpenVINS has no lost state of its own and gives a pose for every frame
+// once initialised, also while it diverges.
 // T_w_b = the IMU in OpenVINS's global frame (gravity aligned, z up, yaw
 // where it initialised): R_ItoG = R_GtoI^T of its JPL quaternion (step-15,
 // vio_euroc.hpp imu_in_world), p_IinG. OpenVINS never moves that frame (no
@@ -36,6 +39,7 @@
 // reads it as it reads ORB-SLAM3's; kf_traj.txt is not written (no keyframes).
 #include <cmath>
 #include <cstdio>
+#include <deque>
 #include <filesystem>
 #include <iostream>
 #include <fstream>
@@ -46,6 +50,7 @@
 #include "core/VioManager.h"
 #include "core/VioManagerOptions.h"
 #include "learn_slam_orbslam3/engine.hpp"
+#include "learn_slam_orbslam3/feature_health.hpp"
 #include "state/State.h"
 #include "state/StateHelper.h"
 #include "types/IMU.h"
@@ -90,6 +95,7 @@ class OpenVinsEngine : public Engine {
   TrackOutput track(const cv::Mat& left, const cv::Mat& right, double t,
                     const std::vector<ImuSample>& imu) override {
     for (const auto& s : imu) {
+      acc_.push_back({s.t, Eigen::Vector3d(s.ax, s.ay, s.az)});
       ov_core::ImuData d;
       d.timestamp = s.t;
       d.wm << s.gx, s.gy, s.gz;
@@ -113,13 +119,19 @@ class OpenVinsEngine : public Engine {
       out.state = kRecentlyLost;
       return out;
     }
+    const size_t msckf = sys_->get_good_features_MSCKF().size(), slam = sys_->get_features_SLAM().size();
+    while (!acc_.empty() && acc_.front().first < t - 1.0) acc_.pop_front();
+    const bool healthy = health_check_.update(t, msckf + slam, at_rest());
+    const Eigen::Matrix3d P = ov_msckf::StateHelper::get_marginal_covariance(st, {st->_imu->p()});
+    health_.push_back({t, msckf, slam, std::sqrt(P.trace()), st->_imu->vel(), healthy});
+    if (!healthy) {
+      out.state = kLost;
+      return out;
+    }
     out.state = kOk;
     out.T_w_b.linear() = R_GtoI(st->_imu->quat()).transpose();
     out.T_w_b.translation() = st->_imu->pos();
     traj_.push_back({t, out.T_w_b});
-    const Eigen::Matrix3d P = ov_msckf::StateHelper::get_marginal_covariance(st, {st->_imu->p()});
-    health_.push_back({t, sys_->get_good_features_MSCKF().size(), sys_->get_features_SLAM().size(),
-                       std::sqrt(P.trace()), st->_imu->vel()});
     return out;
   }
 
@@ -144,10 +156,10 @@ class OpenVinsEngine : public Engine {
       std::cerr << "openvins_engine: cannot write " << hp << "\n";
       return;
     }
-    std::fprintf(h, "t_ns,msckf_features,slam_features,pos_std_m,vx,vy,vz\n");
+    std::fprintf(h, "t_ns,msckf_features,slam_features,pos_std_m,vx,vy,vz,healthy\n");
     for (const auto& r : health_) {
-      std::fprintf(h, "%.0f,%zu,%zu,%.6f,%.6f,%.6f,%.6f\n", r.t * 1e9, r.msckf, r.slam, r.pos_std, r.v.x(),
-                   r.v.y(), r.v.z());
+      std::fprintf(h, "%.0f,%zu,%zu,%.6f,%.6f,%.6f,%.6f,%d\n", r.t * 1e9, r.msckf, r.slam, r.pos_std, r.v.x(),
+                   r.v.y(), r.v.z(), r.healthy ? 1 : 0);
     }
     if (std::ferror(h) | std::fclose(h)) std::cerr << "openvins_engine: writing " << hp << " failed\n";
   }
@@ -160,7 +172,21 @@ class OpenVinsEngine : public Engine {
     size_t msckf, slam;
     double pos_std;
     Eigen::Vector3d v;
+    bool healthy;
   };
+  FeatureHealth health_check_{10, 1.0};
+  std::deque<std::pair<double, Eigen::Vector3d>> acc_;   // the accelerometer over the last 1 s
+  // its sample std over the last 1 s, sqrt(sum |a_i - mean|^2 / (n - 1)), as
+  // OpenVINS's static initialiser measures a jerk, under 0.3 m/s^2
+  bool at_rest() const {
+    if (acc_.size() < 2) return false;
+    Eigen::Vector3d m = Eigen::Vector3d::Zero();
+    for (const auto& a : acc_) m += a.second;
+    m /= double(acc_.size());
+    double v = 0;
+    for (const auto& a : acc_) v += (a.second - m).squaredNorm();
+    return std::sqrt(v / double(acc_.size() - 1)) < 0.3;
+  }
   std::vector<Health> health_;
 };
 
