@@ -162,13 +162,16 @@ summary{cursor:pointer;font-weight:600}
 
 <h2 id="s2">2. 在轉換節點裡製造錯誤</h2>
 <p>三種故障都加在 <code>slam_to_px4.py</code>，預設全關。外參錯誤的定義和 step-15 擾動 OpenVINS 時一樣：轉換節點以為相機繞機體某個軸多轉了幾度，相機中心不動。中斷時世界編號照樣追，恢復後如果 ORB-SLAM3 換過世界，<code>reset_counter</code> 不會漏加：</p>
-<figure class="code" data-src="tools/slam_to_px4.py" data-rev="WORKTREE"><figcaption><code>tools/slam_to_px4.py:193–199</code>（工作目錄）— 先追世界編號再判斷要不要丟；時間偏移只加在 timestamp_sample</figcaption><pre data-start="193" data-hl="194,199"><code>        self.epoch = e
+<figure class="code" data-src="tools/slam_to_px4.py" data-rev="WORKTREE"><figcaption><code>tools/slam_to_px4.py:194–203</code>（工作目錄）— 先追世界編號再判斷要不要丟；時間偏移只加在 timestamp_sample，偏成負的就不送</figcaption><pre data-start="194" data-hl="195,198"><code>        self.epoch = e
         if self.fault.dropped(stamp_ns):
             self.dropped += 1
             return None
+        ts = int(stamp_ns) // 1000 + round(self.fault.dt_ms * 1000)
+        if ts &lt; 0:   # review: a uint64 field; outside handle() it would end the stream
+            raise Fail(f"timestamp_sample {ts} us after the time fault: not sent")
         p, q = self.convert(T_world_sensor)
         nan3 = [math.nan] * 3
-        return {"timestamp": 0, "timestamp_sample": int(stamp_ns) // 1000 + round(self.fault.dt_ms * 1000),
+        return {"timestamp": 0, "timestamp_sample": ts,
 </code></pre></figure>
 <p>飛的是 step-18 的最終鏈路：雙目、GPS＋SLAM 起飛、定點 30 秒後關 GPS、再定點 60 秒。時間戳和外參從開機就錯（像是設定錯了）；影像中斷放在影像時間 80 秒，大約關 GPS 後 30 秒。每種 3 次，對照組是 step-18 那 5 次無故障的飛行：</p>
 <div class="out"><div class="lab">這一步跑的三批（實際是同樣的參數，用一個迴圈依序跑）</div><pre>scripts/run_sitl_slam_ev_hold.sh --runs 3 --fault dt=100    --out out/s19_dt100
@@ -268,18 +271,23 @@ xy_valid 最小值              1（1＝一直有效）</pre></div>
 <figcaption>圖 19.2 — 影像中斷前後 15 秒，3 次飛行裡機體離「中斷開始那一點」的水平距離。橘色條是 <code>cs_ev_pos</code> 為假的時間（3 次幾乎一樣），也就是 EKF2 只靠 IMU 推算的時間。</figcaption>
 </figure>
 <p>報告工具找視覺時間戳之間超過 0.5 秒的空檔，再看旗標和真值：</p>
-<figure class="code" data-src="tools/sitl_slam_hold_report.py" data-rev="WORKTREE"><figcaption><code>tools/sitl_slam_hold_report.py:150–163</code>（工作目錄）— 中斷開始後旗標何時變假、結束後何時回來、這段時間機體漂多遠</figcaption><pre data-start="150" data-hl="156,157"><code>def gap_response(gap, tf, ev_pos, tg, xy, after_s=5.0):
+<figure class="code" data-src="tools/sitl_slam_hold_report.py" data-rev="WORKTREE"><figcaption><code>tools/sitl_slam_hold_report.py:158–176</code>（工作目錄）— 中斷開始後旗標何時變假、結束後何時回來、這段時間機體漂多遠</figcaption><pre data-start="158" data-hl="164"><code>def gap_response(gap, tf, ev_pos, tg, xy, after_s=5.0):
     """EKF2 and the vehicle around one vision gap (step-19): when cs_ev_pos
     went false after the gap began, when it came back after the gap ended,
     and how far the truth moved from the gap's start, during the gap and up
     to after_s past it."""
     a, b = gap["start_s"], gap["start_s"] + gap["length_s"]
     off = first_false_after(tf, ev_pos, a)
-    back = first_true_after(tf, ev_pos, off if off is not None else a)
+    if off is not None and off &gt; b:   # review: a later drop is not this gap's
+        off = None
+    back = None if off is None else first_true_after(tf, ev_pos, off)
     tg, xy = np.asarray(tg, float), np.asarray(xy, float)
     p0 = np.r_[np.interp(a, tg, xy[:, 0]), np.interp(a, tg, xy[:, 1])]
-    d = lambda t1: float(np.max(np.linalg.norm(xy[(tg &gt;= a) &amp; (tg &lt;= t1)] - p0, axis=1)))
-    return {"ev_pos_false_after_s": None if off is None or off &gt; b else round(off - a, 3),
+
+    def d(t1):   # None when no truth sample falls inside (review)
+        w = (tg &gt;= a) &amp; (tg &lt;= t1)
+        return float(np.max(np.linalg.norm(xy[w] - p0, axis=1))) if w.any() else None
+    return {"ev_pos_false_after_s": None if off is None else round(off - a, 3),
             "ev_pos_back_after_end_s": None if back is None else round(back - b, 3),
             "drift_in_gap_m": d(b), "drift_gap_and_after_m": d(b + after_s)}
 </code></pre></figure>
@@ -311,10 +319,15 @@ test_slam_to_px4.py::test_fault_usage_errors[args2] PASSED
 test_slam_to_px4.py::test_fault_usage_errors[args3] PASSED
 test_slam_to_px4.py::test_fault_usage_errors[args4] PASSED
 test_slam_to_px4.py::test_fault_usage_errors[args5] PASSED
+test_slam_to_px4.py::test_a_negative_shifted_stamp_is_refused_not_fatal PASSED
 test_sitl_slam_hold_report.py::test_estimate_drift_error_ignores_a_constant_offset PASSED
 test_sitl_slam_hold_report.py::test_vision_gaps PASSED
 test_sitl_slam_hold_report.py::test_first_true_after PASSED
 test_sitl_slam_hold_report.py::test_gap_response PASSED
+test_sitl_slam_hold_report.py::test_no_back_time_when_the_flag_never_went_false PASSED
+test_sitl_slam_hold_report.py::test_gap_response_with_no_truth_inside PASSED
+test_sitl_slam_hold_report.py::test_a_gap_across_the_window_edge_is_found PASSED
+test_sitl_slam_hold_report.py::test_the_summary_takes_every_gap_figure_from_one_gap PASSED
 test_run_sitl_slam_ev_hold.py::test_defaults_give_the_step18_batch PASSED
 test_run_sitl_slam_ev_hold.py::test_faults_go_through PASSED
 test_run_sitl_slam_ev_hold.py::test_fault_needs_a_value PASSED</pre></div>

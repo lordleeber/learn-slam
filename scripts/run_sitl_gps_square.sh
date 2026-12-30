@@ -87,7 +87,7 @@ SIM=gz RUNS=3 TIMEOUT=600 OUT=$REPO/out/sitl_gps_square SIDE=20 ALT=5 WORLD=defa
 HOLD= GPS_OFF= EV_FAULTS=() CONV_FAULT=()
 usage() { sed -n '/^# Usage:/,/^# Env:/p' "$0" >&2; echo "error: $*" >&2; exit 2; }
 die() { echo "ERROR: $*" >&2; exit 1; }
-need() { [[ $# -ge 2 && -n $2 ]] || usage "$1 needs a value"; }
+need() { [[ $# -ge 2 && -n $2 && $2 != --* ]] || usage "$1 needs a value"; }   # review: "--ev-fault --hold" took --hold
 while (($#)); do
     case $1 in
         --sim) need "$@"; SIM=$2; shift 2 ;;

@@ -74,6 +74,13 @@ def test_usage_errors(args, tmp_path):
     assert r.returncode == 2, r.stdout + r.stderr
 
 
+def test_an_option_is_not_taken_as_a_value(tmp_path):
+    # review (step-19): "--ev-fault --hold 30" took --hold as the fault spec
+    r = go("--ev", "--world", "arena", "--slam", "stereo", "--ev-fault", "--hold", "30",
+           "--out", str(tmp_path / "o"))
+    assert r.returncode == 2 and "--ev-fault needs a value" in r.stderr
+
+
 def test_missing_px4_build_fails_with_hint(tmp_path):
     # self-review: checked before px4_env.sh, so the hint is right also on a
     # machine without px4_msgs or ROS 2 (where px4_env.sh would stop first)

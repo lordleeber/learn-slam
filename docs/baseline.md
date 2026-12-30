@@ -2293,7 +2293,7 @@ ATE 是 SE(3)、5 次的中位數（最小～最大），單位 m。
 
 ### 5. 測試
 
-先紅後綠：`tests/test_slam_to_px4.py` 的三種故障（`timestamp_sample` 只動這一欄、外參旋轉等於用那個錯的外參建轉換節點、中斷窗內不送但世界編號照追、統計檔計數）；`tests/test_sitl_slam_hold_report.py` 的中斷偵測、`cs_ev_pos` 變假與回來的時刻、中斷中與之後的漂移；`tests/test_run_sitl_slam_ev_hold.py` 的 `--fault` 傳遞。在加功能前跑：轉換節點 4 failed（證據 `01`）、報告 3 failed（`02`）、`--fault` 1 failed。用法錯誤的幾條（`--fault-*`、`--ev-fault` 的錯誤值）在加功能前也會因為「不認得的參數」回 2 而過，不算紅過。
+先紅後綠：`tests/test_slam_to_px4.py` 的三種故障（`timestamp_sample` 只動這一欄、外參旋轉等於用那個錯的外參建轉換節點、中斷窗內不送但世界編號照追、統計檔計數）；`tests/test_sitl_slam_hold_report.py` 的中斷偵測、`cs_ev_pos` 變假與回來的時刻、中斷中與之後的漂移；`tests/test_run_sitl_slam_ev_hold.py` 的 `--fault` 傳遞。在加功能前跑：轉換節點 4 failed（證據 `01`）、報告 3 failed（`02`）、`--fault` 1 failed。用法錯誤的幾條（`--fault-*`、`--ev-fault` 的錯誤值）在加功能前也會因為「不認得的參數」回 2 而過，不算紅過。自審 7 條全部修了（先紅：7 failed，證據 `04`；綠 `05`）：負的時間偏移讓 `timestamp_sample` 變成負數時，轉換節點記成拒收、繼續送（原本會在發布時出錯、整個停掉）；中斷的統計改成：旗標在中斷中沒變假（或中斷後才變假）就不算「回來的時間」、窗裡沒有樣本時記空、跨過關 GPS 時刻的中斷也找得到、整批摘要的每一項都取同一段（最長的）中斷；`tools/sitl_slam_ev_report.py` 在有時間偏移時不比對傳輸（送出的時間戳含偏移、PX4 又截掉，對不上）；`run_sitl_gps_square.sh` 不再把下一個選項當成值。四批重算，數字不變。修完之後影像中斷再飛 1 次（`out/s19_check`）：成功，0.56 s 停融合、恢復後 0.20 s 回來、中斷中漂 1.9 cm、最大漂移 4.9 cm。
 
 ### 踩坑（原本以為 → 實際）
 

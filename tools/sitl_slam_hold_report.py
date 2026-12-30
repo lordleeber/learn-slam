@@ -140,11 +140,19 @@ def first_true_after(t, v, after):
 
 def vision_gaps(t, min_gap, after, before):
     """Gaps over min_gap s between vision samples (timestamp_sample, PX4
-    time) inside [after, before]: start = the last sample before the gap."""
-    t = np.asarray(t, float)
-    t = t[(t >= after) & (t <= before)]
+    time) that overlap [after, before]: start = the last sample before the
+    gap (review: the samples are no longer cut to the window first, which
+    hid a gap across its edge)."""
+    t = np.sort(np.asarray(t, float))
     d = np.diff(t)
-    return [{"start_s": float(t[i]), "length_s": float(d[i])} for i in np.flatnonzero(d > min_gap)]
+    return [{"start_s": float(t[i]), "length_s": float(d[i])} for i in np.flatnonzero(d > min_gap)
+            if t[i] + d[i] >= after and t[i] <= before]
+
+
+def main_gap(gaps):
+    """The longest gap of a run: every gap figure of the summary comes from
+    this one (review)."""
+    return max(gaps, key=lambda g: g["length_s"]) if gaps else None
 
 
 def gap_response(gap, tf, ev_pos, tg, xy, after_s=5.0):
@@ -154,11 +162,16 @@ def gap_response(gap, tf, ev_pos, tg, xy, after_s=5.0):
     to after_s past it."""
     a, b = gap["start_s"], gap["start_s"] + gap["length_s"]
     off = first_false_after(tf, ev_pos, a)
-    back = first_true_after(tf, ev_pos, off if off is not None else a)
+    if off is not None and off > b:   # review: a later drop is not this gap's
+        off = None
+    back = None if off is None else first_true_after(tf, ev_pos, off)
     tg, xy = np.asarray(tg, float), np.asarray(xy, float)
     p0 = np.r_[np.interp(a, tg, xy[:, 0]), np.interp(a, tg, xy[:, 1])]
-    d = lambda t1: float(np.max(np.linalg.norm(xy[(tg >= a) & (tg <= t1)] - p0, axis=1)))
-    return {"ev_pos_false_after_s": None if off is None or off > b else round(off - a, 3),
+
+    def d(t1):   # None when no truth sample falls inside (review)
+        w = (tg >= a) & (tg <= t1)
+        return float(np.max(np.linalg.norm(xy[w] - p0, axis=1))) if w.any() else None
+    return {"ev_pos_false_after_s": None if off is None else round(off - a, 3),
             "ev_pos_back_after_end_s": None if back is None else round(back - b, 3),
             "drift_in_gap_m": d(b), "drift_gap_and_after_m": d(b + after_s)}
 
@@ -263,7 +276,8 @@ def report_run(run_dir):
             gp["after_cut_s"] = round(gp["start_s"] - cut, 3)
             gp["est_resets_after_end_s"] = [round(float(te[i] - gp["start_s"] - gp["length_s"]), 3)
                                             for i in steps if gp["start_s"] <= te[i] <= gp["start_s"] + gp["length_s"] + 5]
-            gp["xy_valid_min"] = float(np.min(est["xy_valid"][(te >= gp["start_s"]) & (te <= gp["start_s"] + gp["length_s"])]))
+            xv = est["xy_valid"][(te >= gp["start_s"]) & (te <= gp["start_s"] + gp["length_s"])]
+            gp["xy_valid_min"] = float(np.min(xv)) if len(xv) else None
             rep["vision_gaps"].append(gp)
         rep["vision"] = {"n": int(vw.sum()),
                          "resets_after_cut_s": [round(float(ev_t[i] - cut), 3) for i in vsteps if cut <= ev_t[i] <= h1],
@@ -302,12 +316,12 @@ def summarize(reps, threshold):
          "ev_pos_test_ratio_max": g(lambda r: (r.get("ev_pos_innovation") or {}).get("test_ratio_max")),
          "vision_latency_ms_median": g(lambda r: (r.get("vision_latency_ms") or {}).get("median")),
          "vision_gaps": g(lambda r: None if "vision_gaps" not in r else len(r["vision_gaps"])),
-         "gap_length_s": g(lambda r: max([x["length_s"] for x in r.get("vision_gaps") or []], default=None)),
-         "gap_ev_pos_false_after_s": g(lambda r: (r.get("vision_gaps") or [{}])[0].get("ev_pos_false_after_s")),
-         "gap_ev_pos_back_after_end_s": g(lambda r: (r.get("vision_gaps") or [{}])[0].get("ev_pos_back_after_end_s")),
-         "gap_drift_in_gap_m": g(lambda r: (r.get("vision_gaps") or [{}])[0].get("drift_in_gap_m")),
-         "gap_drift_and_5s_after_m": g(lambda r: (r.get("vision_gaps") or [{}])[0].get("drift_gap_and_after_m")),
-         "gap_xy_valid_min": g(lambda r: (r.get("vision_gaps") or [{}])[0].get("xy_valid_min")),
+         "gap_length_s": g(lambda r: (main_gap(r.get("vision_gaps") or []) or {}).get("length_s")),
+         "gap_ev_pos_false_after_s": g(lambda r: (main_gap(r.get("vision_gaps") or []) or {}).get("ev_pos_false_after_s")),
+         "gap_ev_pos_back_after_end_s": g(lambda r: (main_gap(r.get("vision_gaps") or []) or {}).get("ev_pos_back_after_end_s")),
+         "gap_drift_in_gap_m": g(lambda r: (main_gap(r.get("vision_gaps") or []) or {}).get("drift_in_gap_m")),
+         "gap_drift_and_5s_after_m": g(lambda r: (main_gap(r.get("vision_gaps") or []) or {}).get("drift_gap_and_after_m")),
+         "gap_xy_valid_min": g(lambda r: (main_gap(r.get("vision_gaps") or []) or {}).get("xy_valid_min")),
          "left_posctl": sum(1 for r in ok if r.get("left_posctl"))}
     planned = [r.get("planned_window_s") for r in ok if r.get("planned_window_s")]
     s["verdict"] = batch_verdict(reps, threshold, hold_s=min(planned) if planned else None)

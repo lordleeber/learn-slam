@@ -400,3 +400,17 @@ def test_handle_counts_the_dropped(sp):
 def test_fault_usage_errors(args):
     r = run(["python3", TOOL, "--mode", "stereo", *args])
     assert r.returncode == 2, r.stderr
+
+
+def test_a_negative_shifted_stamp_is_refused_not_fatal(sp):
+    # review: a uint64 field cannot take it, and the publish callback is
+    # outside handle()'s safety net, so the converter would stop for good
+    from types import SimpleNamespace as NS
+    conv = sp.Converter(world="flu", T_base_sensor=np.eye(4), fault=sp.Fault(dt_ms=-5000))
+    stats = sp.new_stats(conv, "stereo")
+    msg = lambda sec: NS(header=NS(stamp=NS(sec=sec, nanosec=0), frame_id="w/0"),
+                         pose=NS(pose=NS(position=NS(x=0.0, y=0.0, z=0.0), orientation=NS(x=0.0, y=0.0, z=0.0, w=1.0))))
+    assert sp.handle(conv, stats, msg(1)) is None
+    assert stats["refused"] == 1
+    d = sp.handle(conv, stats, msg(6))
+    assert d is not None and d["timestamp_sample"] == 1_000_000

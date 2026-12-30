@@ -54,7 +54,8 @@ Usage: slam_to_px4.py --mode stereo|stereo_inertial [--model-sdf PATH]
            [--fault-dt-ms MS] [--fault-rot-deg A [--fault-rot-axis x|y|z]]
            [--fault-drop AT_S:DUR_S]
   --fault-*: step-19's injected faults (class Fault), off by default.
-  --csv: one line per message sent (what PX4 got); --stats: JSON written
+  --csv: one line per message sent (what PX4 got; timestamp_sample_us
+  includes --fault-dt-ms, which PX4 then caps at its arrival); --stats: JSON written
   on exit (received, sent, resets with their stamps, refused = no world
   epoch, errors = any other bad message; neither stops the stream;
   dropped = held back by --fault-drop, and the faults themselves).
@@ -194,9 +195,12 @@ class Converter:
         if self.fault.dropped(stamp_ns):
             self.dropped += 1
             return None
+        ts = int(stamp_ns) // 1000 + round(self.fault.dt_ms * 1000)
+        if ts < 0:   # review: a uint64 field; outside handle() it would end the stream
+            raise Fail(f"timestamp_sample {ts} us after the time fault: not sent")
         p, q = self.convert(T_world_sensor)
         nan3 = [math.nan] * 3
-        return {"timestamp": 0, "timestamp_sample": int(stamp_ns) // 1000 + round(self.fault.dt_ms * 1000),
+        return {"timestamp": 0, "timestamp_sample": ts,
                 "pose_frame": POSE_FRAME_FRD, "position": [float(v) for v in p], "q": [float(v) for v in q],
                 "velocity_frame": VELOCITY_FRAME_UNKNOWN, "velocity": nan3, "angular_velocity": nan3,
                 "position_variance": nan3, "orientation_variance": nan3, "velocity_variance": nan3,
