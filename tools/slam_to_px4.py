@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""slam_to_px4.py — ORB-SLAM3's odometry (the step-3 node) to PX4's external
+vision input (ROADMAP step-17, G7, G8, G15, G16).
+
+In:  nav_msgs/Odometry, default /learn_slam/orbslam3/odom (RELIABLE, as the
+     node publishes): header.stamp = the image's time, pose = T_world_sensor
+     with sensor = the rectified left camera (optical: x right, y down,
+     z forward) in stereo mode or the IMU (stereo_link, x forward, y left,
+     z up) in stereo_inertial mode (node.cpp). header.frame_id must end in
+     "/<epoch>": the node's world_frame_epochs counts ORB-SLAM3's world
+     changes (IMU initialisation and its refinements, loop closure, map
+     merge, a new map; G16).
+Out: px4_msgs/VehicleOdometry on /fmu/in/vehicle_visual_odometry
+     (BEST_EFFORT, VOLATILE: PX4's reader, uxrce_dds_client/utilities.hpp),
+     fields per msg/versioned/VehicleOdometry.msg of PX4 v1.17.0:
+  pose_frame        POSE_FRAME_FRD: the SLAM world has no north. Its heading
+                    is wherever the camera looked at start-up (stereo) or
+                    what ORB-SLAM3 chose at IMU initialisation; "constant
+                    arbitrary heading offset from True North. Z is down".
+                    EKF2 (ev_pos_control.cpp) rotates FRD positions into its
+                    own frame with its attitude-error filter
+                    (ev_control.cpp: q_ekf * q_ev^-1), so it needs no north;
+                    claiming NED would make it fuse a wrong heading.
+  position, q       base_link (body FRD) in the FRD world E:
+                    T_E_F = T_W_E^-1 * T_W_S * T_B_S^-1 * T_B_F,
+                    T_B_S from the model file (tools/sim_truth.py, the same
+                    extrinsics as the truth), T_B_F = diag(1,-1,-1) (FLU ->
+                    FRD); E = the first body FRD frame in stereo mode
+                    (ORB-SLAM3's stereo world is the first camera),
+                    W with y and z flipped in stereo_inertial mode (W is
+                    gravity aligned, z up). q: Hamilton (w,x,y,z), body ->
+                    world, w >= 0.
+  timestamp_sample  the image's time in us (floor). In SITL with lockstep,
+                    PX4's clock IS Gazebo's (GZBridge::clockCallback sets
+                    CLOCK_MONOTONIC to the sim time) and the image stamp is
+                    Gazebo's too, so they match only with UXRCE_DDS_SYNCT 0:
+                    with it on, uxrce_dds_client subtracts the agent-clock
+                    offset (Tools/msg/templates/ucdr/msg.h.em), which tracks
+                    the agent's wall clock (real-time factor ~0.4 here).
+                    EKF2_EV_DELAY 0: the stamp already is the capture time.
+  timestamp         0: PX4 puts its own time of arrival (msg.h.em).
+  velocity*, angular_velocity, *_variance: NaN = not estimated (the node
+                    gives none); EKF2 then uses EKF2_EV*_NOISE. velocity_frame
+                    UNKNOWN: with NaN velocity EKF2 ignores it.
+  reset_counter     +1 (uint8) whenever the world epoch changes: EKF2
+                    (ev_control.cpp, ev_pos_control.cpp) then resets its EV
+                    position bias (GPS fused) or its position (no GPS), and
+                    its attitude-error filter, instead of fusing the jump.
+  quality           0 (unused by EKF2 with EKF2_EV_QMIN 0).
+
+Usage: slam_to_px4.py --mode stereo|stereo_inertial [--model-sdf PATH]
+           [--models-path DIRS] [--in-topic T] [--out-topic T]
+           [--csv FILE] [--stats FILE] [--ready-file FILE]
+  --csv: one line per message sent (what PX4 got); --stats: JSON written
+  on exit (received, sent, resets with their stamps, refused).
+Exit: 0 (SIGINT ends it), 1 input error, 2 usage error.
+"""
+import argparse
+import importlib.util
+import json
+import math
+import signal
+import sys
+from pathlib import Path
+
+import numpy as np
+
+REPO = Path(__file__).resolve().parent.parent
+POSE_FRAME_FRD = 2
+VELOCITY_FRAME_UNKNOWN = 0
+R_FLU_FRD = np.diag([1.0, -1.0, -1.0])     # FRD axes in FLU (and back: its own inverse)
+
+
+class Fail(Exception):
+    pass
+
+
+def _sim_truth():
+    spec = importlib.util.spec_from_file_location("sim_truth", REPO / "tools" / "sim_truth.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def _T(R, t):
+    M = np.eye(4)
+    M[:3, :3], M[:3, 3] = R, t
+    return M
+
+
+def quat_wxyz(R):
+    """Hamilton (w, x, y, z) of a rotation matrix, w >= 0."""
+    from scipy.spatial.transform import Rotation
+    x, y, z, w = Rotation.from_matrix(R).as_quat()
+    q = np.array([w, x, y, z])
+    return -q if q[0] < 0 else q
+
+
+def epoch_of(frame_id):
+    head, sep, tail = frame_id.rpartition("/")
+    if not sep or not tail.isdigit():
+        raise Fail(f"frame_id '{frame_id}' has no world epoch: start the node with "
+                   "world_frame_epochs:=true, or a world change would go to EKF2 as motion")
+    return int(tail)
+
+
+class Converter:
+    def __init__(self, world, T_base_sensor):
+        if world not in ("flu", "sensor0"):
+            raise Fail(f"unknown world convention {world}")
+        self.world = world
+        self.T_base_sensor = np.asarray(T_base_sensor, float)
+        T_BF = _T(R_FLU_FRD, np.zeros(3))
+        if world == "flu":
+            self.T_W_E = _T(R_FLU_FRD, np.zeros(3))
+        else:   # the world is the sensor at the first frame; E = the body FRD frame then
+            self.T_W_E = np.linalg.inv(self.T_base_sensor) @ T_BF
+        self._post = np.linalg.inv(self.T_base_sensor) @ T_BF
+        self._pre = np.linalg.inv(self.T_W_E)
+        self.epoch = None
+        self.reset_counter = 0
+        self.resets = []
+
+    @classmethod
+    def for_mode(cls, mode, model_sdf, models_path=None):
+        frame = {"stereo": "cam0", "stereo_inertial": "imu"}.get(mode)
+        if frame is None:
+            raise Fail(f"mode {mode}: only stereo and stereo_inertial (G11)")
+        st = _sim_truth()
+        R, t = st.frame_offset(Path(model_sdf).read_text(), frame)   # relative to base_link
+        return cls("sensor0" if mode == "stereo" else "flu", _T(R, t))
+
+    def convert(self, T_world_sensor):
+        """(position, q) of base_link FRD in E."""
+        T = self._pre @ np.asarray(T_world_sensor, float) @ self._post
+        return T[:3, 3].copy(), quat_wxyz(T[:3, :3])
+
+    def message(self, stamp_ns, frame_id, T_world_sensor):
+        e = epoch_of(frame_id)
+        if self.epoch is not None and e != self.epoch:
+            self.reset_counter = (self.reset_counter + 1) % 256
+            self.resets.append({"stamp_ns": int(stamp_ns), "frame_id": frame_id,
+                                "reset_counter": self.reset_counter})
+        self.epoch = e
+        p, q = self.convert(T_world_sensor)
+        nan3 = [math.nan] * 3
+        return {"timestamp": 0, "timestamp_sample": int(stamp_ns) // 1000,
+                "pose_frame": POSE_FRAME_FRD, "position": [float(v) for v in p], "q": [float(v) for v in q],
+                "velocity_frame": VELOCITY_FRAME_UNKNOWN, "velocity": nan3, "angular_velocity": nan3,
+                "position_variance": nan3, "orientation_variance": nan3, "velocity_variance": nan3,
+                "reset_counter": self.reset_counter, "quality": 0}
+
+
+def T_from_pose(pose):
+    from scipy.spatial.transform import Rotation
+    o, p = pose.orientation, pose.position
+    return _T(Rotation.from_quat([o.x, o.y, o.z, o.w]).as_matrix(), [p.x, p.y, p.z])
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0] + " Publishes px4_msgs/VehicleOdometry "
+                                 "on /fmu/in/vehicle_visual_odometry.")
+    ap.add_argument("--mode", required=True, choices=["stereo", "stereo_inertial"])
+    ap.add_argument("--model-sdf", default=str(REPO / "sim/models/x500_stereo/model.sdf"))
+    ap.add_argument("--in-topic", default="/learn_slam/orbslam3/odom")
+    ap.add_argument("--out-topic", default="/fmu/in/vehicle_visual_odometry")
+    ap.add_argument("--csv")
+    ap.add_argument("--stats")
+    ap.add_argument("--ready-file")
+    try:
+        a = ap.parse_args(argv)
+    except SystemExit as e:
+        return 2 if e.code else 0
+    try:
+        conv = Converter.for_mode(a.mode, a.model_sdf)
+    except (Fail, OSError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+
+    import rclpy
+    from nav_msgs.msg import Odometry
+    from px4_msgs.msg import VehicleOdometry
+    from rclpy.node import Node
+    from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
+
+    stats = {"mode": a.mode, "world": conv.world, "received": 0, "sent": 0, "refused": 0,
+             "first_error": None, "resets": conv.resets}
+    csv = open(a.csv, "w") if a.csv else None
+    if csv:
+        csv.write("stamp_ns,timestamp_sample_us,reset_counter,x,y,z,qw,qx,qy,qz,frame_id\n")
+    rclpy.init(args=None)
+    node = Node("slam_to_px4")
+    reliable = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.VOLATILE,
+                          history=HistoryPolicy.KEEP_LAST, depth=100)
+    px4 = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT, durability=DurabilityPolicy.VOLATILE,
+                     history=HistoryPolicy.KEEP_LAST, depth=10)
+    pub = node.create_publisher(VehicleOdometry, a.out_topic, px4)
+
+    def cb(m):
+        stats["received"] += 1
+        stamp = m.header.stamp.sec * 1_000_000_000 + m.header.stamp.nanosec
+        try:
+            d = conv.message(stamp, m.header.frame_id, T_from_pose(m.pose.pose))
+        except Fail as e:
+            stats["refused"] += 1
+            stats["first_error"] = stats["first_error"] or str(e)
+            return
+        o = VehicleOdometry()
+        for k, v in d.items():
+            setattr(o, k, v)
+        pub.publish(o)
+        stats["sent"] += 1
+        if csv:
+            p, q = d["position"], d["q"]
+            csv.write(f"{stamp},{d['timestamp_sample']},{d['reset_counter']},{p[0]:.6f},{p[1]:.6f},{p[2]:.6f},"
+                      f"{q[0]:.8f},{q[1]:.8f},{q[2]:.8f},{q[3]:.8f},{m.header.frame_id}\n")
+
+    node.create_subscription(Odometry, a.in_topic, cb, reliable)
+    if a.ready_file:
+        Path(a.ready_file).write_text("ready\n")
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt))
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, Exception):
+        pass
+    finally:
+        if csv:
+            csv.close()
+        if a.stats:
+            Path(a.stats).write_text(json.dumps(stats, indent=2) + "\n")
+        try:
+            node.destroy_node()
+            rclpy.try_shutdown()
+        except Exception:
+            pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

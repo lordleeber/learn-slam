@@ -82,3 +82,45 @@ def test_usage_errors(args):
     p = run(["bash", SCRIPT, *args])
     assert p.returncode == 2
     assert "Usage" in p.stderr
+
+
+# ---- step-17: --slam, the overrides in scripts/px4_ev_slam.params ----
+SLAM_PARAMS = SCRIPTS / "px4_ev_slam.params"
+
+
+def slam_lines():
+    return [l for l in SLAM_PARAMS.read_text().splitlines() if l.strip() and not l.lstrip().startswith("#")]
+
+
+def test_slam_overrides_have_values_and_reasons():
+    for l in slam_lines():
+        assert re.fullmatch(r"([A-Z0-9_]+)\s+(-?[0-9.]+)\s+#\s*(.{20,})", l), l
+
+
+@pytest.mark.skipif(not (PX4 / "src").is_dir(), reason="PX4 source not fetched")
+def test_slam_names_exist_in_px4_v1_17_0():
+    src = "".join(p.read_text(errors="ignore") for p in (PX4 / "src").rglob("*")
+                  if p.suffix in (".yaml", ".c") and p.is_file())
+    for l in slam_lines():
+        name = l.split()[0]
+        assert re.search(rf"(\b{name}:|PARAM_DEFINE_\w+\({name},)", src), f"{name} not defined in PX4"
+
+
+def test_slam_variant():
+    v = values("--gps", "on", "--slam")
+    # position only: the SLAM node gives no velocity, and ev_yaw_control.cpp
+    # refuses EV yaw in an FRD frame while GNSS is fused
+    assert v["EKF2_EV_CTRL"] == "3"
+    assert v["EKF2_HGT_REF"] == "1"           # GNSS stays the height reference
+    assert v["EKF2_GPS_CTRL"] == "7"
+    assert v["UXRCE_DDS_SYNCT"] == "0"        # timestamp_sample = Gazebo time = PX4 time
+    assert v["SDLOG_PROFILE"] == "3"          # + estimator replay: vehicle_visual_odometry at full rate
+    assert v["EKF2_EV_DELAY"] == "0" and v["EKF2_GPS_DELAY"] == "0"
+    assert "SYS_FAILURE_EN" in v              # the step-5 lines stay
+    assert values("--gps", "on", "--slam", "--ev-ctrl", "0")["EKF2_EV_CTRL"] == "0"   # the control batch
+    assert len(values("--gps", "on", "--slam")) == len(set(values("--gps", "on", "--slam")))
+
+
+def test_without_slam_nothing_changes():
+    assert "UXRCE_DDS_SYNCT" not in values("--gps", "on")
+    assert values("--gps", "on")["EKF2_EV_CTRL"] == "15"

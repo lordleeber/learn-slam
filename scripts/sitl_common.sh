@@ -141,6 +141,35 @@ px4_cmd() {  # dir command args... : PX4's shell client in that run's PX4 direct
     (cd "$d/px4" && "$PX4_BUILD/bin/px4-$c" "$@")
 }
 
+# PX4 parameters given as PX4_PARAM_<NAME> at boot (rcS sets them before the
+# airframe), checked once PX4 is up. Globals: PARAMS (NAME=VALUE lines) and
+# REBOOT_PARAMS (" NAME NAME "): a wrong one of those cannot be fixed now.
+read_back() {  # dir -> writes px4_params.json; 1 if a reboot parameter is wrong
+    local d=$1 kv name want got bad=0
+    echo "{" > "$d/px4_params.json.tmp"
+    local first=1
+    for kv in "${PARAMS[@]}"; do
+        name=${kv%%=*} want=${kv#*=}
+        got=$(px4_cmd "$d" param show "$name" 2>/dev/null | awk -v n="$name" '$0 ~ n" \\[" { print $NF; exit }' || true)
+        if ! awk -v a="$got" -v b="$want" 'BEGIN { exit !(a != "" && a + 0 == b + 0) }'; then
+            echo "param $name is '$got', wanted $want" >> "$d/px4_param.log"
+            if [[ $REBOOT_PARAMS == *" $name "* ]]; then bad=1
+            else
+                px4_cmd "$d" param set "$name" "$want" >> "$d/px4_param.log" 2>&1 || bad=1
+                got=$(px4_cmd "$d" param show "$name" 2>/dev/null | awk -v n="$name" '$0 ~ n" \\[" { print $NF; exit }' || true)
+                # compare again: a set that did not take must not pass (self-review)
+                awk -v a="$got" -v b="$want" 'BEGIN { exit !(a != "" && a + 0 == b + 0) }' || bad=1
+            fi
+        fi
+        (( first )) || echo "," >> "$d/px4_params.json.tmp"
+        first=0
+        printf '  "%s": %s' "$name" "${got:-null}" >> "$d/px4_params.json.tmp"
+    done
+    printf '\n}\n' >> "$d/px4_params.json.tmp"
+    mv "$d/px4_params.json.tmp" "$d/px4_params.json"
+    return "$bad"
+}
+
 # this batch's own programs still running: anything with one of this
 # batch's run directories in its arguments (not "<out>/" alone: with --out
 # given with a trailing slash that is the script's own command line), PX4

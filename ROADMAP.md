@@ -106,7 +106,7 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 | G13 | `gz_x500_vision` 機體的 OdometryPublisher 會經 GZBridge 把 Gazebo **真值**直接發到 `vehicle_visual_odometry`（v1.17.0 `GZBridge.cpp`）。拿它當「完美視覺」對照很好，但若同時送自己的 SLAM，兩個來源會搶同一個 topic | 資料來源衝突 | step-5、17 |
 | G14 | PX4 沒有現成的原始雙目＋IMU 機體，要自建模型（以 x500 為基底） | 模擬模型 | step-4 |
 | G15 | `VehicleOdometry` 的 `pose_frame` 選 NED 或 FRD：FRD 表示 yaw 與真北有固定偏差，影響與 GPS 並存時的對齊 | 座標系 | step-17 |
-| G16 | （step-3 實測發現）ORB-SLAM3 即時發出的位姿在 IMU 初始化（含兩次細化）與迴環、地圖合併時重新定義世界座標，串流會跳；存檔的軌跡沒有這個問題。wrapper 在統計檔記下座標系變動的幀（地圖 id、`InformNewBigChange` 與 `ApplyScaledRotation` 的次數，patch 0005；`System::MapChanged()` 漏掉 IMU 初始化，`Map::GetMapChangeIndex()` 每次 local BA 都會加） | 座標系／整合 | step-17（推論：可對應 `VehicleOdometry.reset_counter`，要讀 v1.17.0 EKF2 確認） |
+| G16 | （step-3 實測發現）ORB-SLAM3 即時發出的位姿在 IMU 初始化（含兩次細化）與迴環、地圖合併時重新定義世界座標，串流會跳；存檔的軌跡沒有這個問題。wrapper 在統計檔記下座標系變動的幀（地圖 id、`InformNewBigChange` 與 `ApplyScaledRotation` 的次數，patch 0005；`System::MapChanged()` 漏掉 IMU 初始化，`Map::GetMapChangeIndex()` 每次 local BA 都會加） | 座標系／整合 | step-17（已確認：`reset_counter` 一變，EKF2 重設視覺位置偏差與姿態誤差濾波器，v1.17.0 `ev_control.cpp`、`ev_pos_control.cpp`；節點的 `world_frame_epochs` 把換世界寫進 frame_id） |
 
 ## 4. 選型決策
 
@@ -591,15 +591,31 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 **目標**：EKF2 真的在融合 SLAM 的位姿，而且量得到。
 
 **內容**
-- [ ] 轉換節點：相機光學座標 → FLU/ENU → NED/FRD（G7），決定 `pose_frame` 用 NED 還是 FRD 並寫明理由（G15）；時間戳依 step-5 讀碼的結論填 `timestamp_sample`（G8）
-- [ ] SLAM 重新定義世界座標時的跳動（G16，step-3 量到 IMU 初始化時跳 1～2 m）：轉換節點怎麼處理（丟掉初始化前的位姿、用 `reset_counter` 告訴 EKF2，或其他），讀 v1.17.0 EKF2 處理 reset 的程式碼後決定，對照 step-3 基線
-- [ ] 發布到 `/fmu/in/vehicle_visual_odometry`（決策 4），機體改用 step-4 的自建模型（不是 `x500_vision`，避免兩個來源，G13）
-- [ ] 先寫測試：已知位姿通過轉換節點後的 NED 值與四元數，從 px4_msgs 的欄位定義與 v1.17.0 GZBridge 的換算長，不從自己的實作長
-- [ ] 參數沿用 step-5 的 `px4_params_ev.sh`，GPS 先保持開啟
+- [x] 轉換節點：相機光學座標 → FLU/ENU → NED/FRD（G7），決定 `pose_frame` 用 NED 還是 FRD 並寫明理由（G15）；時間戳依 step-5 讀碼的結論填 `timestamp_sample`（G8）：`tools/slam_to_px4.py`，FRD（SLAM 世界沒有北）；`timestamp_sample`＝影像的 Gazebo 時間，`UXRCE_DDS_SYNCT 0`、`EKF2_EV_DELAY 0`
+- [x] SLAM 重新定義世界座標時的跳動（G16，step-3 量到 IMU 初始化時跳 1～2 m）：轉換節點怎麼處理（丟掉初始化前的位姿、用 `reset_counter` 告訴 EKF2，或其他），讀 v1.17.0 EKF2 處理 reset 的程式碼後決定，對照 step-3 基線：用 `reset_counter`（節點的 `world_frame_epochs` 把世界編號寫進 frame_id）
+- [x] 發布到 `/fmu/in/vehicle_visual_odometry`（決策 4），機體改用 step-4 的自建模型（不是 `x500_vision`，避免兩個來源，G13）
+- [x] 先寫測試：已知位姿通過轉換節點後的 NED 值與四元數，從 px4_msgs 的欄位定義與 v1.17.0 GZBridge 的換算長，不從自己的實作長
+- [x] 參數沿用 step-5 的 `px4_params_ev.sh`，GPS 先保持開啟：加 `--slam`（`scripts/px4_ev_slam.params` 蓋過 4 個值）
 
 **驗收標準**
 - `estimator_status_flags.cs_ev_pos` 為真，ulog 的外部視覺 innovation 統計記入基線。
 - GPS 與外部視覺並存時，GPS、SLAM、Gazebo 真值三方對照記入基線（G12）。
+
+**實作備註（2026-12-30）**
+- 讀 v1.17.0 EKF2 後的決定（`ev_control.cpp`、`ev_pos_control.cpp`、`ev_yaw_control.cpp`、`estimator_interface.cpp`）：
+  - `pose_frame` 用 FRD：SLAM 世界的航向是開機時相機看的方向（雙目）或 IMU 初始化時 ORB-SLAM3 選的（雙目＋IMU），和真北無關。FRD 時 EKF2 用姿態誤差濾波器（`q_ekf · q_ev⁻¹`，時間常數 10 s）把位置轉進自己的座標；說成 NED 會讓它直接用錯的航向。
+  - GPS 開著時，EKF2 把視覺位置當「相對量」融合：另外估一個視覺位置偏差（`_ev_pos_b_est`），誤差下限是 `EKF2_GPS_P_NOISE`（0.5 m）。所以 GPS 好的時候，視覺的影響很小。
+  - `reset_counter` 一變，EKF2 重設視覺位置偏差（GPS 開著）或把自己的位置重設到視覺（GPS 關掉，step-18 要注意），姿態誤差濾波器也重設；不會把跳動當成移動融合。所以 SLAM 節點加了 `world_frame_epochs`：每次 ORB-SLAM3 換世界座標（patch 0005 的計數），frame_id 的尾巴 `/n` 加 1，轉換節點就把 `reset_counter` 加 1。
+  - 外部視覺的 yaw 不融合（`EKF2_EV_CTRL 3`，只有水平與垂直位置）：GPS 融合時 `ev_yaw_control.cpp` 不接受非 NED 的 yaw；速度節點沒有給。`velocity_frame` 一定要給一個 EKF2 認得的值，否則整筆被丟掉（`ev_control.cpp` 的 `default: return`）；這裡速度給 NaN、EKF2 自己略過。
+  - 時間：`timestamp_sample`＝影像時間戳（Gazebo 時間）。lockstep 下 PX4 的時鐘就是 Gazebo 的（`GZBridge::clockCallback`），但 uXRCE-DDS 預設會減掉 agent 牆鐘的偏移（`msg.h.em`），即時倍率 0.4 時這個偏移一直在變，所以 `UXRCE_DDS_SYNCT 0`。EKF2 的延遲視窗預設 200 ms（`EKF2_DELAY_MAX`），SLAM 的 96 ms 在裡面，`EKF2_EV_DELAY 0`。
+- 換算：`T_E_F = T_W_E⁻¹ · T_W_S · T_B_S⁻¹ · T_B_F`，T_B_S 從模型檔讀（`tools/sim_truth.py`，和真值同一份）。雙目的 E 是第一幀時的機體 FRD，雙目＋IMU 的 E 是 ORB-SLAM3 的世界把 y、z 反向。測試的期望值從 GZBridge 的 `odometryCallback`／`rotateQuaternion` 抄來，只允許差一個固定的航向（FRD 的定義）。
+- 雙目＋IMU 在 IMU 初始化之前的那段（每次約 2 s、45 筆），ORB-SLAM3 的世界是第一台相機的座標，E 的 z 不朝下（橫倒 90°），嚴格說不符合 FRD 的定義；EKF2 用的是整個姿態誤差（含傾斜），位置照樣轉得對，之後的換世界也有 `reset_counter`。沒有丟掉這段。
+- 新的工具：`tools/slam_to_px4.py`、`tools/sitl_slam_ev_report.py`；`scripts/run_sitl_gps_square.sh --ev [--ev-ctrl N]`；`scripts/px4_ev_slam.params`、`px4_params_ev.sh --slam`；`read_back` 移到 `sitl_common.sh`。
+- 真值改用 base_link：ULog 的 `vehicle_local_position_groundtruth` 是 GZBridge 抄的模型座標（step-16），用 `vehicle_attitude_groundtruth` 加上模型檔的 0.24 m 移到 base_link（EKF、GPS 天線、轉換節點都是 base_link）。所以這裡的 EKF 水平誤差不能直接和 step-4、step-5 的數字比；同一批條件下不融合的對照組才是比較基準。
+
+**驗收狀態（2026-12-30，雲端容器、沒有 GPU，詳見 `docs/baseline.md` step-17 段）**
+- [x] `cs_ev_pos` 為真、innovation 統計記入基線：融合的 10 次（雙目＋IMU 5 次、雙目 5 次）在離地到開始降落之間 `cs_ev_pos` 都是 100% 為真。外部視覺位置 innovation 中位數雙目＋IMU 0.037 m（每次 0.027～0.072）、雙目 0.278 m（0.222～0.289）；fused 98.4%、100%。雙目＋IMU 的最大 innovation 5.3 m（0.98～26 m）全都落在 `reset_counter` 變的那一筆（偏差重設前算的，沒有被融合）；拿掉這幾筆後最大 0.15 m。
+- [x] GPS、SLAM、真值三方對照記入基線（水平誤差中位數，對 base_link 真值，每種 5 次）：GPS 定位 0.030～0.034 m（Gazebo 的 GPS 幾乎沒有雜訊）；SLAM（每個世界段各自 SE(3) 對齊）雙目＋IMU 0.077 m、雙目 0.089 m；EKF 估計：不融合 0.042 m、融合雙目＋IMU 0.055 m、融合雙目 0.302 m。融合雙目變差的原因：EKF 起飛前的航向誤差約 6°（三組都一樣），視覺一開始就送，EKF2 的姿態誤差濾波器把這 6° 記下來；之後 EKF 的航向在飛行中修正了，濾波器卻跟得很慢，用來轉視覺位置的航向一直錯 4.7°（中位數），在 20 m 的方形上就是幾十公分。雙目＋IMU 每次在飛行中換 5～6 次世界、濾波器跟著重設，最後一次重設時 EKF 的航向已經修好，只錯 0.19°。
 
 ### step-18：關 GPS，只靠 SLAM 定點 60 秒（最終鏈路）
 

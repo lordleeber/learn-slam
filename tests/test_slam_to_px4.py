@@ -1,0 +1,311 @@
+"""Spec for tools/slam_to_px4.py (ROADMAP step-17): ORB-SLAM3's odometry
+(the step-3 node, nav_msgs/Odometry) -> px4_msgs/VehicleOdometry on
+/fmu/in/vehicle_visual_odometry.
+
+The expected values do not come from the converter's own maths:
+- PX4 v1.17.0 GZBridge::odometryCallback / rotateQuaternion (Gazebo's
+  ENU/FLU odometry -> the NED/FRD that EKF2 fuses as "perfect vision", step-5)
+  is copied below as gzbridge(); a Gazebo pose of base_link goes through
+  both, and the converter's output must be GZBridge's up to the constant,
+  heading-only transform that msg/versioned/VehicleOdometry.msg allows for
+  POSE_FRAME_FRD ("constant arbitrary heading offset from True North. Z is
+  down");
+- the sensor extrinsics come from the model file through tools/sim_truth.py,
+  the same as the step-16 truth;
+- the fields: msg/versioned/VehicleOdometry.msg (timestamp_sample in us,
+  NaN = invalid, Hamilton w,x,y,z body -> world, reset_counter uint8) and
+  EKF2's ev_control.cpp (a reset_counter change = an EV reset).
+"""
+import importlib.util
+import json
+import math
+import os
+import shutil
+import subprocess
+import time
+
+import numpy as np
+import pytest
+from scipy.spatial.transform import Rotation
+
+from conftest import REPO, SCRIPTS, run
+
+TOOL = REPO / "tools" / "slam_to_px4.py"
+MODEL = REPO / "sim" / "models" / "x500_stereo" / "model.sdf"
+PX4_MODELS = REPO / "third_party" / "src" / "px4" / "Tools" / "simulation" / "gz" / "models"
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+@pytest.fixture(scope="module")
+def sp():
+    return load("slam_to_px4", TOOL)
+
+
+@pytest.fixture(scope="module")
+def st():
+    return load("sim_truth", REPO / "tools" / "sim_truth.py")
+
+
+# ---- PX4 v1.17.0 src/modules/simulation/gz_bridge/GZBridge.cpp, by hand ----
+def qmul(a, b):   # Hamilton, (w, x, y, z), as gz::math::Quaterniond::operator*
+    w1, x1, y1, z1 = a
+    w2, x2, y2, z2 = b
+    return np.array([w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
+                     w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+                     w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+                     w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2])
+
+
+def qinv(q):
+    return np.array([q[0], -q[1], -q[2], -q[3]]) / np.dot(q, q)
+
+
+def gzbridge(p_enu, q_flu_to_enu):
+    """odometryCallback: position (y, x, -z); rotateQuaternion:
+    q_FRD_to_NED = q_ENU_to_NED * q_FLU_to_ENU * q_FLU_to_FRD.Inverse()."""
+    q_flu_to_frd = np.array([0.0, 1.0, 0.0, 0.0])
+    q_enu_to_ned = np.array([0.0, 0.70711, 0.70711, 0.0])
+    q = qmul(qmul(q_enu_to_ned, q_flu_to_enu), qinv(q_flu_to_frd))
+    return np.array([p_enu[1], p_enu[0], -p_enu[2]]), q / np.linalg.norm(q)
+
+
+def wxyz_to_R(q):
+    return Rotation.from_quat([q[1], q[2], q[3], q[0]]).as_matrix()
+
+
+def T(R, t):
+    M = np.eye(4)
+    M[:3, :3], M[:3, 3] = R, t
+    return M
+
+
+def random_flight(n, seed, level_start=True):
+    """Base_link poses in Gazebo's ENU world: a level start, then tilts up
+    to ~30 deg and any heading."""
+    rng = np.random.default_rng(seed)
+    out = []
+    for k in range(n):
+        yaw = rng.uniform(-math.pi, math.pi)
+        tilt = (0.0, 0.0) if (k == 0 and level_start) else rng.uniform(-0.5, 0.5, 2)
+        R = Rotation.from_euler("ZYX", [yaw, tilt[0], tilt[1]]).as_matrix()
+        out.append(T(R, rng.uniform(-20, 20, 3) + [0, 0, 10]))
+    return out
+
+
+def sensor_in_base(st, frame):
+    R, t = st.frame_offset(MODEL.read_text(), frame)   # base = identity: relative to base_link
+    return T(R, t)
+
+
+def check_against_gzbridge(sp, out_pos, out_q, poses_enu):
+    """out_* (converter, FRD world E) vs GZBridge(poses) (NED): one constant
+    transform E -> NED, heading only."""
+    ned = [gzbridge(P[:3, 3], np.r_[Rotation.from_matrix(P[:3, :3]).as_quat()[[3, 0, 1, 2]]]) for P in poses_enu]
+    R0 = wxyz_to_R(ned[0][1]) @ wxyz_to_R(out_q[0]).T        # R_N_E from the first sample
+    t0 = ned[0][0] - R0 @ out_pos[0]
+    assert np.allclose(R0[2], [0, 0, 1], atol=1e-6), "E and NED differ by more than a heading"
+    for (pn, qn), p, q in zip(ned, out_pos, out_q):
+        assert np.allclose(R0 @ p + t0, pn, atol=1e-4)
+        assert np.allclose(R0 @ wxyz_to_R(q), wxyz_to_R(qn), atol=1e-4)
+        assert abs(np.linalg.norm(q) - 1) < 1e-6 and q[0] >= 0
+    return R0, t0
+
+
+def test_gzbridge_copy_is_what_px4_does_for_a_known_pose():
+    # facing north (ENU yaw +90 deg), level: NED yaw 0, i.e. q = identity
+    q = np.r_[Rotation.from_euler("z", 90, degrees=True).as_quat()[[3, 0, 1, 2]]]
+    p, qn = gzbridge(np.array([1.0, 2.0, 3.0]), q)
+    assert np.allclose(p, [2, 1, -3]) and np.allclose(np.abs(qn), [1, 0, 0, 0], atol=1e-4)
+
+
+def test_inertial_pose_matches_gzbridge_up_to_a_heading(sp, st):
+    # stereo_inertial: the node gives T_w_imu, w gravity aligned and z up
+    # (ORB-SLAM3 after IMU initialisation); take w = Gazebo's ENU
+    Tbs = sensor_in_base(st, "imu")
+    flight = random_flight(30, 1)
+    conv = sp.Converter(world="flu", T_base_sensor=Tbs)
+    outs = [conv.convert(P @ Tbs) for P in flight]
+    R0, _ = check_against_gzbridge(sp, [o[0] for o in outs], [o[1] for o in outs], flight)
+    assert np.allclose(R0, [[0, -1, 0], [1, 0, 0], [0, 0, 1]], atol=1e-6)   # x_E = east: w's x
+
+
+def test_stereo_pose_matches_gzbridge_up_to_a_heading(sp, st):
+    # stereo: the node gives T_w_cam0 (optical), w = the first camera frame;
+    # E is the first body FRD frame, so a level start leaves only a heading
+    Tbs = sensor_in_base(st, "cam0")
+    flight = random_flight(30, 2)
+    Tws0 = flight[0] @ Tbs
+    conv = sp.Converter(world="sensor0", T_base_sensor=Tbs)
+    outs = [conv.convert(np.linalg.inv(Tws0) @ P @ Tbs) for P in flight]
+    _, t0 = check_against_gzbridge(sp, [o[0] for o in outs], [o[1] for o in outs], flight)
+    assert np.allclose(outs[0][0], 0, atol=1e-9) and np.allclose(outs[0][1], [1, 0, 0, 0], atol=1e-9)
+    assert np.allclose(t0, gzbridge(flight[0][:3, 3], [1, 0, 0, 0])[0], atol=1e-4)   # E's origin: base_link at the start
+
+
+def test_a_tilted_start_is_a_tilted_frd_frame(sp, st):
+    # the converter does not pretend: E inherits the start attitude; EKF2's
+    # attitude error filter (ev_control.cpp) takes the whole rotation
+    Tbs = sensor_in_base(st, "cam0")
+    flight = random_flight(5, 3, level_start=False)
+    conv = sp.Converter(world="sensor0", T_base_sensor=Tbs)
+    outs = [conv.convert(np.linalg.inv(flight[0] @ Tbs) @ P @ Tbs) for P in flight]
+    ned = [gzbridge(P[:3, 3], np.r_[Rotation.from_matrix(P[:3, :3]).as_quat()[[3, 0, 1, 2]]]) for P in flight]
+    R0 = wxyz_to_R(ned[0][1]) @ wxyz_to_R(outs[0][1]).T
+    assert not np.allclose(R0[2], [0, 0, 1], atol=1e-3)
+    for (pn, qn), (p, q) in zip(ned, outs):
+        assert np.allclose(R0 @ wxyz_to_R(q), wxyz_to_R(qn), atol=1e-4)
+
+
+def test_message_fields(sp):
+    conv = sp.Converter(world="flu", T_base_sensor=np.eye(4))
+    m = conv.message(stamp_ns=12_345_678_901, frame_id="orbslam3_world/0", T_world_sensor=np.eye(4))
+    assert m["timestamp"] == 0                    # PX4 stamps it on arrival (ucdr template)
+    assert m["timestamp_sample"] == 12_345_678    # us, the image's time: floor, never in the future
+    assert m["pose_frame"] == sp.POSE_FRAME_FRD == 2
+    assert m["velocity_frame"] == 0 and all(math.isnan(v) for v in m["velocity"])
+    assert all(math.isnan(v) for v in m["angular_velocity"])
+    for k in ("position_variance", "orientation_variance", "velocity_variance"):
+        assert all(math.isnan(v) for v in m[k])   # not estimated: EKF2 uses its parameters
+    assert m["reset_counter"] == 0 and m["quality"] == 0
+    assert np.allclose(m["q"], [1, 0, 0, 0]) and np.allclose(m["position"], 0)
+
+
+def test_reset_counter_follows_the_world_epoch(sp):
+    conv = sp.Converter(world="flu", T_base_sensor=np.eye(4))
+    ids = ["orbslam3_world/0"] * 3 + ["orbslam3_world/1"] * 2 + ["orbslam3_world/3"]
+    got = [conv.message(1000 * k, f, np.eye(4))["reset_counter"] for k, f in enumerate(ids)]
+    assert got == [0, 0, 0, 1, 1, 2]
+    assert conv.resets == [{"stamp_ns": 3000, "frame_id": "orbslam3_world/1", "reset_counter": 1},
+                           {"stamp_ns": 5000, "frame_id": "orbslam3_world/3", "reset_counter": 2}]
+    conv.reset_counter = 255
+    assert conv.message(9000, "orbslam3_world/4", np.eye(4))["reset_counter"] == 0   # uint8
+
+
+def test_a_frame_id_without_an_epoch_is_refused(sp):
+    # without the node's world_frame_epochs a world change cannot be seen;
+    # sending EKF2 such a stream would hide every jump (G16)
+    conv = sp.Converter(world="flu", T_base_sensor=np.eye(4))
+    with pytest.raises(sp.Fail):
+        conv.message(0, "orbslam3_world", np.eye(4))
+
+
+def test_sensor_frames_from_the_model(sp, st):
+    for mode, frame, world in (("stereo", "cam0", "sensor0"), ("stereo_inertial", "imu", "flu")):
+        c = sp.Converter.for_mode(mode, MODEL)
+        assert c.world == world
+        assert np.allclose(c.T_base_sensor, sensor_in_base(st, frame))
+    with pytest.raises(sp.Fail):
+        sp.Converter.for_mode("mono", MODEL)
+
+
+def test_usage(sp):
+    r = run(["python3", TOOL, "--mode", "nope"])
+    assert r.returncode == 2
+    r = run(["python3", TOOL, "--help"])
+    assert r.returncode == 0 and "vehicle_visual_odometry" in r.stdout
+
+
+# ---- the node's world epochs and the converter, over ROS 2 ----
+ROS2 = REPO / "third_party" / "opt" / "ros2" / "setup.bash"
+PX4_MSGS = REPO / "build" / "ros2" / "px4_msgs" / "install" / "share" / "px4_msgs" / "local_setup.bash"
+have_ros = ROS2.exists() and PX4_MSGS.exists()
+
+LISTENER = r'''
+import json, sys, rclpy
+from rclpy.node import Node
+from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy, DurabilityPolicy
+from px4_msgs.msg import VehicleOdometry
+out = open(sys.argv[1], "w")
+rclpy.init()
+n = Node("listener")
+qos = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT, durability=DurabilityPolicy.VOLATILE,
+                 history=HistoryPolicy.KEEP_LAST, depth=100)   # PX4's reader (uxrce_dds_client/utilities.hpp)
+def cb(m):
+    out.write(json.dumps({"ts": m.timestamp, "tss": m.timestamp_sample, "rc": m.reset_counter,
+                          "p": [float(v) for v in m.position], "q": [float(v) for v in m.q],
+                          "pf": m.pose_frame}) + "\n"); out.flush()
+n.create_subscription(VehicleOdometry, "/fmu/in/vehicle_visual_odometry", cb, qos)
+open(sys.argv[2], "w").close()
+try:
+    rclpy.spin(n)
+except Exception:
+    pass
+'''
+
+
+@pytest.mark.skipif(not have_ros, reason="needs ROS 2 and px4_msgs (setup_third_party.sh ros2, build_px4_msgs.sh)")
+def test_live_chain_with_the_fake_engine(tmp_path, sp, st):
+    """fake_slam_node (world_frame_epochs, a map change at frame 20) <- the
+    step-16 test bag; slam_to_px4.py; a listener with PX4's QoS. Every pose
+    arrives once, stamped with its image, the reset counter steps exactly at
+    the map change, and the pose is the fake's, converted."""
+    t16 = load("t16", REPO / "tests" / "test_run_ros2_sim_replay.py")
+    b = tmp_path / "build"
+    r = run(["bash", SCRIPTS / "build_ros2_pkgs.sh", "--fake-only", "--build-dir", b], timeout=900)
+    assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
+    img_t = t16.write_bag(tmp_path / "bag")
+    dom = str(40 + os.getpid() % 50)
+    env = dict(os.environ, ROS_DOMAIN_ID=dom, ROS_LOG_DIR=str(tmp_path / "roslog"),
+               LEARN_SLAM_FAKE_MAP_CHANGE="20")
+    sh = lambda cmd: ["bash", "-c", f"source {SCRIPTS / 'px4_env.sh'} && exec {cmd}"]
+    (tmp_path / "listener.py").write_text(LISTENER)
+    procs = []
+    try:
+        procs.append(subprocess.Popen(sh(f"python3 {tmp_path / 'listener.py'} {tmp_path / 'got.jsonl'} {tmp_path / 'l.ready'}"),
+                                      env=env, start_new_session=True))
+        procs.append(subprocess.Popen(sh(
+            f"python3 {TOOL} --mode stereo --model-sdf {MODEL} --ready-file {tmp_path / 'c.ready'} "
+            f"--stats {tmp_path / 'conv.json'} --csv {tmp_path / 'sent.csv'}"), env=env, start_new_session=True,
+            stdout=open(tmp_path / "conv.log", "w"), stderr=subprocess.STDOUT))
+        procs.append(subprocess.Popen(sh(
+            f"{b / 'fake_slam_node'} --ros-args -p mode:=stereo -p vocabulary:=x -p settings:=x "
+            f"-p idle_exit_s:=2.0 -p world_frame_epochs:=true -p ready_file:={tmp_path / 'n.ready'} "
+            f"-p stats_file:={tmp_path / 'node.json'} -p cam0_topic:=/stereo/left/image_raw "
+            f"-p cam1_topic:=/stereo/right/image_raw -p imu_topic:=/stereo/imu"), env=env, start_new_session=True,
+            stdout=open(tmp_path / "node.log", "w"), stderr=subprocess.STDOUT))
+        for f in ("l.ready", "c.ready", "n.ready"):
+            for _ in range(240):
+                if (tmp_path / f).exists():
+                    break
+                time.sleep(0.25)
+            assert (tmp_path / f).exists(), f + "\n" + (tmp_path / "conv.log").read_text()[-2000:]
+        time.sleep(1.0)
+        play = subprocess.run(sh(f"ros2 bag play {tmp_path / 'bag'} --topics /stereo/left/image_raw "
+                                 "/stereo/right/image_raw /stereo/imu --delay 3 --disable-keyboard-controls"),
+                              env=env, capture_output=True, text=True, timeout=120)
+        assert play.returncode == 0, play.stderr[-2000:]
+        procs[2].wait(timeout=60)     # the node's idle exit
+        time.sleep(1.5)
+    finally:
+        for p in procs:
+            if p.poll() is None:
+                os.killpg(p.pid, 2)
+        for p in procs:
+            try:
+                p.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                os.killpg(p.pid, 9)
+    node = json.loads((tmp_path / "node.json").read_text())
+    assert node["rx_cam0"] == len(img_t), node
+    got = [json.loads(l) for l in (tmp_path / "got.jsonl").read_text().splitlines()]
+    assert node["odom_published"] == len(img_t) - 2 == len(got)          # fake: frames 0, 1 not initialised
+    assert [g["tss"] for g in got] == [t // 1000 for t in img_t[2:]]
+    assert all(g["ts"] == 0 and g["pf"] == 2 for g in got)              # 0: PX4 stamps it on arrival
+    rc = [g["rc"] for g in got]
+    k = rc.index(1)
+    assert rc == [0] * k + [1] * (len(rc) - k) and img_t[2 + k] == img_t[20]
+    conv = json.loads((tmp_path / "conv.json").read_text())
+    assert conv["received"] == conv["sent"] == len(got) and conv["resets"][0]["stamp_ns"] == img_t[20]
+    # the converted pose: the fake's T_w_c after the change (fake_engine.cpp), world = its first frame
+    Tbs = sensor_in_base(st, "cam0")
+    c = sp.Converter(world="sensor0", T_base_sensor=Tbs)
+    s = lambda t: (t - img_t[0]) / 1e9
+    for g, t in zip(got[k:], img_t[2 + k:]):
+        p, q = c.convert(t16.T_w_c(s(t)))
+        assert np.allclose(g["p"], p, atol=1e-5) and np.allclose(g["q"], q, atol=1e-5)

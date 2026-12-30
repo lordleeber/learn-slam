@@ -2048,3 +2048,117 @@ ATE 是 SE(3)、5 次的中位數（最小～最大），單位 m。
 - 節點少收的 21 幀的原因（推論是剛起時的 DDS 配對），沒有驗證；daemon 版 `ros2 topic info` 把訂閱數印成 0 的原因沒查。
 - ORB-SLAM3 存空軌跡時當掉沒有修（只在沒有任何關鍵幀時發生）。
 - 工作站上的數字還沒量；`docs/step16.html` 的渲染沒有人眼看過。
+
+## step-17：SLAM 位姿送進 EKF2，GPS 與外部視覺並存（2026-12-30）
+
+**機器**：雲端 Ubuntu 24.04 容器，4 個邏輯核心、沒有 GPU。**這一段的容器換過主機**：CPU 從 step-16 的 Intel Xeon @ 2.10GHz 換成 @ 2.60GHz（有 AVX-512）。換了之後第一次跑 Gazebo 就 `Illegal instruction`（算圖執行緒）：`~/.cache/mesa_shader_cache` 是舊主機的 llvmpipe 編出來的機器碼。把它移開（`/tmp/mesa_shader_cache.old-host`）後正常。PX4 v1.17.0、ROS 2 Jazzy、ORB-SLAM3 v1.0、step-16 的世界與設定檔。本段數字都在 `step-17` 分支上量。證據在 `/mnt/project-files/learn-slam/step17-evidence/`（不進 repo）。沒有裝新的套件、沒有改白名單。
+
+### 1. 讀 PX4 v1.17.0 之後的決定
+
+| 問題 | 讀到的 | 決定 |
+|---|---|---|
+| `pose_frame`（G15） | FRD 的定義是「和真北差一個固定、任意的航向，z 朝下」；FRD 時 `ev_pos_control.cpp` 用姿態誤差濾波器（`ev_control.cpp`：`q_ekf · q_ev⁻¹`，`AlphaFilter`，時間常數 10 s）把位置轉進 EKF 的座標，NED 時直接用 | FRD：SLAM 的世界沒有北 |
+| 時間戳（G8） | PX4 SITL 的時鐘被 `GZBridge::clockCallback` 設成 Gazebo 的模擬時間；uXRCE-DDS 收進來的 `timestamp_sample` 會減掉 agent 牆鐘的偏移、再和現在取小（`Tools/msg/templates/ucdr/msg.h.em`），0 則填現在；EKF2 用 `timestamp_sample − EKF2_EV_DELAY − dt/2`（`estimator_interface.cpp`），延遲視窗 `EKF2_DELAY_MAX` 預設 200 ms | `timestamp_sample`＝影像時間戳（Gazebo 時間），`UXRCE_DDS_SYNCT 0`（即時倍率 0.4 時牆鐘偏移一直在變），`EKF2_EV_DELAY 0`，`timestamp` 填 0 |
+| 換世界的跳動（G16） | `reset_counter` 變了就是 `ev_reset`：GPS 融合時重設視覺位置偏差（`_ev_pos_b_est.setBias`），沒有 GPS 時把 EKF 位置重設到視覺；姿態誤差濾波器也重設 | 節點加 `world_frame_epochs`（frame_id 尾巴 `/n`，每次 patch 0005 的計數變就加 1），轉換節點跟著把 `reset_counter` 加 1；不丟掉 IMU 初始化前的位姿 |
+| 要融合什麼 | GPS 融合時，`ev_yaw_control.cpp` 不接受非 NED 的 yaw；`velocity_frame` 不是 NED／FRD／BODY_FRD 時整筆丟掉（`ev_control.cpp` 的 `default: return`）；GPS 融合時視覺位置的變異數下限是 `EKF2_GPS_P_NOISE²`（0.5 m） | `EKF2_EV_CTRL 3`（水平＋垂直位置）；速度 NaN、`velocity_frame` UNKNOWN（EKF2 用預設 BODY_FRD，速度 NaN 不用）；變異數 NaN（`EKF2_EV_NOISE_MD 1` 用參數） |
+| 其他參數 | `EKF2_HGT_REF` step-5 是 3（視覺），GPS 開著時用 PX4 預設 1（GNSS）；`vehicle_visual_odometry` 只在 SDLOG_PROFILE 的 estimator replay（bit 1）或視覺（bit 7）裡（`logged_topics.cpp`） | `scripts/px4_ev_slam.params`：`EKF2_EV_CTRL 3`、`EKF2_HGT_REF 1`、`UXRCE_DDS_SYNCT 0`、`SDLOG_PROFILE 3`；其餘照 step-5 的 `px4_ev.params`（`--gps on`：`EKF2_GPS_CTRL 7`） |
+
+換算（`tools/slam_to_px4.py`）：`T_E_F = T_W_E⁻¹ · T_W_S · T_B_S⁻¹ · T_B_F`，S 是 SLAM 回報的感測器（雙目＝左相機光學座標、雙目＋IMU＝`stereo_link` 上的 IMU），T_B_S 從模型檔讀（`tools/sim_truth.py`，和 step-16 的真值同一份），F 是 base_link 的 FRD。雙目的 E＝第一幀時的機體 FRD（ORB-SLAM3 雙目的世界是第一台相機）；雙目＋IMU 的 E＝ORB-SLAM3 的世界 y、z 反向（IMU 初始化後重力對齊、z 朝上）。測試的期望值從 GZBridge 的 `odometryCallback`／`rotateQuaternion` 抄（`tests/test_slam_to_px4.py`）：隨機 30 個傾斜到 30° 的位姿，轉換後和 GZBridge 的 NED 只差一個固定的純航向旋轉，誤差 < 1e-4。
+
+### 2. 怎麼量
+
+- `scripts/run_sitl_gps_square.sh --world arena --slam MODE --ev --runs 5`：step-16 的即時 SLAM，加上 `tools/slam_to_px4.py`（節點之後、模擬器之前起好），PX4 帶 `px4_params_ev.sh --gps on --slam` 的參數開機、每個值讀回。三批：雙目＋IMU（`out/s17_ev_si`）、雙目（`out/s17_ev_st`）、雙目＋IMU 但 `--ev-ctrl 0`（不融合，其餘全同，`out/s17_ctrl`），每批 5 次，15/15 成功、沒有殘留程序。
+- `tools/sitl_slam_ev_report.py <batch>`：全部從 PX4 的 ULog（PX4 時鐘＝Gazebo 時鐘），視窗是離地到開始降落（約 15 s）。真值：`vehicle_local_position_groundtruth` 是模型座標，用 `vehicle_attitude_groundtruth` 加模型檔的 0.24 m 移到 base_link（EKF、GPS 天線、轉換節點都是 base_link）。這和 step-4、step-5 的真值不同，所以 EKF 誤差要和同一批條件的對照組比，不要和 step-4、5 的數字比。
+
+### 3. 融合有沒有發生（驗收 1）
+
+| | 雙目＋IMU 融合 | 雙目融合 | 不融合（對照） |
+|---|---|---|---|
+| `cs_ev_pos` 為真的時間比例（視窗內） | 5 次都 1.000 | 5 次都 1.000 | 5 次都 0 |
+| `cs_gnss_pos` | 1.000 | 1.000 | 1.000 |
+| 視覺位置 innovation 中位數 | 0.037 m（0.027～0.072） | 0.278 m（0.222～0.289） | — |
+| innovation p95 | 0.110 m（0.086～0.126） | 0.460 m（0.380～0.499） | — |
+| innovation 最大 | 5.3 m（0.98～26.0） | 0.55 m（0.43～1.10） | — |
+| 拿掉 `reset_counter` 變的那幾筆後最大 | 0.148 m（0.129～0.167） | 同上 | — |
+| test ratio 最大（拿掉重設筆） | 0.003 | 0.044 | — |
+| fused／rejected | 98.4%／0.3%（被拒的都是重設筆） | 100%／0% | — |
+| 視覺高度 innovation 中位數 | 0.022 m | 0.012 m | — |
+
+括號是 5 次各自的值的最小～最大，前面是 5 次的中位數。`estimator_aid_src_ev_pos` 在 SDLOG_PROFILE 3 下是全速記錄（每次約 300 筆在視窗內）。
+
+- 雙目＋IMU 的大 innovation（0.5 m 以上的 11 筆）全部落在 `reset_counter` 變的那一筆（相差 4 ms，EKF2 把樣本時間往前挪 dt/2）：那一筆的 innovation 是重設偏差之前算的，接著就走重設的路，沒有當成移動融合。重設前後 0.5 s，EKF 水平誤差的變化最大 0.043 m（0.021～0.081）；不融合的對照組同一個量是 0.038 m（0.030～0.067），也就是看不出跳動。
+- test ratio 很小，是因為 GPS 融合時視覺的變異數被墊到 0.5 m²（§1）。
+
+### 4. 視覺輸入在 PX4 那一端
+
+| | 雙目＋IMU | 雙目 | 對照 |
+|---|---|---|---|
+| 延遲中位數／p95（`timestamp − timestamp_sample`，PX4 時鐘） | 100／108 ms | 96／104 ms | 100／108 ms |
+| 換世界（`reset_counter` 變） | 5～6 次 | 0 次 | 5～6 次 |
+| 轉換節點收到＝送出 | 15 次都相等，refused 0 | | |
+| ULog 涵蓋的期間內 PX4 沒收到的 | 0 | 4 次 0、1 次 2 筆（共 670） | 0 |
+
+- 延遲和 step-16 的即時模式（模擬時間 90～96 ms）一致，在 EKF2 的 200 ms 視窗內：時間戳這條路是通的（G8）。另一個檢查：在最長的世界段上把視覺位置平移 −100～+100 ms（每 4 ms）對真值，最好的位移 0～+4 ms（中位數 +4 ms 雙目＋IMU、0 ms 雙目），和 step-16 看到的「影像可能比時間戳晚 0～4 ms」一樣。
+- ULog 的頭尾少幾十筆：logger 在第一批視覺樣本之後才開始、在上鎖時停；這不是傳輸掉的。
+
+### 5. GPS、SLAM、真值三方對照（驗收 2）
+
+水平誤差，對 base_link 真值，視窗內。每格是 5 次各自中位數的中位數（最小～最大）。
+
+| | 雙目＋IMU 融合 | 雙目融合 | 不融合（對照） |
+|---|---|---|---|
+| GPS 定位（`vehicle_gps_position`） | 0.034 m（0.025～0.037） | 0.033 m（0.032～0.035） | 0.030 m（0.026～0.035） |
+| SLAM（每個世界段各自 SE(3) 對齊） | 0.077 m（0.063～0.101） | 0.089 m（0.031～0.234） | 0.075 m（0.063～0.106） |
+| EKF 估計（`vehicle_local_position`） | **0.055 m**（0.034～0.085） | **0.302 m**（0.250～0.311） | **0.042 m**（0.026～0.049） |
+| EKF p95 | 0.109 m | 0.432 m | 0.079 m |
+| EKF 最大 | 0.122 m | 0.447 m | 0.101 m |
+
+- Gazebo 的 GPS 幾乎沒有雜訊（0.03 m），比 SLAM 還準。所以在模擬裡，GPS 開著時融合 SLAM 不會讓 EKF 變好：雙目＋IMU 稍微變差（0.042 → 0.055 m），雙目變差很多（→ 0.302 m）。真實的 GPS 誤差是公尺級，這個比較只說明融合的機制，不說明真機上的好壞。
+- 雙目第 5 次的 SLAM 是 0.234 m（ORB-SLAM3 存檔的軌跡 0.785 m，含降落），沒有換世界、每一幀都 OK：和 step-16 的兩次 0.23～0.26 m 一樣是 ORB-SLAM3 多執行緒的變異（G2）。EKF 那一次 0.290 m，和其他 4 次差不多：雙目的 EKF 誤差不是 SLAM 造成的，見 §6。
+- EKF 的垂直誤差三組都約 0.2 m（對照 0.217 m），而 GPS 高度和模型座標的真值差 0.017 m。真值的 `ref_alt`（0.226 m）和 EKF 的原點差這麼多，垂直參考沒有釐清，所以垂直的數字不拿來比較。
+
+### 6. 雙目融合為什麼讓 EKF 變差：EKF2 記住了起飛前的航向誤差
+
+| | 雙目＋IMU 融合 | 雙目融合 | 不融合 |
+|---|---|---|---|
+| EKF 航向誤差：離地時 | 6.06°（5.96～6.18） | 6.08°（6.01～6.24） | 5.92°（5.85～5.98） |
+| EKF 航向誤差：視窗結束時 | −0.03° | 0.78° | −0.03° |
+| 第一筆視覺比離地早 | 0.2～0.4 s | 4.5～5.1 s | （不融合） |
+| EKF2 轉視覺位置用的航向，對真的差（最長世界段） | 0.19°（0.00～1.12） | **4.67°**（3.63～4.74） | — |
+
+- 三組在地上時 EKF 的航向都錯約 6°（磁力計對準；原因沒查），飛起來後靠 GPS 修正，視窗結束時都在 1° 內。
+- EKF2 轉 FRD 視覺位置用的旋轉，是 `q_ekf · q_ev⁻¹` 經過低通濾波，濾波器在視覺開始或 `reset_counter` 變時重設成當下的值。工具從 `estimator_aid_src_ev_pos` 的 observation 加上 `estimator_ev_pos_bias` 還原 EKF2 實際用的航向，和視覺位置對真值 SE(3) 對齊的航向比。
+  - 雙目：視覺在地上就開始送，濾波器重設時記下了 EKF 錯 6° 的航向；之後一直沒有重設，濾波器跟得很慢，飛完還錯 3.6～4.7°。在 20 m 的方形上，4.7° 就是 1 m 以上的位置不一致，偏差估計器和 GPS 拉扯，EKF 誤差 0.30 m，EKF 自己的航向也被拉偏到 0.8°。
+  - 雙目＋IMU：離地時才開始追蹤，飛行中又換 5～6 次世界，每次都重設濾波器；最後一次重設時 EKF 的航向已經修好，所以只錯 0.19°。
+- 推論（沒有另外驗證）：濾波器的係數用 EKF 的週期（10 ms）算，但只在每筆視覺（50 ms）更新一次，實際時間常數約 50 s，不是 10 s；觀察到的修正速度（18 s 只修 1°）和這個一致。
+- 給 step-18 的意思：關掉 GPS 之後，EKF 的航向只剩視覺，起飛前的航向誤差會跟著留下來。可以考慮的做法：EKF 航向收斂之後才開始送（或送一次 `reset_counter`）、用雙目＋IMU、或改成 NED（自己對準北）。還沒有試。
+
+### 7. 測試
+
+先紅後綠（證據 `01`～`14`）：`tests/test_slam_to_px4.py` 的換算（對 GZBridge）、欄位、`reset_counter`（`01`、`03`）與節點＋轉換節點的整條 ROS 2 鏈（假引擎，`02`、`03`）；`tests/test_px4_params_ev.py` 的 `--slam`（`04`、`05`）；`tests/test_sitl_slam_ev_report.py`（`07`、`08`；航向 `09`、`10`；拿掉重設筆 `11`、`12`；傳輸 `13`、`14`）。`tests/test_run_sitl_gps_square.py` 加了 `--ev`、`--ev-ctrl` 的用法錯誤（這幾條在加選項前也會因為「不認得的參數」而過，不算紅過）。
+
+### 踩坑（原本以為 → 實際）
+
+- **`velocity_frame` 填 UNKNOWN 沒差** → 速度沒給時 EKF2 確實略過速度，但 `vel_frame` 如果是 EKF2 不認得的值，`controlExternalVisionFusion` 整筆 return，位置也不融合。uORB 轉進來的 UNKNOWN 會留在預設的 BODY_FRD，所以這裡沒事；自己組 `extVisionSample` 的人要注意。
+- **uXRCE-DDS 的時間同步一定要開** → 模擬時間比牆鐘慢時，同步反而把模擬時間的時間戳換錯；lockstep SITL 送 Gazebo 時間要關掉。
+- **`frame_id` 不變就沒有換世界** → ORB-SLAM3 換世界時 frame_id 一直是 `orbslam3_world`，轉換節點分不出來；所以節點把世界編號寫進去，沒有編號的轉換節點直接拒收。
+- **ULog 的真值就是 base_link** → 是模型座標（step-16 的 0.24 m）；GPS 天線在 base_link 上。
+- **融合視覺一定讓 EKF 變好** → GPS 很準時不會，而且視覺在 EKF 航向還沒收斂前開始送，航向誤差會被記住（§6）。
+- **容器換主機不影響** → 舊主機的 Mesa 著色器快取讓 Gazebo `Illegal instruction`。
+- **模擬器起不來時節點會自己結束** → 節點從沒收到東西，沒有「最後一筆」可以算閒置；腳本等完整個 `--timeout`。改成起不來時 10 s 就停。
+
+### 驗收（ROADMAP step-17）
+
+| 標準 | 結果 |
+|---|---|
+| `estimator_status_flags.cs_ev_pos` 為真，ulog 的外部視覺 innovation 統計記入基線 | 融合的 10 次在離地到開始降落之間 `cs_ev_pos` 都 100% 為真；innovation 統計 §3 |
+| GPS 與外部視覺並存時，GPS、SLAM、Gazebo 真值三方對照記入基線（G12） | §5、§6：GPS 0.03 m、SLAM 0.08～0.09 m、EKF 不融合 0.042 m、融合雙目＋IMU 0.055 m、融合雙目 0.302 m |
+
+### 沒驗到的
+
+- 只有 Gazebo 的 GPS（幾乎沒有雜訊）；真實 GPS 的誤差下，融合 SLAM 的好處沒有量。
+- EKF 起飛前 6° 航向誤差的原因（磁力計、磁偏角模型）沒查；§6 的「實際時間常數約 50 s」是讀碼推論。
+- 雙目＋IMU 在 IMU 初始化前約 2 s 的那段，E 不是 z 朝下（違反 FRD 的定義），EKF2 靠完整的姿態誤差照樣轉對；沒有試丟掉這段的差別。
+- EKF 垂直誤差約 0.2 m 的來源（真值與 EKF 的高度原點）沒釐清。
+- 沒有 GPU，即時倍率約 0.4；真的即時下的延遲沒量。只有一條航線、一個世界。
+- 工作站上的數字還沒量；`docs/step17.html` 的渲染沒有人眼看過。

@@ -16,6 +16,10 @@
 //                        (EuRoC: mid-exposure, sensor clock), NOT the time
 //                        it was computed;
 //     header.frame_id  = world_frame (default "orbslam3_world"): ORB-SLAM3's
+//                        map frame; with world_frame_epochs true (step-17)
+//                        world_frame + "/<n>", n counting the world changes
+//                        below (0 until the first), so that a consumer such
+//                        as tools/slam_to_px4.py can tell a jump from motion;
 //                        map frame, see engine.hpp for how it is defined;
 //     child_frame_id   = the frame whose pose it is:
 //                        mono "cam0" (T_w_c0), stereo "cam0_rect" (T_w_r1,
@@ -89,6 +93,7 @@ class EurocSlamNode : public rclcpp::Node {
     const std::string ready_file = declare_parameter<std::string>("ready_file", "");
     idle_exit_s_ = declare_parameter<double>("idle_exit_s", 0.0);
     world_frame_ = declare_parameter<std::string>("world_frame", "orbslam3_world");
+    world_frame_epochs_ = declare_parameter<bool>("world_frame_epochs", false);
     const std::string cam0 = declare_parameter<std::string>("cam0_topic", "/cam0/image_raw");
     const std::string cam1 = declare_parameter<std::string>("cam1_topic", "/cam1/image_raw");
     const std::string imu = declare_parameter<std::string>("imu_topic", "/imu0");
@@ -253,11 +258,14 @@ class EurocSlamNode : public rclcpp::Node {
         imu_per_frame_.push_back(window.size());
         if (o.map_changed) map_changes_.push_back({processed_ - 1, to_ns(f.stamp)});
       }
+      // counted for every frame, OK or not: the next published pose is in the new world
+      if (o.map_changed) ++world_epoch_;
       if (o.state != kOk) continue;
       const Eigen::Isometry3d T = is_inertial(mode_) ? o.T_w_b : o.T_c_w.inverse();
       nav_msgs::msg::Odometry msg;
       msg.header.stamp = f.stamp;
-      msg.header.frame_id = world_frame_;
+      msg.header.frame_id =
+          world_frame_epochs_ ? world_frame_ + "/" + std::to_string(world_epoch_) : world_frame_;
       msg.child_frame_id = child_frame_;
       const Eigen::Quaterniond q(T.linear());
       msg.pose.pose.position.x = T.translation().x();
@@ -310,6 +318,8 @@ class EurocSlamNode : public rclcpp::Node {
 
   Mode mode_;
   std::string mode_name_, out_dir_, stats_file_, world_frame_, child_frame_;
+  bool world_frame_epochs_ = false;
+  unsigned long world_epoch_ = 0;   // worker thread only
   double idle_exit_s_ = 0.0;
   std::unique_ptr<Engine> engine_;
   rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr pub_;

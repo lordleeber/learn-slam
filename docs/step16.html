@@ -118,7 +118,7 @@ summary{cursor:pointer;font-weight:600}
 </head>
 <body>
 <div class="wrap">
-<nav class="book"><a href="index.html">↑ 目錄</a><a href="step15.html">← Step 15</a><span class="off">Step 17（還沒寫）→</span></nav>
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step15.html">← Step 15</a><a href="step17.html">Step 17 →</a></nav>
 
 <span class="badge">Step 16</span>
 <h1>Gazebo 影像餵 ORB-SLAM3：先讓模擬世界有東西可看</h1>
@@ -598,7 +598,7 @@ test_sim_slam_eval.py::test_frames_auto_skips_a_cut_off_last_image_row PASSED</p
 <details><summary>4. 為什麼真值要內插到影像的時刻？</summary><p>真值每 12 ms 一筆，最近的一筆可能差 6 ms；飛 10 m/s 時就是 6 cm 的假誤差。</p></details>
 <details><summary>5. 即時模式的延遲為什麼要用模擬時間？</summary><p>這台機器的即時倍率約 0.4，牆鐘的 100 ms 不等於模擬裡的 100 ms；PX4 在 lockstep 下用的是模擬時間，step-17 要用的是那個數字。</p></details>
 
-<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step15.html">← Step 15</a><span class="off">Step 17（還沒寫）→</span></nav>
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step15.html">← Step 15</a><a href="step17.html">Step 17 →</a></nav>
 </div>
 <script>
 // Line numbers for source excerpts: line i of an excerpt shows (data-start + i),
