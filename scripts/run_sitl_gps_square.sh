@@ -149,6 +149,7 @@ if [[ -n $HSYNC ]]; then
     [[ $HSYNC =~ $num ]] || usage "--ev-heading-sync must be a number of degrees >= 0"
 fi
 HSYNC=${HSYNC:-2}
+SQ_SPANS=()
 for q in "${SQUARES[@]}"; do
     [[ -n $HOLD ]] || usage "--hold-square needs --hold"
     IFS=: read -r qa ql qs qx <<< "$q"
@@ -157,6 +158,12 @@ for q in "${SQUARES[@]}"; do
         || usage "--hold-square must be AT:LEG:STICK (AT >= 0 s, LEG > 0 s, 0 < |STICK| <= 1)"
     awk -v a="$qa" -v l="$ql" -v h="$HOLD" 'BEGIN { exit !(a + 4 * l + 6 <= h) }' \
         || usage "--hold-square $q ends after the hold ($HOLD s): a square takes AT + 4 LEG + 6 s"
+    for p in "${SQ_SPANS[@]}"; do   # review: overlapping squares failed only once the sim was up
+        awk -v a="$qa" -v e="$(awk -v a="$qa" -v l="$ql" 'BEGIN { print a + 4 * l + 6 }')" -v s="$p" \
+            'BEGIN { split(s, b, ":"); exit !(e <= b[1] || a >= b[2]) }' \
+            || usage "--hold-square $q overlaps another square (each takes [AT, AT + 4 LEG + 6) s)"
+    done
+    SQ_SPANS+=("$qa:$(awk -v a="$qa" -v l="$ql" 'BEGIN { print a + 4 * l + 6 }')")
 done
 for f in "${EV_FAULTS[@]}"; do
     (( EV )) || usage "--ev-fault needs --ev (the fault is injected by tools/slam_to_px4.py)"

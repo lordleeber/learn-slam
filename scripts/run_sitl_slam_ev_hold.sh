@@ -29,7 +29,8 @@
 #                 drop=AT:DUR; see run_sitl_gps_square.sh), repeatable
 #   --square AT:LEG:STICK  step-21: passed on as --hold-square, a small stick
 #                 square AT s into the hold (the hold includes --settle: AT
-#                 below it moves with GPS, above it on the SLAM alone)
+#                 below it moves with GPS, above it on the SLAM alone; the
+#                 report's verdict then reads "moved after the GPS cut")
 #   --print-command  print the run_sitl_gps_square.sh command and exit
 # Env, exit codes: as scripts/run_sitl_gps_square.sh.
 set -euo pipefail

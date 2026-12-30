@@ -181,6 +181,24 @@ def test_verdict_needs_every_run_and_the_full_hold(rp):
     assert rp.batch_verdict([good] * 4 + [big], 0.5, hold_s=60)["below"] is False
 
 
+def test_a_flight_that_moved_after_the_cut_is_no_hold(rp):
+    # review: --square after the GPS cut flies on purpose; its drift is not a hold
+    good = {"drift_truth": {"max": 0.05}, "window_s": 60.1, "left_posctl": None, "moves_after_cut": 0}
+    moved = dict(good, moves_after_cut=4)
+    v = rp.batch_verdict([good] * 4 + [moved], 0.5, hold_s=60)
+    assert v["below"] is False and "moved after the GPS cut" in v["why_not"]
+
+
+def test_moves_after_the_cut_are_counted(rp):
+    events = [{"sim_s": 49.8, "done_sim_s": 49.8, "action": "param set EKF2_GPS_CTRL 0", "rc": 0}]
+    sq = [[40.0, 3.0, 0.3, 0.0], [45.0, 3.0, 0.0, 0.3], [50.0, 3.0, -0.3, 0.0], [55.0, 3.0, 0.0, -0.3]]
+    assert rp.moves_after_cut(sq, events, 19.8) == 4          # the cut 30 s into the hold
+    early = [[2.0, 3.0, 0.3, 0.0], [7.0, 3.0, 0.0, 0.3], [12.0, 3.0, -0.3, 0.0], [17.0, 3.0, 0.0, -0.3]]
+    assert rp.moves_after_cut(early, events, 19.8) == 0       # step-21's warm-up square
+    assert rp.moves_after_cut([[28.0, 3.0, 0.3, 0.0]], events, 19.8) == 1   # ends after it
+    assert rp.moves_after_cut([], events, 19.8) == 0
+
+
 def test_no_before_stretch_when_the_cut_is_at_the_start(rp):
     t = np.linspace(0, 10, 101)
     xy = np.zeros((101, 2))

@@ -280,7 +280,9 @@ class Converter:
         if ts < 0:   # review: a uint64 field; outside handle() it would end the stream
             raise Fail(f"timestamp_sample {ts} us after the time fault: not sent")
         p, q = self.convert(T_world_sensor)
-        if self._heading_sync(stamp_ns * 1e-9, q):
+        # the EKF attitude at the time sent: EKF2 fuses (and captures the
+        # heading) at timestamp_sample, which a time fault shifts (review)
+        if self._heading_sync(ts * 1e-6, q):
             self.reset_counter = (self.reset_counter + 1) % 256
             self.resets.append({"stamp_ns": int(stamp_ns), "frame_id": frame_id,
                                 "reset_counter": self.reset_counter, "reason": "heading"})

@@ -16,6 +16,7 @@ static int failed = 0;
   } while (0)
 
 int main() {
+  using learn_slam::AccelWindow;
   using learn_slam::FeatureHealth;
   {  // enough features: healthy
     FeatureHealth h(10, 1.0);
@@ -70,6 +71,24 @@ int main() {
   {  // exactly the minimum is enough
     FeatureHealth h(10, 1.0);
     for (int k = 0; k < 40; ++k) CHECK(h.update(k * 0.05, 10, true));
+  }
+  {  // review: the at-rest window is the 1 s up to the frame's IMU time
+    AccelWindow w(1.0);
+    for (int k = 0; k <= 400; ++k) w.add(k * 0.005, 0.0, 0.0, -9.81);   // standing, 0 .. 2 s
+    CHECK(w.at_rest(2.0, 0.3));
+    // a jerk after the frame does not count for it
+    for (int k = 1; k <= 40; ++k) w.add(2.0 + k * 0.005, (k % 2) ? 2.0 : -2.0, 0.0, -9.81);
+    CHECK(w.at_rest(2.0, 0.3));
+    CHECK(!w.at_rest(2.2, 0.3));
+    // samples older than the window are dropped
+    w.trim(2.2);
+    CHECK(w.size() <= 202 + 1);
+    CHECK(w.size() >= 200);
+    // too few samples: not at rest
+    AccelWindow e(1.0);
+    CHECK(!e.at_rest(1.0, 0.3));
+    e.add(0.9, 0.0, 0.0, -9.81);
+    CHECK(!e.at_rest(1.0, 0.3));
   }
   if (failed) std::printf("%d check(s) failed\n", failed);
   else std::printf("all checks passed\n");

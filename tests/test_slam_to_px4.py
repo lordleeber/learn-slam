@@ -570,3 +570,17 @@ def test_the_reference_is_taken_when_ekf2_starts_fusing(sp):
     feed(conv, lambda t: 2.0, n=100, t0=8.0)
     assert conv.hs_captured == pytest.approx(2.0)
     assert conv.heading_syncs == []
+
+
+def test_heading_is_compared_at_the_time_sent_under_a_time_fault(sp):
+    # review: with --fault-dt-ms EKF2 fuses (and captures the heading) at the
+    # shifted timestamp_sample, so the EKF attitude is taken there, not at the
+    # image time
+    conv = sp.Converter(world="sensor0", T_base_sensor=np.eye(4), heading_sync_deg=1.0,
+                        fault=sp.Fault(dt_ms=100))
+    for k in range(121):                                  # EKF yaw 10 deg/s, 0 .. 1.2 s
+        t = k * 0.01
+        h = math.radians(10.0 * t) / 2
+        conv.ekf_attitude(t, [math.cos(h), 0.0, 0.0, math.sin(h)])
+    conv.message(int(1.0e9), "orbslam3_world/0", np.eye(4))   # sent with timestamp_sample 1.1 s
+    assert conv.hs_captured == pytest.approx(11.0, abs=0.2)

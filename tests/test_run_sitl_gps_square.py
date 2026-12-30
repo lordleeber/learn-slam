@@ -77,6 +77,8 @@ def go(*args, env=None, timeout=60):
                                   ["--hold", "30", "--hold-square", "5:3:0"],
                                   ["--hold", "30", "--hold-square", "5:3:0.3:1"],
                                   ["--hold", "30", "--hold-square", "20:3:0.3"],   # ends at 38 s
+                                  # review: two squares must not overlap
+                                  ["--hold", "90", "--hold-square", "2:3:0.3", "--hold-square", "10:3:0.3"],
                                   # step-21: --ev-heading-sync needs --ev and a number >= 0
                                   ["--ev-heading-sync", "1"],
                                   ["--ev", "--world", "arena", "--slam", "stereo", "--ev-heading-sync", "-1"],

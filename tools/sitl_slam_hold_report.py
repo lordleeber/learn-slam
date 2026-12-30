@@ -74,6 +74,17 @@ def gps_cut_px4_s(events, node_hold_start, px4_hold_start):
     raise ValueError(f"the flight has no '{GPS_CUT}' event")
 
 
+def moves_after_cut(moves, events, node_hold_start):
+    """How many of flight.json's stick moves ([at_s into the hold, dur_s,
+    pitch, roll], step-21) end after the GPS cut: such a flight moved on
+    purpose on the SLAM alone, so its drift is not a hold (review)."""
+    for e in events:
+        if e.get("action", "").startswith(GPS_CUT):
+            cut = float(e.get("done_sim_s", e["sim_s"])) - node_hold_start
+            return sum(1 for m in moves if m[0] + m[1] > cut)
+    return 0
+
+
 def without_resets(xy, reset_counter, delta_xy):
     """The estimate with its own resets taken out: at each step of the
     (8-bit, wrapping) reset counter, PX4 reports the jump in delta_xy, which
@@ -225,6 +236,8 @@ def batch_verdict(reps, threshold, hold_s=None, slack_s=0.5):
         why.append("left Position mode early")
     if hold_s is not None and any((r.get("window_s") or 0) < hold_s - slack_s for r in ok):
         why.append(f"a window shorter than {hold_s} s")
+    if any(r.get("moves_after_cut") for r in ok):
+        why.append("moved after the GPS cut (--square): not a hold")
     if ok and not v["below"]:
         why.append("drift over the threshold")
     v["below"] = bool(ok) and not why
@@ -256,6 +269,7 @@ def report_run(run_dir):
     rep["hold_px4_s"] = [h0, h1]
     rep["gps_cut_px4_s"] = cut
     rep["window_s"] = round(h1 - cut, 2)
+    rep["moves_after_cut"] = moves_after_cut(flight.get("moves") or [], flight.get("events", []), hw[0])
     # truth at base_link
     tg = gt["timestamp"] * 1e-6
     _, q = sse.interp(tg, att["timestamp"] * 1e-6, np.c_[[sse.col(att, "q", i) for i in range(4)]].T, max_gap_s=1.0)

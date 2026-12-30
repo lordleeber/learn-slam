@@ -22,7 +22,9 @@
 // Copyright: MIT (learn-slam).
 #pragma once
 
+#include <cmath>
 #include <cstddef>
+#include <deque>
 
 namespace learn_slam {
 
@@ -61,6 +63,46 @@ class FeatureHealth {
   bool healthy_ = true, have_low_ = false, have_good_ = false, recovered_ = false;
   double low_since_ = 0.0, good_since_ = 0.0;
   std::size_t spans_ = 0;
+};
+
+// The accelerometer over the last window_s seconds up to a frame's IMU time:
+// at rest while its sample std, sqrt(sum |a_i - mean|^2 / (n - 1)) over the
+// samples in [t_end - window_s, t_end], is under a threshold, as OpenVINS's
+// static initialiser measures a jerk (standing 0.05 m/s^2, PX4's take-off
+// 0.68-0.85, step-20). Samples newer than t_end (the IMU batch of a frame
+// can run past it) do not count; trim() drops those older than the window
+// (review: the engine kept them all before its initialisation).
+class AccelWindow {
+ public:
+  explicit AccelWindow(double window_s) : window_s_(window_s) {}
+
+  void add(double t, double ax, double ay, double az) { s_.push_back({t, ax, ay, az}); }
+  void trim(double t_end) {
+    while (!s_.empty() && s_.front().t < t_end - window_s_) s_.pop_front();
+  }
+  std::size_t size() const { return s_.size(); }
+
+  bool at_rest(double t_end, double threshold) const {
+    double m[3] = {0, 0, 0};
+    std::size_t n = 0;
+    for (const auto& a : s_)
+      if (in(a.t, t_end)) m[0] += a.x, m[1] += a.y, m[2] += a.z, ++n;
+    if (n < 2) return false;
+    for (double& v : m) v /= double(n);
+    double var = 0;
+    for (const auto& a : s_)
+      if (in(a.t, t_end))
+        var += (a.x - m[0]) * (a.x - m[0]) + (a.y - m[1]) * (a.y - m[1]) + (a.z - m[2]) * (a.z - m[2]);
+    return std::sqrt(var / double(n - 1)) < threshold;
+  }
+
+ private:
+  struct S {
+    double t, x, y, z;
+  };
+  bool in(double t, double t_end) const { return t >= t_end - window_s_ && t <= t_end; }
+  double window_s_;
+  std::deque<S> s_;
 };
 
 }  // namespace learn_slam

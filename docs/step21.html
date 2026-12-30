@@ -156,7 +156,7 @@ summary{cursor:pointer;font-weight:600}
 
 <h2 id="s1">1. 時間戳偏移：讓報告說出來</h2>
 <p>step-19 把時間戳往後推 100 ms，PX4 的 uXRCE-DDS 會把「比收到時刻還晚」的 <code>timestamp_sample</code> 截成收到時刻，ULog 裡的延遲就是 0，EKF2 不會抱怨。轉換節點看不到 PX4 什麼時候收到，所以檢查放在報告：算每一次飛行裡延遲 ≤ 0 的比例，超過 10% 就印警告。</p>
-<figure class="code" data-src="tools/sitl_slam_hold_report.py" data-rev="WORKTREE"><figcaption><code>tools/sitl_slam_hold_report.py:189–196</code>（工作目錄）— 延遲 ≤ 0 的比例（被截掉的樣本）</figcaption><pre data-start="189" data-hl="196"><code>def latency_stats(lat_ms):
+<figure class="code" data-src="tools/sitl_slam_hold_report.py" data-rev="WORKTREE"><figcaption><code>tools/sitl_slam_hold_report.py:200–207</code>（工作目錄）— 延遲 ≤ 0 的比例（被截掉的樣本）</figcaption><pre data-start="200" data-hl="207"><code>def latency_stats(lat_ms):
     """PX4-side latency (arrival - timestamp_sample) [ms]: median, min, max
     and the share capped at the arrival (&lt;= 0; step-19)."""
     lat_ms = np.asarray(lat_ms, float)
@@ -189,7 +189,7 @@ PX4 端延遲 [ms]        88                    0                     88
 
 <h2 id="s4">4. 航向：EKF2 記住了起飛前的錯</h2>
 <p>step-17 的問題：模擬裡 EKF 在地上的航向錯約 6°。EKF2 在開始融合視覺的那一刻記住「EKF 姿態 × 視覺姿態⁻¹」的航向差，之後只慢慢跟。雙目在地上就送，所以記住的是錯的。方形航線開始加速後 EKF 自己的航向收斂了，記住的差卻還是錯的，EKF 誤差 0.30 m。</p>
-<p>做法：轉換節點也訂閱 EKF 的姿態和「是否在融合視覺」的旗標，在 EKF2 開始融合時取同一個基準。之後每一幀算航向差；差穩定了（2 秒內變化 ≤ 1°）而且和記住的差超過 2°，就把 <code>reset_counter</code> 加一，EKF2 重新記住。EKF 的姿態要取影像時刻的那一筆，不能用最新的：</p>
+<p>做法：轉換節點也訂閱 EKF 的姿態和「是否在融合視覺」的旗標，在 EKF2 開始融合時取同一個基準。之後每一幀算航向差；差穩定了（2 秒內變化 ≤ 1°）而且和記住的差超過 2°，就把 <code>reset_counter</code> 加一，EKF2 重新記住。EKF 的姿態要取送出的時間戳那一刻（沒有時間故障時就是影像時刻），不能用最新的：</p>
 <figure class="code" data-src="tools/slam_to_px4.py" data-rev="WORKTREE"><figcaption><code>tools/slam_to_px4.py:229–252</code>（工作目錄）— 影像時刻的 EKF 姿態、整個旋轉的航向差、穩定而且差夠大才同步</figcaption><pre data-start="229" data-hl="233,238,247"><code>    def _heading_sync(self, t, q):
         """True when reset_counter should step now (see the module doc)."""
         if not self.hs_deg or self.ekf_fusing is False:
@@ -283,7 +283,7 @@ PX4 端延遲 [ms]        88                    0                     88
 <h2 id="s6">6. OpenVINS 的健康檢查</h2>
 <p>OpenVINS 初始化之後每一幀都給位姿，發散了也照給。先加量測：每幀記下 MSCKF 與 SLAM 的特徵數、位置標準差、速度，飛 2 次。一次著地時 0.7 秒內特徵從 36 掉到 6，OpenVINS 的速度停在 0.7 m/s，真值已經停了，誤差長到 2.7 m。位置標準差在發散時幾乎不變（0.088 → 0.12 m），不能用。</p>
 <p>只看特徵數也不行：step-16 的方形航線在 10 m/s 的轉角特徵只剩 3～8 個、持續 1.2 秒，誤差卻只有 8～15 cm，IMU 帶著濾波器轉過去。所以規則是「特徵少<b>而且</b> IMU 靜止」：</p>
-<figure class="code" data-src="ros2/learn_slam_orbslam3/include/learn_slam_orbslam3/feature_health.hpp" data-rev="WORKTREE"><figcaption><code>ros2/learn_slam_orbslam3/include/learn_slam_orbslam3/feature_health.hpp:33–51</code>（工作目錄）— 少而且靜止持續 low_s 秒才不健康；夠了持續 low_s 秒才恢復</figcaption><pre data-start="33" data-hl="37,41,48"><code>  bool update(double t, std::size_t features, bool at_rest) {
+<figure class="code" data-src="ros2/learn_slam_orbslam3/include/learn_slam_orbslam3/feature_health.hpp" data-rev="WORKTREE"><figcaption><code>ros2/learn_slam_orbslam3/include/learn_slam_orbslam3/feature_health.hpp:35–53</code>（工作目錄）— 少而且靜止持續 low_s 秒才不健康；夠了持續 low_s 秒才恢復</figcaption><pre data-start="35" data-hl="39,43,50"><code>  bool update(double t, std::size_t features, bool at_rest) {
     const bool enough = features &gt;= min_;
     recovered_ = false;
     if (healthy_) {
@@ -377,8 +377,11 @@ tests/test_run_sitl_gps_square.py::test_usage_errors[args39] PASSED
 tests/test_run_sitl_gps_square.py::test_usage_errors[args40] PASSED
 tests/test_run_sitl_gps_square.py::test_usage_errors[args41] PASSED
 tests/test_run_sitl_gps_square.py::test_usage_errors[args42] PASSED
+tests/test_run_sitl_gps_square.py::test_usage_errors[args43] PASSED
 tests/test_run_sitl_slam_ev_hold.py::test_squares_go_through PASSED
 tests/test_sitl_slam_ev_report.py::test_the_last_segment_needs_enough_samples PASSED
+tests/test_sitl_slam_hold_report.py::test_a_flight_that_moved_after_the_cut_is_no_hold PASSED
+tests/test_sitl_slam_hold_report.py::test_moves_after_the_cut_are_counted PASSED
 tests/test_sitl_slam_hold_report.py::test_latency_stats_count_the_capped_samples PASSED
 tests/test_sitl_slam_hold_report.py::test_a_capped_batch_is_warned_about PASSED
 tests/test_sitl_slam_hold_report.py::test_no_warning_for_a_normal_latency PASSED
@@ -393,6 +396,7 @@ tests/test_slam_to_px4.py::test_tilt_does_not_look_like_heading PASSED
 tests/test_slam_to_px4.py::test_a_second_sync_can_follow_soon PASSED
 tests/test_slam_to_px4.py::test_syncs_are_at_least_min_interval_apart PASSED
 tests/test_slam_to_px4.py::test_the_reference_is_taken_when_ekf2_starts_fusing PASSED
+tests/test_slam_to_px4.py::test_heading_is_compared_at_the_time_sent_under_a_time_fault PASSED
 tests/test_openvins_node.py::test_replay_of_the_step16_bag PASSED</pre></div>
 <p>最後，step-18 的批次原樣重跑 5 次（雙目，全部預設，現在包含航向同步）；同一張表也放了門檻 12 的 OpenVINS：</p>
 <div class="out"><div class="lab">雲端容器上實跑：tools/sitl_slam_hold_report.py 的 hold_report.json（中位數，括號是範圍），用 step21_table.py 排成幾行</div><pre>關 GPS 之後 60 s       ORB-SLAM3 雙目        OpenVINS            
@@ -410,7 +414,7 @@ PX4 端延遲 [ms]        88                    72
 <div><h4>用最新的 EKF 姿態算航向差</h4><p><b>症狀：</b>機體一轉，航向差就跳，永遠「不穩定」，同步一次都不發生。</p><p><b>後果：</b>以為同步沒用。</p><p><b>正解：</b>取影像時刻的 EKF 姿態（§4）；視覺的位姿是那個時刻的。</p></div>
 <div><h4>只看最長一段的航向誤差</h4><p><b>症狀：</b>同步之後報告的航向誤差還是 4°。</p><p><b>後果：</b>以為沒修好。</p><p><b>正解：</b>同步會把融合切成幾段，最長的那段常是同步之前；看最後一段（§4）。</p></div>
 <div><h4>健康檢查只看特徵數</h4><p><b>症狀：</b>快速轉角時一直擋下。</p><p><b>後果：</b>正常飛行時突然沒有視覺。</p><p><b>正解：</b>特徵少而且 IMU 靜止才算不健康（§6）。</p></div>
-<div><h4>把定點的判定用在移動的批次</h4><p><b>症狀：</b>報告說「漂移超過門檻」。</p><p><b>後果：</b>以為移動時壞掉了。</p><p><b>正解：</b>移動的批次看回原點的差和 EKF 以為的移動之差（§3）。</p></div>
+<div><h4>把定點的判定用在移動的批次</h4><p><b>症狀：</b>報告說「漂移超過門檻」，最大 2 m。</p><p><b>後果：</b>以為移動時壞掉了。</p><p><b>正解：</b>移動的批次看回原點的差和 EKF 以為的移動之差（§3）；報告現在會在關 GPS 後有推桿時寫「moved after the GPS cut」。</p></div>
 <div><h4>背景批次在子 shell 裡用 &amp; 啟動</h4><p><b>症狀：</b>bag 沒有 metadata.yaml，SLAM 評估失敗。</p><p><b>後果：</b>白飛一批。</p><p><b>正解：</b>子 shell 的背景程序忽略 SIGINT，錄影程式收不到停止訊號被強制結束；直接從外層 shell 用 &amp; 啟動。</p></div>
 </div>
 

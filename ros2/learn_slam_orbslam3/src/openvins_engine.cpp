@@ -96,7 +96,7 @@ class OpenVinsEngine : public Engine {
   TrackOutput track(const cv::Mat& left, const cv::Mat& right, double t,
                     const std::vector<ImuSample>& imu) override {
     for (const auto& s : imu) {
-      acc_.push_back({s.t, Eigen::Vector3d(s.ax, s.ay, s.az)});
+      acc_.add(s.t, s.ax, s.ay, s.az);
       ov_core::ImuData d;
       d.timestamp = s.t;
       d.wm << s.gx, s.gy, s.gz;
@@ -109,20 +109,21 @@ class OpenVinsEngine : public Engine {
     c.images = {left, right};
     c.masks = {cv::Mat::zeros(left.rows, left.cols, CV_8UC1), cv::Mat::zeros(right.rows, right.cols, CV_8UC1)};
     sys_->feed_measurement_camera(c);
+    // the frame's IMU time: camera time + the camera-IMU offset (the state's clock)
+    const double t_imu = t + sys_->get_state()->_calib_dt_CAMtoIMU->value()(0);
+    acc_.trim(t_imu);   // also before the initialisation (review)
     TrackOutput out;
     if (!sys_->initialized()) {
       out.state = kNotInitialized;
       return out;
     }
     const auto st = sys_->get_state();
-    // the state's clock is the IMU's: camera time + the camera-IMU offset
-    if (std::abs(st->_timestamp - (t + st->_calib_dt_CAMtoIMU->value()(0))) > 1e-6) {
+    if (std::abs(st->_timestamp - t_imu) > 1e-6) {
       out.state = kRecentlyLost;
       return out;
     }
     const size_t msckf = sys_->get_good_features_MSCKF().size(), slam = sys_->get_features_SLAM().size();
-    while (!acc_.empty() && acc_.front().first < t - 1.0) acc_.pop_front();
-    const bool healthy = health_check_.update(t, msckf + slam, at_rest());
+    const bool healthy = health_check_.update(t, msckf + slam, acc_.at_rest(t_imu, 0.3));
     const Eigen::Matrix3d P = ov_msckf::StateHelper::get_marginal_covariance(st, {st->_imu->p()});
     health_.push_back({t, msckf, slam, std::sqrt(P.trace()), st->_imu->vel(), healthy});
     if (!healthy) {
@@ -178,18 +179,9 @@ class OpenVinsEngine : public Engine {
     bool healthy;
   };
   FeatureHealth health_check_{12, 1.0};
-  std::deque<std::pair<double, Eigen::Vector3d>> acc_;   // the accelerometer over the last 1 s
-  // its sample std over the last 1 s, sqrt(sum |a_i - mean|^2 / (n - 1)), as
-  // OpenVINS's static initialiser measures a jerk, under 0.3 m/s^2
-  bool at_rest() const {
-    if (acc_.size() < 2) return false;
-    Eigen::Vector3d m = Eigen::Vector3d::Zero();
-    for (const auto& a : acc_) m += a.second;
-    m /= double(acc_.size());
-    double v = 0;
-    for (const auto& a : acc_) v += (a.second - m).squaredNorm();
-    return std::sqrt(v / double(acc_.size() - 1)) < 0.3;
-  }
+  // the accelerometer over the 1 s up to the frame's IMU time; at rest under
+  // a sample std of 0.3 m/s^2 (feature_health.hpp)
+  AccelWindow acc_{1.0};
   std::vector<Health> health_;
 };
 
