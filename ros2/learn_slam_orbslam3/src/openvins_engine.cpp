@@ -24,7 +24,7 @@
 // did not propagate to (out of order, no IMU up to it), so that an older
 // state never goes out under a newer stamp; LOST while too few features are
 // tracked while the IMU is at rest (feature_health.hpp, step-21: fewer than
-// 10 MSCKF + SLAM features for 1 s with the accelerometer's sample std over
+// 12 MSCKF + SLAM features for 1 s with the accelerometer's sample std over
 // the last 1 s under 0.3 m/s^2, as when it diverged by 2.4 m after a
 // touchdown in step-20; standing 0.05, PX4's take-off 0.68-0.85):
 // OpenVINS has no lost state of its own and gives a pose for every frame
@@ -177,7 +177,7 @@ class OpenVinsEngine : public Engine {
     Eigen::Vector3d v;
     bool healthy;
   };
-  FeatureHealth health_check_{10, 1.0};
+  FeatureHealth health_check_{12, 1.0};
   std::deque<std::pair<double, Eigen::Vector3d>> acc_;   // the accelerometer over the last 1 s
   // its sample std over the last 1 s, sqrt(sum |a_i - mean|^2 / (n - 1)), as
   // OpenVINS's static initialiser measures a jerk, under 0.3 m/s^2
