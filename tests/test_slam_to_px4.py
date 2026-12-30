@@ -534,6 +534,16 @@ def test_tilt_does_not_look_like_heading(sp):
     assert conv.hs_captured == pytest.approx(6.0, abs=0.1)
 
 
+def test_a_second_sync_can_follow_soon(sp):
+    # s21_ev_st3: a first sync on the slow drift before the square (-1 deg at
+    # 17 s), then the square's -6 deg; with 10 s between syncs the second
+    # came at 27 s, the EKF error 0.18-0.27 m in those runs, 0.06-0.07 m
+    # where the first sync came at the convergence
+    conv = sp.Converter(world="sensor0", T_base_sensor=np.eye(4), heading_sync_deg=1.0)
+    feed(conv, lambda t: 6.0 if t < 1 else 4.8 if t < 5 else 0.0, n=200)
+    assert [round(s["stamp_ns"] * 1e-9) for s in conv.heading_syncs] == [3, 7]
+
+
 def test_syncs_are_at_least_min_interval_apart(sp):
     conv = sp.Converter(world="sensor0", T_base_sensor=np.eye(4), heading_sync_deg=1.0,
                         heading_sync_min_interval_s=10.0)

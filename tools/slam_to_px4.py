@@ -60,7 +60,7 @@ attitude is ~90 ms later than the image, and on step-17's 10 m/s square
 that made off jump 2-8 deg per 2 s (0.2-0.7 deg with the matched time);
 when off has moved more than D deg from its value at the
 last capture and has been steady (spread <= 1 deg) for 2 s, at least
-10 s after the previous sync, it adds 1 to reset_counter: EKF2 captures the
+3 s after the previous sync, it adds 1 to reset_counter: EKF2 captures the
 converged heading (and resets its EV position bias, or with no GPS its
 position to the vision's). --stats lists them under heading_syncs.
 
@@ -172,7 +172,7 @@ def _wrap_deg(a):
 
 class Converter:
     def __init__(self, world, T_base_sensor, fault=None, heading_sync_deg=0.0, heading_sync_steady_s=2.0,
-                 heading_sync_tol_deg=1.0, heading_sync_min_interval_s=10.0):
+                 heading_sync_tol_deg=1.0, heading_sync_min_interval_s=3.0):
         if world not in ("flu", "sensor0"):
             raise Fail(f"unknown world convention {world}")
         self.world = world
