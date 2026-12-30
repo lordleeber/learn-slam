@@ -152,7 +152,7 @@ summary{cursor:pointer;font-weight:600}
 <tr><td>lockstep</td><td>PX4 SITL 跟著模擬器的時鐘一步一步走；PX4 的時間就是 Gazebo 的時間</td><td>§3：時間戳</td></tr>
 </table></div></div>
 
-<div class="box"><b>這一章停在哪個版本</b>step-17 的合併 commit <code>MERGE7</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout MERGE7</code>。</div>
+<div class="box"><b>這一章停在哪個版本</b>step-17 的合併 commit <code>9aa6398</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout 9aa6398</code>。</div>
 
 <div class="box warn"><b>這一章的數字是在哪台機器量的</b>雲端 Ubuntu 24.04 容器（4 個邏輯核心、沒有 GPU），但<em>和前幾章不是同一台主機</em>：CPU 從 Xeon @ 2.10GHz 換成 @ 2.60GHz。Gazebo 軟體算圖，即時倍率約 0.4。沒有裝新的套件。</div>
 
@@ -197,7 +197,7 @@ summary{cursor:pointer;font-weight:600}
 <figcaption>圖 17.1 — 位姿從 ORB-SLAM3 到 EKF2 的四站。藍框是這一章寫的轉換節點。</figcaption>
 </figure>
 <p>ORB-SLAM3 給的是感測器 S 在它的世界 W 裡的位姿：雙目是左相機（光學座標：x 右、y 下、z 前），雙目＋IMU 是 IMU（x 前、y 左、z 上）。PX4 要的是機體 base_link 的 FRD 在一個 z 朝下的世界 E 裡。中間差三個固定的轉換，一條式子就寫完：</p>
-<figure class="code" data-src="tools/slam_to_px4.py" data-rev="WORKTREE"><figcaption><code>tools/slam_to_px4.py:108–137</code>（工作目錄）— 雙目的 E 是第一幀的機體 FRD；雙目＋IMU 的 E 是重力對齊的世界把 y、z 反向</figcaption><pre data-start="108" data-hl="116,118,119,136"><code>class Converter:
+<figure class="code" data-src="tools/slam_to_px4.py" data-rev="9aa6398f7f71cbe9823ea0ce2523104f896b54b0"><figcaption><code>tools/slam_to_px4.py:108–137</code>（9aa6398）— 雙目的 E 是第一幀的機體 FRD；雙目＋IMU 的 E 是重力對齊的世界把 y、z 反向</figcaption><pre data-start="108" data-hl="116,118,119,136"><code>class Converter:
     def __init__(self, world, T_base_sensor):
         if world not in ("flu", "sensor0"):
             raise Fail(f"unknown world convention {world}")
@@ -233,7 +233,7 @@ summary{cursor:pointer;font-weight:600}
 
 <h2 id="s3">3. 時間：影像拍到的那一刻</h2>
 <p><code>timestamp_sample</code> 填影像的時間戳。這個時間是 Gazebo 的模擬時間；PX4 在 lockstep 下的時鐘也被 GZBridge 設成模擬時間，照理可以直接用。但 uXRCE-DDS 預設會做時間同步：收進來的時間戳先減掉「agent 牆鐘和 PX4 時鐘的差」。這台機器的模擬只有牆鐘的 0.4 倍快，這個差每秒變 0.6 s，減下去就錯了。所以關掉同步（<code>UXRCE_DDS_SYNCT 0</code>）。EKF2 本身的延遲視窗是 200 ms，SLAM 的 0.1 s 在裡面；時間戳已經是拍攝的時刻，<code>EKF2_EV_DELAY</code> 設 0。</p>
-<figure class="code" data-src="scripts/px4_ev_slam.params" data-rev="WORKTREE"><figcaption><code>scripts/px4_ev_slam.params:10–13</code>（工作目錄）— step-5 的 px4_ev.params 之上，SLAM 這一步蓋掉或加上的 4 個值，每個都附原因</figcaption><pre data-start="10" data-hl="10,12"><code>EKF2_EV_CTRL 3      # horizontal and vertical position only: the SLAM node sends no velocity (NaN), and ev_yaw_control.cpp stops EV yaw while GNSS is fused unless the frame is NED, which the SLAM's is not (FRD, G15)
+<figure class="code" data-src="scripts/px4_ev_slam.params" data-rev="9aa6398f7f71cbe9823ea0ce2523104f896b54b0"><figcaption><code>scripts/px4_ev_slam.params:10–13</code>（9aa6398）— step-5 的 px4_ev.params 之上，SLAM 這一步蓋掉或加上的 4 個值，每個都附原因</figcaption><pre data-start="10" data-hl="10,12"><code>EKF2_EV_CTRL 3      # horizontal and vertical position only: the SLAM node sends no velocity (NaN), and ev_yaw_control.cpp stops EV yaw while GNSS is fused unless the frame is NED, which the SLAM's is not (FRD, G15)
 EKF2_HGT_REF 1      # GNSS (PX4's default) stays the height reference while GPS is on; px4_ev.params's 3 (vision) was for step-5's truth with GPS off. Needs a reboot
 UXRCE_DDS_SYNCT 0   # timestamp_sample is the image's Gazebo time, which in lockstep SITL is PX4's own clock; with sync on, uxrce_dds_client subtracts the agent's wall-clock offset (msg.h.em), wrong whenever Gazebo runs slower than real time (0.4 here). Needs a reboot
 SDLOG_PROFILE 3     # default set + estimator replay (bit 1), which logs vehicle_visual_odometry at full rate (logged_topics.cpp). The posix rcS sets 131 with set-default (bits 0, 1, 7); 3 drops bit 7 (vision and avoidance), which would log the same topic again at 30 ms, and the readback guarantees bit 1
@@ -242,7 +242,7 @@ SDLOG_PROFILE 3     # default set + estimator replay (bit 1), which logs vehicle
 
 <h2 id="s4">4. 換世界：讓 EKF2 知道那不是移動</h2>
 <p>step-3、step-16 都看到：雙目＋IMU 在 IMU 初始化（和兩次細化）時，ORB-SLAM3 重新定義整個世界，送出來的位姿一下跳好幾公尺。step-3 的節點已經數得出這些時刻（patch 0005），只是沒有告訴下游。這一步加一個參數，讓世界的編號跟著 frame_id 走：</p>
-<figure class="code" data-src="ros2/learn_slam_orbslam3/src/node.cpp" data-rev="WORKTREE"><figcaption><code>ros2/learn_slam_orbslam3/src/node.cpp:261–268</code>（工作目錄）— 每一幀都數（追蹤失敗的幀也是），下一筆送出的位姿就在新世界裡</figcaption><pre data-start="261" data-hl="262,268"><code>      // counted for every frame, OK or not: the next published pose is in the new world
+<figure class="code" data-src="ros2/learn_slam_orbslam3/src/node.cpp" data-rev="9aa6398f7f71cbe9823ea0ce2523104f896b54b0"><figcaption><code>ros2/learn_slam_orbslam3/src/node.cpp:261–268</code>（9aa6398）— 每一幀都數（追蹤失敗的幀也是），下一筆送出的位姿就在新世界裡</figcaption><pre data-start="261" data-hl="262,268"><code>      // counted for every frame, OK or not: the next published pose is in the new world
       if (o.map_changed) ++world_epoch_;
       if (o.state != kOk) continue;
       const Eigen::Isometry3d T = is_inertial(mode_) ? o.T_w_b : o.T_c_w.inverse();
@@ -416,7 +416,7 @@ EKF2 轉視覺用的航向誤差            0.19（0.00～1.12）             4.
 <figcaption>圖 17.3 — 兩次飛行的航向，橫軸從離地算起。灰色粗線：EKF 自己的航向誤差（對真值）。藍線與橘色虛線：EKF2 拿來轉視覺位置的航向，對「視覺位置對真值對齊出來的航向」的誤差；離視覺原點 3 m 以內的不畫；橘色細虛直線是雙目＋IMU 換世界的時刻。</figcaption>
 </figure>
 <p>EKF2 實際用的航向沒有記在 ULog 裡，報告工具是倒推出來的：FRD 時 EKF2 融合的觀測值＝誤差旋轉 × 視覺位置 − 偏差，而偏差有記，所以從觀測值加偏差、對照同一筆視覺位置，就還原得出那個旋轉：</p>
-<figure class="code" data-src="tools/sitl_slam_ev_report.py" data-rev="WORKTREE"><figcaption><code>tools/sitl_slam_ev_report.py:196–206</code>（工作目錄）— 觀測值＋偏差＝R·p_ev，比對角度就得到 R 的航向</figcaption><pre data-start="196" data-hl="198,203"><code>def applied_heading_deg(obs_xy, bias_xy, ev_xy, min_r=3.0):
+<figure class="code" data-src="tools/sitl_slam_ev_report.py" data-rev="9aa6398f7f71cbe9823ea0ce2523104f896b54b0"><figcaption><code>tools/sitl_slam_ev_report.py:196–206</code>（9aa6398）— 觀測值＋偏差＝R·p_ev，比對角度就得到 R 的航向</figcaption><pre data-start="196" data-hl="198,203"><code>def applied_heading_deg(obs_xy, bias_xy, ev_xy, min_r=3.0):
     """Median heading [deg] of the rotation taking ev_xy to observation + bias."""
     m = np.asarray(obs_xy, float) + np.asarray(bias_xy, float)
     p = np.asarray(ev_xy, float)
