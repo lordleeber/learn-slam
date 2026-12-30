@@ -206,3 +206,11 @@ def test_transport_is_not_compared_with_a_time_fault(rp):
     assert rp.transport_comparable({"fault": {"dt_ms": 100.0}}) is False
     assert rp.transport_comparable({"fault": {"dt_ms": 0.0}}) is True
     assert rp.transport_comparable({}) is True
+
+
+def test_the_last_segment_needs_enough_samples(rp):
+    # review (step-21): a heading sync just before the end left 1-2 samples
+    segs = [{"reset_counter": 0, "n": 400}, {"reset_counter": 1, "n": 300}, {"reset_counter": 2, "n": 5}]
+    assert rp.last_segment(segs, 20)["reset_counter"] == 1
+    assert rp.last_segment(segs[:1], 20)["reset_counter"] == 0
+    assert rp.last_segment([{"reset_counter": 0, "n": 3}], 20) is None

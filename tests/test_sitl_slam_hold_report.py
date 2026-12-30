@@ -181,6 +181,24 @@ def test_verdict_needs_every_run_and_the_full_hold(rp):
     assert rp.batch_verdict([good] * 4 + [big], 0.5, hold_s=60)["below"] is False
 
 
+def test_a_flight_that_moved_after_the_cut_is_no_hold(rp):
+    # review: --square after the GPS cut flies on purpose; its drift is not a hold
+    good = {"drift_truth": {"max": 0.05}, "window_s": 60.1, "left_posctl": None, "moves_after_cut": 0}
+    moved = dict(good, moves_after_cut=4)
+    v = rp.batch_verdict([good] * 4 + [moved], 0.5, hold_s=60)
+    assert v["below"] is False and "moved after the GPS cut" in v["why_not"]
+
+
+def test_moves_after_the_cut_are_counted(rp):
+    events = [{"sim_s": 49.8, "done_sim_s": 49.8, "action": "param set EKF2_GPS_CTRL 0", "rc": 0}]
+    sq = [[40.0, 3.0, 0.3, 0.0], [45.0, 3.0, 0.0, 0.3], [50.0, 3.0, -0.3, 0.0], [55.0, 3.0, 0.0, -0.3]]
+    assert rp.moves_after_cut(sq, events, 19.8) == 4          # the cut 30 s into the hold
+    early = [[2.0, 3.0, 0.3, 0.0], [7.0, 3.0, 0.0, 0.3], [12.0, 3.0, -0.3, 0.0], [17.0, 3.0, 0.0, -0.3]]
+    assert rp.moves_after_cut(early, events, 19.8) == 0       # step-21's warm-up square
+    assert rp.moves_after_cut([[28.0, 3.0, 0.3, 0.0]], events, 19.8) == 1   # ends after it
+    assert rp.moves_after_cut([], events, 19.8) == 0
+
+
 def test_no_before_stretch_when_the_cut_is_at_the_start(rp):
     t = np.linspace(0, 10, 101)
     xy = np.zeros((101, 2))
@@ -260,3 +278,36 @@ def test_the_summary_takes_every_gap_figure_from_one_gap(rp):
            "est_drift_error": {"median": 0.01, "max": 0.02, "end": 0.01}, "vision_gaps": [short, long_]}
     s = rp.summarize([run], 0.5)
     assert s["gap_length_s"]["median"] == 3.0 and s["gap_drift_in_gap_m"]["median"] == 0.02
+
+
+# ---- step-21: a capped timestamp is warned about ------------------------------
+# uXRCE-DDS caps timestamp_sample at its arrival (step-19), so a time offset
+# larger than the latency shows up on PX4's side only as latency 0. The
+# report counts the samples with latency <= 0 and warns when they are more
+# than CAPPED_WARN_SHARE of a run's window.
+
+def test_latency_stats_count_the_capped_samples(rp):
+    s = rp.latency_stats(np.array([96.0, 92.0, 0.0, 0.0, -0.0]))
+    assert s["median"] == 0.0 and s["max"] == 96.0
+    assert s["capped_share"] == pytest.approx(0.6)
+    assert rp.latency_stats(np.array([]))is None
+
+
+def test_a_capped_batch_is_warned_about(rp):
+    runs = [{"run": i, "drift_truth": {"median": 0.01, "max": 0.03, "end": 0.01},
+             "est_drift_error": {"median": 0.0, "max": 0.01},
+             "vision_latency_ms": {"median": m, "min": 0.0, "max": 96.0, "capped_share": c}}
+            for i, (m, c) in enumerate([(0.0, 0.97), (96.0, 0.0)], 1)]
+    s = rp.summarize(runs, 0.5)
+    assert s["vision_latency_capped_runs"] == [1]
+    w = rp.warnings(s)
+    assert any("timestamp" in x and "run 1" in x for x in w), w
+
+
+def test_no_warning_for_a_normal_latency(rp):
+    runs = [{"run": 1, "drift_truth": {"median": 0.01, "max": 0.03, "end": 0.01},
+             "est_drift_error": {"median": 0.0, "max": 0.01},
+             "vision_latency_ms": {"median": 96.0, "min": 88.0, "max": 100.0, "capped_share": 0.0}}]
+    s = rp.summarize(runs, 0.5)
+    assert s["vision_latency_capped_runs"] == []
+    assert not [x for x in rp.warnings(s) if "timestamp" in x]

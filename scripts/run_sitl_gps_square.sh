@@ -29,7 +29,8 @@
 # Usage: scripts/run_sitl_gps_square.sh [--sim gz|sih] [--runs N]
 #            [--timeout SECONDS] [--out DIR] [--side M] [--alt M]
 #            [--world default|arena] [--slam stereo|stereo_inertial]
-#            [--ev [--ev-ctrl N] [--ev-fault SPEC]...] [--hold S [--gps-off-at T]]
+#            [--ev [--ev-ctrl N] [--ev-fault SPEC]... [--ev-heading-sync DEG]]
+#            [--hold S [--gps-off-at T] [--hold-square AT:LEG:STICK]...]
 #   defaults: --sim gz --runs 3 --timeout 600 --out out/sitl_gps_square
 #             --side 20 --alt 5 --world default
 #   --world arena (step-16): sim/worlds/learn_slam_arena.sdf, PX4's default
@@ -69,6 +70,20 @@
 #             the SLAM is EKF2's only horizontal aiding from then on.
 #             scripts/run_sitl_slam_ev_hold.sh runs this. Evaluation:
 #             tools/sitl_slam_hold_report.py.
+#   --ev-heading-sync DEG (step-21, needs --ev; default 2): passed to
+#             tools/slam_to_px4.py as --heading-sync-deg: once EKF yaw - vision
+#             yaw has moved DEG away from what EKF2 captured and is steady, the
+#             converter steps reset_counter so EKF2 captures the converged
+#             heading (step-17: a 6 deg error kept from the ground). 0 = off.
+#             2, not 1: with 1 the moving faults of step-21 (+100 ms) and the
+#             slow creep before step-17's square fired syncs on 1.0-1.4 deg
+#             changes, each a reset of EKF2's position after the GPS cut;
+#             the convergence itself is 4-6 deg.
+#   --hold-square AT:LEG:STICK (step-21, needs --hold; repeatable): AT s
+#             into the hold, four stick legs of LEG s at |STICK| (forward,
+#             right, back, left; 2 s centred between them; tools/
+#             px4_hold_mission.py square()): Position mode flies them as a
+#             velocity, so the vehicle moves a small square and comes back.
 #   --ev-fault SPEC (step-19, needs --ev; repeatable): a fault injected by
 #             tools/slam_to_px4.py: dt=MS (timestamp_sample + MS ms),
 #             rot=DEG[:x|y|z] (the converter's extrinsic turned by DEG about
@@ -84,7 +99,7 @@ set -euo pipefail
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SIM=gz RUNS=3 TIMEOUT=600 OUT=$REPO/out/sitl_gps_square SIDE=20 ALT=5 WORLD=default SLAM= EV=0 EV_CTRL=
-HOLD= GPS_OFF= EV_FAULTS=() CONV_FAULT=()
+HOLD= GPS_OFF= EV_FAULTS=() CONV_FAULT=() SQUARES=() HSYNC=
 usage() { sed -n '/^# Usage:/,/^# Env:/p' "$0" >&2; echo "error: $*" >&2; exit 2; }
 die() { echo "ERROR: $*" >&2; exit 1; }
 need() { [[ $# -ge 2 && -n $2 && $2 != --* ]] || usage "$1 needs a value"; }   # review: "--ev-fault --hold" took --hold
@@ -103,6 +118,8 @@ while (($#)); do
         --hold) need "$@"; HOLD=$2; shift 2 ;;
         --gps-off-at) need "$@"; GPS_OFF=$2; shift 2 ;;
         --ev-fault) need "$@"; EV_FAULTS+=("$2"); shift 2 ;;
+        --hold-square) need "$@"; SQUARES+=("$2"); shift 2 ;;
+        --ev-heading-sync) need "$@"; HSYNC=$2; shift 2 ;;
         *) usage "unknown argument '$1'" ;;
     esac
 done
@@ -127,6 +144,27 @@ if [[ -n $GPS_OFF ]]; then
         || usage "--gps-off-at must be a number of seconds below --hold"
 fi
 sdec='^-?([1-9][0-9]*|0)(\.[0-9]+)?$'
+if [[ -n $HSYNC ]]; then
+    (( EV )) || usage "--ev-heading-sync needs --ev"
+    [[ $HSYNC =~ $num ]] || usage "--ev-heading-sync must be a number of degrees >= 0"
+fi
+HSYNC=${HSYNC:-2}
+SQ_SPANS=()
+for q in "${SQUARES[@]}"; do
+    [[ -n $HOLD ]] || usage "--hold-square needs --hold"
+    IFS=: read -r qa ql qs qx <<< "$q"
+    { [[ -z ${qx-} && $qa =~ $num && $ql =~ $num && $qs =~ $sdec ]] \
+        && awk -v l="$ql" -v s="$qs" 'BEGIN { exit !(l > 0 && s >= -1 && s <= 1 && s != 0) }'; } \
+        || usage "--hold-square must be AT:LEG:STICK (AT >= 0 s, LEG > 0 s, 0 < |STICK| <= 1)"
+    awk -v a="$qa" -v l="$ql" -v h="$HOLD" 'BEGIN { exit !(a + 4 * l + 6 <= h) }' \
+        || usage "--hold-square $q ends after the hold ($HOLD s): a square takes AT + 4 LEG + 6 s"
+    for p in "${SQ_SPANS[@]}"; do   # review: overlapping squares failed only once the sim was up
+        awk -v a="$qa" -v e="$(awk -v a="$qa" -v l="$ql" 'BEGIN { print a + 4 * l + 6 }')" -v s="$p" \
+            'BEGIN { split(s, b, ":"); exit !(e <= b[1] || a >= b[2]) }' \
+            || usage "--hold-square $q overlaps another square (each takes [AT, AT + 4 LEG + 6) s)"
+    done
+    SQ_SPANS+=("$qa:$(awk -v a="$qa" -v l="$ql" 'BEGIN { print a + 4 * l + 6 }')")
+done
 for f in "${EV_FAULTS[@]}"; do
     (( EV )) || usage "--ev-fault needs --ev (the fault is injected by tools/slam_to_px4.py)"
     case $f in
@@ -209,9 +247,10 @@ OUT=$(cd "$OUT" && pwd)
     echo "{"
     echo "  \"date_utc\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\", \"sim\": \"$SIM\", \"runs\": $RUNS,"
     echo "  \"timeout_s\": $TIMEOUT, \"side_m\": $SIDE, \"alt_m\": $ALT, \"nproc\": $(nproc), \"world\": \"$WORLD\", \"slam\": \"$SLAM\","
-    echo "  \"ev\": $( ((EV)) && echo true || echo false ), \"ev_ctrl\": ${EV_CTRL:-null},"
+    echo "  \"ev\": $( ((EV)) && echo true || echo false ), \"ev_ctrl\": ${EV_CTRL:-null}, \"ev_heading_sync_deg\": $( ((EV)) && echo "$HSYNC" || echo null ),"
     echo "  \"flight\": \"$([[ -n $HOLD ]] && echo hold || echo square)\", \"hold_s\": ${HOLD:-null}, \"gps_off_at_s\": ${GPS_OFF:-null},"
     printf '  "ev_faults": ['; sep=; for f in "${EV_FAULTS[@]}"; do printf '%s"%s"' "$sep" "$f"; sep=", "; done; echo '],'
+    printf '  "hold_squares": ['; sep=; for q in "${SQUARES[@]}"; do printf '%s"%s"' "$sep" "$q"; sep=", "; done; echo '],'
     echo "  \"px4_commit\": \"$(git -C "$PX4_BUILD/../.." rev-parse HEAD 2>/dev/null || printf unknown)\","
     echo "  \"world_origin\": [$HOME_LAT, $HOME_LON, $HOME_ALT], \"gz_sim\": \"$(gz sim --versions 2>/dev/null | head -1 || true)\""
     echo "}"
@@ -290,7 +329,7 @@ start_slam() {  # dir dom -> sets node_pg, srec_pg (in ACTIVE); 1 if either neve
     if (( EV )); then
         ( exec setsid env ROS_DOMAIN_ID="$dom" ROS_LOG_DIR="$d/roslog" python3 "$REPO/tools/slam_to_px4.py" \
             --mode "$SLAM" --csv "$s/ev_sent.csv" --stats "$s/ev_stats.json" --ready-file "$s/ev.ready" \
-            "${CONV_FAULT[@]}" \
+            "${CONV_FAULT[@]}" --heading-sync-deg "$HSYNC" \
             > "$s/ev.log" 2>&1 ) &
         conv_pg=$!; ACTIVE+=("$conv_pg")
     fi
@@ -415,6 +454,7 @@ run_one() {  # i
         fly=("$REPO/tools/px4_hold_flight.py" --out "$d/flight.json" --alt "$ALT" --hold "$HOLD"
              --timeout "$TIMEOUT" --px4-bin "$PX4_BUILD/bin" --px4-cwd "$d/px4")
         [[ -z $GPS_OFF ]] || fly+=(--event "$GPS_OFF:param set EKF2_GPS_CTRL 0")
+        for q in "${SQUARES[@]}"; do fly+=(--square "$q"); done
     fi
     ( exec setsid env ROS_DOMAIN_ID="$dom" ROS_LOG_DIR="$d/roslog" python3 "${fly[@]}" \
         > "$d/flight.log" 2>&1 ) &

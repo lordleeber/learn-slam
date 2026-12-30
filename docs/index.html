@@ -238,7 +238,7 @@ cd learn-slam</pre></div>
 <a class="card" href="step18.html"><b>Step 18　關 GPS，只靠 SLAM 定點</b>最終鏈路：GPS 關掉後只靠雙目 SLAM 定點 60 秒，5 次最大漂移 1.9～5.3 cm，門檻 0.5 m 維持。雙目＋IMU 在懸停時連 IMU 初始化都做不起來。</a>
 <a class="card" href="step19.html"><b>Step 19　故障注入</b>時間戳 +100 ms、外參 +2°、影像中斷 3 秒，最終鏈路都撐住了。懸停時前兩種一個被 PX4 截掉、一個被 EKF2 吸收，看不出來；要修的排成 step-21。</a>
 <a class="card" href="step20.html"><b>Step 20　換一顆引擎：OpenVINS（選修）</b>同一個節點換成 OpenVINS，step-18 的腳本原樣飛 5 次：定點和 ORB-SLAM3 雙目一樣好、比它的雙目＋IMU 好三倍，延遲少 24 ms；代價是著地時誤差會跳。</a>
-<div class="card off"><b>Step 21　修整合行為</b>還沒寫</div>
+<a class="card" href="step21.html"><b>Step 21　修整合行為</b>把 step-17～20 記下的問題一項項處理：時間戳偏移有警告、OpenVINS 發散會被擋下，EKF2 記住的錯航向在收斂後重設一次（EKF 誤差 0.30 → 0.04 m）；影像中斷、移動中的外參、雙目＋IMU 暖機量完決定不修。最終鏈路重飛 5 次仍在 5 cm 以內。</a>
 </div>
 
 <nav class="book bottom"><span><a href="index.html">↑ 目錄</a></span><span class="off">← 沒有上一章</span><a href="step01.html">Step 1 →</a></nav>

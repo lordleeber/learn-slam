@@ -14,7 +14,15 @@ mode needs a manual-control source (the node streams centred sticks), and
 commander leaves it by itself (failsafe) when the local position becomes
 invalid. In a failsafe PX4 lands or descends by itself (nav_state 18
 AUTO_LAND or 12 DESCEND): the mission then sends no NAV_LAND over it.
+
+Stick moves (step-21): moves=[(at_s, dur_s, pitch, roll)] deflect the
+sticks for dur_s seconds, at_s seconds into the hold (Output.sticks =
+(pitch, roll) in [-1, 1]; Position mode flies them as a velocity setpoint);
+outside every move, and outside the hold, the sticks are centred. square()
+builds four legs (pitch +, roll +, pitch -, roll -) with 2 s centred between
+them, so the vehicle ends near where it started.
 """
+import math
 from dataclasses import dataclass, field
 import importlib.util
 from pathlib import Path
@@ -42,13 +50,41 @@ class Output:
     actions: list = field(default_factory=list)
     done: bool = False
     failed: str = None
+    sticks: tuple = (0.0, 0.0)     # (pitch, roll)
+
+
+PAUSE_S = 2.0
+
+
+def square(at_s, leg_s, stick):
+    """Four legs of leg_s seconds at |stick|: forward, right, back, left,
+    PAUSE_S centred between them."""
+    step = leg_s + PAUSE_S
+    return [(at_s, leg_s, stick, 0.0), (at_s + step, leg_s, 0.0, stick),
+            (at_s + 2 * step, leg_s, -stick, 0.0), (at_s + 3 * step, leg_s, 0.0, -stick)]
+
+
+def check_moves(moves):
+    out = sorted((float(a), float(d), float(p), float(r)) for a, d, p, r in moves)
+    for a, d, p, r in out:
+        if not (math.isfinite(a) and a >= 0 and math.isfinite(d) and d > 0):
+            raise ValueError(f"move at {a} s for {d} s: needs at >= 0 and a finite duration > 0")
+        if not (abs(p) <= 1 and abs(r) <= 1):
+            raise ValueError(f"move at {a} s: sticks ({p}, {r}) must be in [-1, 1]")
+    for (a, d, *_), (b, *_) in zip(out, out[1:]):
+        if b < a + d:
+            raise ValueError(f"moves at {a} s and {b} s overlap")
+    return out
 
 
 class HoldMission:
-    def __init__(self, alt_m=2.5, hold_s=60.0, events=(), tol_m=0.3, settle_s=2.0, settle_speed=0.2,
+    def __init__(self, alt_m=2.5, hold_s=60.0, events=(), moves=(), tol_m=0.3, settle_s=2.0, settle_speed=0.2,
                  prestream_s=1.0, cmd_period_s=1.0, mode_timeout_s=15.0, timeout_s=300.0):
         self.alt, self.hold_s, self.tol = alt_m, hold_s, tol_m
         self.events = sorted(events)
+        self.moves = check_moves(moves)
+        if self.moves and max(a + d for a, d, *_ in self.moves) > hold_s:
+            raise ValueError(f"a move ends after the hold ({hold_s} s)")
         self.settle_s, self.settle_speed = settle_s, settle_speed
         self.prestream_s, self.cmd_period = prestream_s, cmd_period_s
         self.mode_timeout, self.timeout = mode_timeout_s, timeout_s
@@ -76,6 +112,12 @@ class HoldMission:
     def _top(self):
         x0, y0, z0 = self.home
         return (x0, y0, z0 - self.alt)
+
+    def _sticks(self, into):
+        for a, d, pitch, roll in self.moves:
+            if a <= into < a + d:
+                return (pitch, roll)
+        return (0.0, 0.0)
 
     def step(self, now, p, s, landed):
         if self.result is not None:
@@ -139,7 +181,7 @@ class HoldMission:
                 self.phase = "land"
                 self.hold_window[1] = now
             else:
-                out = Output("hold")
+                out = Output("hold", sticks=self._sticks(into))
                 for at, action in self.events:
                     if into >= at and (at, action) not in self._done_events:
                         self._done_events.add((at, action))

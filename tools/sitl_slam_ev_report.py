@@ -149,6 +149,13 @@ def aligned_errors(ev_p, truth_p):
     return np.linalg.norm(d[:, :2], axis=1), np.abs(d[:, 2])
 
 
+def last_segment(segs, min_samples=20):
+    """The last segment with at least min_samples samples (review: a heading
+    sync just before the end leaves a stub whose alignment is noise)."""
+    ok = [s for s in segs if s["n"] >= min_samples]
+    return ok[-1] if ok else None
+
+
 def slam_error(ev_t, ev_p, rc, truth_t, truth_p, min_samples=20):
     keep, tp = interp(ev_t, truth_t, truth_p)
     ev_t, ev_p, rc, tp = np.asarray(ev_t)[keep], np.asarray(ev_p, float)[keep], np.asarray(rc)[keep], tp[keep]
@@ -381,16 +388,22 @@ def report_run(run_dir, min_samples):
         j = np.clip(np.searchsorted(ev_t, ts[wa]), 1, len(ev_t) - 1)
         j = np.where(np.abs(ev_t[j - 1] - ts[wa]) < np.abs(ev_t[j] - ts[wa]), j - 1, j)
         pv = np.c_[col(vo, "position", 0), col(vo, "position", 1)]
-        seg = max(rep["slam"]["segment_list"], key=lambda s: s["n"])
-        same = rc[j] == seg["reset_counter"]
-        used = applied_heading_deg(np.c_[col(aid, "observation", 0)[wa], col(aid, "observation", 1)[wa]][same],
-                                   np.c_[bx, by][same], pv[j][same])
-        s = (rc == seg["reset_counter"]) & (ev_t >= t0) & (ev_t <= t1)
-        keep, tp = interp(ev_t[s], tg[tw], truth[tw])
-        Rt, _ = umeyama_se3(np.c_[[col(vo, "position", i) for i in range(3)]].T[s][keep], tp[keep])
-        true = float(np.degrees(np.arctan2(Rt[1, 0], Rt[0, 0])))
-        rep["ev_heading_deg"] = {"segment": seg["reset_counter"], "applied_by_ekf2": used, "true": true,
-                                 "error": None if used is None else float(yaw_error_deg(used, true))}
+        def heading_of(seg):
+            same = rc[j] == seg["reset_counter"]
+            used = applied_heading_deg(np.c_[col(aid, "observation", 0)[wa], col(aid, "observation", 1)[wa]][same],
+                                       np.c_[bx, by][same], pv[j][same])
+            s = (rc == seg["reset_counter"]) & (ev_t >= t0) & (ev_t <= t1)
+            keep, tp = interp(ev_t[s], tg[tw], truth[tw])
+            Rt, _ = umeyama_se3(np.c_[[col(vo, "position", i) for i in range(3)]].T[s][keep], tp[keep])
+            true = float(np.degrees(np.arctan2(Rt[1, 0], Rt[0, 0])))
+            return {"segment": seg["reset_counter"], "applied_by_ekf2": used, "true": true,
+                    "error": None if used is None else float(yaw_error_deg(used, true))}
+
+        segs = rep["slam"]["segment_list"]
+        rep["ev_heading_deg"] = heading_of(max(segs, key=lambda s: s["n"]))
+        # step-21: the heading sync splits the flight; the last segment is where it ended up
+        last = last_segment(segs)
+        rep["ev_heading_deg_last"] = heading_of(last) if last else None
     (run_dir / "ev_report.json").write_text(json.dumps(rep, indent=2) + "\n")
     return rep
 
@@ -435,6 +448,7 @@ def summarize(reps):
         "ekf_yaw_error_at_liftoff_deg": g(lambda r: r.get("ekf_yaw_error_deg", {}).get("at_liftoff")),
         "ekf_yaw_error_at_end_deg": g(lambda r: r.get("ekf_yaw_error_deg", {}).get("at_end")),
         "ev_heading_error_deg": g(lambda r: (r.get("ev_heading_deg") or {}).get("error")),
+        "ev_heading_error_last_deg": g(lambda r: (r.get("ev_heading_deg_last") or {}).get("error")),
         "ekf_jump_across_resets_max_m": g(lambda r: max([j for j in r["ekf"].get("jump_across_resets_m", []) if j is not None], default=None)),
     }
 

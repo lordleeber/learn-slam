@@ -76,8 +76,14 @@ def test_replay_of_the_step16_bag(tmp_path):
     t_first = int(first[head.index("stamp_ns")]) * 1e-9
     assert 0 <= t_first - t_up < 2.0, (t_up, t_first)
     # ... and from then on a pose for every frame
+    # ... and from then on a pose for every frame until the touchdown (step-21:
+    # on the ground, at rest with few features, the health check may stop it)
+    t_down = next(float(r[0]) for r in reversed(gt) if float(r[3]) > z0 + 0.05)
     frames = [int(l.split(",")[0]) for l in (run / "images.csv").read_text().splitlines()[1:]]
-    after = sum(1 for t in frames if t >= int(first[head.index("stamp_ns")]))
-    assert st["odom_published"] == len(rows) - 1 == after
+    t0_ns = int(first[head.index("stamp_ns")])
+    flying = [t for t in frames if t0_ns <= t <= t_down * 1e9]
+    sent = {int(l.split(",")[0]) for l in rows[1:]}
+    assert all(t in sent for t in flying), len([t for t in flying if t not in sent])
+    assert st["odom_published"] == len(rows) - 1
     ev = rj["eval"]
     assert ev["final"]["ate_rmse_m"] < 0.3, ev["final"]

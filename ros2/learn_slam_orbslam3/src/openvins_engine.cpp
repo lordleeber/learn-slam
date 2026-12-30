@@ -22,20 +22,25 @@
 // initialiser waits for the take-off's jerk) AND its state is at this
 // frame's time; NOT_INITIALIZED before; RECENTLY_LOST for a frame OpenVINS
 // did not propagate to (out of order, no IMU up to it), so that an older
-// state never goes out under a newer stamp. OpenVINS has no lost state of
-// its own: once initialised it gives a pose for every such frame, also
-// when it diverges (step-20: 2.4 m after one touchdown); nothing here
-// checks its health (ROADMAP step-21).
+// state never goes out under a newer stamp; LOST while too few features are
+// tracked while the IMU is at rest (feature_health.hpp, step-21: fewer than
+// 12 MSCKF + SLAM features for 1 s with the accelerometer's sample std over
+// the last 1 s under 0.3 m/s^2, as when it diverged by 2.4 m after a
+// touchdown in step-20; standing 0.05, PX4's take-off 0.68-0.85):
+// OpenVINS has no lost state of its own and gives a pose for every frame
+// once initialised, also while it diverges.
 // T_w_b = the IMU in OpenVINS's global frame (gravity aligned, z up, yaw
 // where it initialised): R_ItoG = R_GtoI^T of its JPL quaternion (step-15,
 // vio_euroc.hpp imu_in_world), p_IinG. OpenVINS never moves that frame (no
-// loop closure, no map), so map_changed is always false. shutdown writes
+// loop closure, no map), so map_changed is false but on the first healthy
+// frame after a LOST stretch (step-21: the pose may have diverged meanwhile). shutdown writes
 // out_dir/f_traj.txt in ORB-SLAM3's EuRoC format (stamp in ns, then
 // tx ty tz qx qy qz qw) with every pose it gave (an error on stderr if it
 // cannot), so tools/eval_sim_slam.py
 // reads it as it reads ORB-SLAM3's; kf_traj.txt is not written (no keyframes).
 #include <cmath>
 #include <cstdio>
+#include <deque>
 #include <filesystem>
 #include <iostream>
 #include <fstream>
@@ -46,7 +51,9 @@
 #include "core/VioManager.h"
 #include "core/VioManagerOptions.h"
 #include "learn_slam_orbslam3/engine.hpp"
+#include "learn_slam_orbslam3/feature_health.hpp"
 #include "state/State.h"
+#include "state/StateHelper.h"
 #include "types/IMU.h"
 #include "utils/opencv_yaml_parse.h"
 #include "utils/print.h"
@@ -89,6 +96,7 @@ class OpenVinsEngine : public Engine {
   TrackOutput track(const cv::Mat& left, const cv::Mat& right, double t,
                     const std::vector<ImuSample>& imu) override {
     for (const auto& s : imu) {
+      acc_.add(s.t, s.ax, s.ay, s.az);
       ov_core::ImuData d;
       d.timestamp = s.t;
       d.wm << s.gx, s.gy, s.gz;
@@ -101,18 +109,29 @@ class OpenVinsEngine : public Engine {
     c.images = {left, right};
     c.masks = {cv::Mat::zeros(left.rows, left.cols, CV_8UC1), cv::Mat::zeros(right.rows, right.cols, CV_8UC1)};
     sys_->feed_measurement_camera(c);
+    // the frame's IMU time: camera time + the camera-IMU offset (the state's clock)
+    const double t_imu = t + sys_->get_state()->_calib_dt_CAMtoIMU->value()(0);
+    acc_.trim(t_imu);   // also before the initialisation (review)
     TrackOutput out;
     if (!sys_->initialized()) {
       out.state = kNotInitialized;
       return out;
     }
     const auto st = sys_->get_state();
-    // the state's clock is the IMU's: camera time + the camera-IMU offset
-    if (std::abs(st->_timestamp - (t + st->_calib_dt_CAMtoIMU->value()(0))) > 1e-6) {
+    if (std::abs(st->_timestamp - t_imu) > 1e-6) {
       out.state = kRecentlyLost;
       return out;
     }
+    const size_t msckf = sys_->get_good_features_MSCKF().size(), slam = sys_->get_features_SLAM().size();
+    const bool healthy = health_check_.update(t, msckf + slam, acc_.at_rest(t_imu, 0.3));
+    const Eigen::Matrix3d P = ov_msckf::StateHelper::get_marginal_covariance(st, {st->_imu->p()});
+    health_.push_back({t, msckf, slam, std::sqrt(P.trace()), st->_imu->vel(), healthy});
+    if (!healthy) {
+      out.state = kLost;
+      return out;
+    }
     out.state = kOk;
+    out.map_changed = health_check_.just_recovered();   // back from LOST: a new world for EKF2 (review)
     out.T_w_b.linear() = R_GtoI(st->_imu->quat()).transpose();
     out.T_w_b.translation() = st->_imu->pos();
     traj_.push_back({t, out.T_w_b});
@@ -133,11 +152,37 @@ class OpenVinsEngine : public Engine {
                    T.translation().y(), T.translation().z(), q.x(), q.y(), q.z(), q.w());
     }
     if (std::ferror(f) | std::fclose(f)) std::cerr << "openvins_engine: writing " << path << " failed\n";
+    // per initialised frame at the state's time (healthy 0: reported LOST):
+    // what OpenVINS itself knows about its health (step-21)
+    const std::string hp = out_dir + "/openvins_health.csv";
+    std::FILE* h = std::fopen(hp.c_str(), "w");
+    if (!h) {
+      std::cerr << "openvins_engine: cannot write " << hp << "\n";
+      return;
+    }
+    std::fprintf(h, "t_ns,msckf_features,slam_features,pos_std_m,vx,vy,vz,healthy\n");
+    for (const auto& r : health_) {
+      std::fprintf(h, "%.0f,%zu,%zu,%.6f,%.6f,%.6f,%.6f,%d\n", r.t * 1e9, r.msckf, r.slam, r.pos_std, r.v.x(),
+                   r.v.y(), r.v.z(), r.healthy ? 1 : 0);
+    }
+    if (std::ferror(h) | std::fclose(h)) std::cerr << "openvins_engine: writing " << hp << " failed\n";
   }
 
  private:
   std::shared_ptr<ov_msckf::VioManager> sys_;
   std::vector<std::pair<double, Eigen::Isometry3d>> traj_;
+  struct Health {
+    double t;
+    size_t msckf, slam;
+    double pos_std;
+    Eigen::Vector3d v;
+    bool healthy;
+  };
+  FeatureHealth health_check_{12, 1.0};
+  // the accelerometer over the 1 s up to the frame's IMU time; at rest under
+  // a sample std of 0.3 m/s^2 (feature_health.hpp)
+  AccelWindow acc_{1.0};
+  std::vector<Health> health_;
 };
 
 // the build's path; if the repo moved, the same file from the executable's

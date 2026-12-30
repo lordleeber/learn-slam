@@ -4,8 +4,8 @@
 //   orbslam3_engine.cpp  ORB-SLAM3 v1.0 (the real one, links libORB_SLAM3)
 //   openvins_engine.cpp  OpenVINS (step-15's ov_msckf; step-20): stereo
 //                        inertial only, its own config (engine_config);
-//                        never LOST: once initialised every frame it
-//                        propagated to is OK, also when it diverges
+//                        LOST while it tracks too few features
+//                        (feature_health.hpp, step-21)
 //   fake_engine.cpp      a scripted stand-in for the tests (no ORB-SLAM3):
 //                        it logs every call and returns known poses
 //

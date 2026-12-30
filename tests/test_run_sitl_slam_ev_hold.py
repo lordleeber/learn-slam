@@ -93,3 +93,11 @@ def test_faults_go_through():
 def test_fault_needs_a_value(tmp_path):
     r = go("--fault", "--print-command")
     assert r.returncode == 2
+
+
+def test_squares_go_through():
+    # step-21: --square AT:LEG:STICK is passed on as --hold-square
+    w = inner("--square", "5:3:0.3", "--square", "40:3:0.3")
+    i = [k for k, x in enumerate(w) if x == "--hold-square"]
+    assert [w[k + 1] for k in i] == ["5:3:0.3", "40:3:0.3"]
+    assert "--hold-square" not in inner()

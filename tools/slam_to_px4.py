@@ -48,11 +48,30 @@ Out: px4_msgs/VehicleOdometry on /fmu/in/vehicle_visual_odometry
                     its attitude-error filter, instead of fusing the jump.
   quality           0 (unused by EKF2 with EKF2_EV_QMIN 0).
 
+Heading sync (step-21, --heading-sync-deg D, off by default): EKF2 captures
+q_ekf * q_ev^-1 when the fusion starts or reset_counter changes and then
+follows it only slowly, so a vision stream started before the EKF's heading
+converged keeps that error (step-17: 6 deg on the ground, 3.6-4.7 deg at
+the end of the flight). With D > 0 the converter subscribes to
+/fmu/out/vehicle_attitude and watches off = the yaw of q_ekf * q_ev^-1 (as
+EKF2's own filter), q_ekf the EKF's attitude AT THE IMAGE'S TIME (nearest
+sample within 30 ms of timestamp_sample, both on PX4's clock): the newest
+attitude is ~90 ms later than the image, and on step-17's 10 m/s square
+that made off jump 2-8 deg per 2 s (0.2-0.7 deg with the matched time).
+The reference is taken where EKF2 takes its own: at the start of its EV
+position fusion (cs_ev_pos of /fmu/out/estimator_status_flags going true;
+nothing is compared while it is false), and again at each world change;
+when off has moved more than D deg from its value at the
+last capture and has been steady (spread <= 1 deg) for 2 s, at least
+3 s after the previous sync, it adds 1 to reset_counter: EKF2 captures the
+converged heading (and resets its EV position bias, or with no GPS its
+position to the vision's). --stats lists them under heading_syncs.
+
 Usage: slam_to_px4.py --mode stereo|stereo_inertial [--model-sdf PATH]
            [--models-path DIRS] [--in-topic T] [--out-topic T]
            [--csv FILE] [--stats FILE] [--ready-file FILE]
            [--fault-dt-ms MS] [--fault-rot-deg A [--fault-rot-axis x|y|z]]
-           [--fault-drop AT_S:DUR_S]
+           [--fault-drop AT_S:DUR_S] [--heading-sync-deg D]
   --fault-*: step-19's injected faults (class Fault), off by default.
   --csv: one line per message sent (what PX4 got; timestamp_sample_us
   includes --fault-dt-ms, which PX4 then caps at its arrival); --stats: JSON written
@@ -150,8 +169,13 @@ class Fault:
         return self.drop_at_s <= t < self.drop_at_s + self.drop_s
 
 
+def _wrap_deg(a):
+    return (a + 180.0) % 360.0 - 180.0
+
+
 class Converter:
-    def __init__(self, world, T_base_sensor, fault=None):
+    def __init__(self, world, T_base_sensor, fault=None, heading_sync_deg=0.0, heading_sync_steady_s=2.0,
+                 heading_sync_tol_deg=1.0, heading_sync_min_interval_s=3.0):
         if world not in ("flu", "sensor0"):
             raise Fail(f"unknown world convention {world}")
         self.world = world
@@ -170,15 +194,71 @@ class Converter:
         self.epoch = None
         self.reset_counter = 0
         self.resets = []
+        if not (math.isfinite(heading_sync_deg) and heading_sync_deg >= 0):
+            raise Fail("heading_sync_deg must be >= 0 (0 = off)")
+        self.hs_deg, self.hs_steady, self.hs_tol = float(heading_sync_deg), heading_sync_steady_s, heading_sync_tol_deg
+        self.hs_min_interval = heading_sync_min_interval_s
+        self.ekf_att = []            # (t_s, q wxyz) of vehicle_attitude, the last 2 s
+        self.ekf_fusing = None       # cs_ev_pos; None = not known (no flags subscription: assume fusing)
+        self.hs_captured = None      # deg, off when EKF2 last captured
+        self.hs_hist = []            # (t, off) since the last capture
+        self.hs_last = -math.inf
+        self.heading_syncs = []
+
+    def ekf_attitude(self, t_s, q_wxyz):
+        """One /fmu/out/vehicle_attitude sample: PX4 time [s], q (w, x, y, z) body FRD -> NED."""
+        self.ekf_att.append((float(t_s), np.asarray(q_wxyz, float)))
+        while self.ekf_att and self.ekf_att[0][0] < t_s - 2.0:
+            self.ekf_att.pop(0)
+
+    def ekf_ev_fusing(self, fusing):
+        """cs_ev_pos from /fmu/out/estimator_status_flags: EKF2 captures its
+        heading when it starts fusing, so the reference is dropped while it
+        does not and taken again at the next start (review)."""
+        fusing = bool(fusing)
+        if not fusing:
+            self.hs_captured, self.hs_hist = None, []
+        self.ekf_fusing = fusing
+
+    def _ekf_q_at(self, t):
+        if not self.ekf_att:
+            return None
+        ts, q = min(self.ekf_att, key=lambda a: abs(a[0] - t))
+        return q if abs(ts - t) <= 0.03 else None
+
+    def _heading_sync(self, t, q):
+        """True when reset_counter should step now (see the module doc)."""
+        if not self.hs_deg or self.ekf_fusing is False:
+            return False
+        qk = self._ekf_q_at(t)
+        if qk is None:
+            return False
+        from scipy.spatial.transform import Rotation
+        D = (Rotation.from_quat([*qk[1:], qk[0]]) * Rotation.from_quat([*q[1:], q[0]]).inv()).as_matrix()
+        off = math.degrees(math.atan2(D[1, 0], D[0, 0]))
+        if self.hs_captured is None:
+            self.hs_captured, self.hs_hist = off, []
+            return False
+        self.hs_hist = [(a, b) for a, b in self.hs_hist if a >= t - self.hs_steady - 1.0] + [(t, off)]
+        win = [b for a, b in self.hs_hist if a >= t - self.hs_steady]
+        covered = self.hs_hist[0][0] <= t - self.hs_steady
+        change = _wrap_deg(off - self.hs_captured)
+        spread = max(_wrap_deg(b - off) for b in win) - min(_wrap_deg(b - off) for b in win)
+        if abs(change) > self.hs_deg and covered and spread <= self.hs_tol and t - self.hs_last >= self.hs_min_interval:
+            self.heading_syncs.append({"stamp_ns": int(round(t * 1e9)), "offset_change_deg": round(change, 3),
+                                       "offset_deg": round(off, 3)})
+            self.hs_captured, self.hs_hist, self.hs_last = off, [], t
+            return True
+        return False
 
     @classmethod
-    def for_mode(cls, mode, model_sdf, models_path=None, fault=None):
+    def for_mode(cls, mode, model_sdf, models_path=None, fault=None, heading_sync_deg=0.0):
         frame = {"stereo": "cam0", "stereo_inertial": "imu"}.get(mode)
         if frame is None:
             raise Fail(f"mode {mode}: only stereo and stereo_inertial (G11)")
         st = _sim_truth()
         R, t = st.frame_offset(Path(model_sdf).read_text(), frame)   # relative to base_link
-        return cls("sensor0" if mode == "stereo" else "flu", _T(R, t), fault)
+        return cls("sensor0" if mode == "stereo" else "flu", _T(R, t), fault, heading_sync_deg=heading_sync_deg)
 
     def convert(self, T_world_sensor):
         """(position, q) of base_link FRD in E."""
@@ -191,6 +271,7 @@ class Converter:
             self.reset_counter = (self.reset_counter + 1) % 256
             self.resets.append({"stamp_ns": int(stamp_ns), "frame_id": frame_id,
                                 "reset_counter": self.reset_counter})
+            self.hs_captured = None          # EKF2 captures the heading again with that reset
         self.epoch = e
         if self.fault.dropped(stamp_ns):
             self.dropped += 1
@@ -199,6 +280,12 @@ class Converter:
         if ts < 0:   # review: a uint64 field; outside handle() it would end the stream
             raise Fail(f"timestamp_sample {ts} us after the time fault: not sent")
         p, q = self.convert(T_world_sensor)
+        # the EKF attitude at the time sent: EKF2 fuses (and captures the
+        # heading) at timestamp_sample, which a time fault shifts (review)
+        if self._heading_sync(ts * 1e-6, q):
+            self.reset_counter = (self.reset_counter + 1) % 256
+            self.resets.append({"stamp_ns": int(stamp_ns), "frame_id": frame_id,
+                                "reset_counter": self.reset_counter, "reason": "heading"})
         nan3 = [math.nan] * 3
         return {"timestamp": 0, "timestamp_sample": ts,
                 "pose_frame": POSE_FRAME_FRD, "position": [float(v) for v in p], "q": [float(v) for v in q],
@@ -209,7 +296,8 @@ class Converter:
 
 def new_stats(conv, mode):
     return {"mode": mode, "world": conv.world, "received": 0, "sent": 0, "refused": 0, "errors": 0,
-            "dropped": 0, "fault": conv.fault.as_dict(), "first_error": None, "resets": conv.resets}
+            "dropped": 0, "fault": conv.fault.as_dict(), "first_error": None, "resets": conv.resets,
+            "heading_syncs": conv.heading_syncs}
 
 
 def handle(conv, stats, m):
@@ -253,6 +341,8 @@ def main(argv=None):
     ap.add_argument("--fault-rot-deg", type=float, default=0.0, help="step-19: extrinsic rotation error [deg]")
     ap.add_argument("--fault-rot-axis", choices=["x", "y", "z"], default="y", help="body (FLU) axis of that rotation")
     ap.add_argument("--fault-drop", metavar="AT_S:DUR_S", help="step-19: send nothing for image stamps in [AT, AT+DUR) s")
+    ap.add_argument("--heading-sync-deg", type=float, default=0.0,
+                    help="step-21: step reset_counter when EKF yaw - vision yaw moved this much and is steady (0 = off)")
     try:
         a = ap.parse_args(argv)
     except SystemExit as e:
@@ -269,14 +359,14 @@ def main(argv=None):
         print(f"usage error: bad fault: {e}", file=sys.stderr)
         return 2
     try:
-        conv = Converter.for_mode(a.mode, a.model_sdf, fault=fault)
+        conv = Converter.for_mode(a.mode, a.model_sdf, fault=fault, heading_sync_deg=a.heading_sync_deg)
     except (Fail, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
 
     import rclpy
     from nav_msgs.msg import Odometry
-    from px4_msgs.msg import VehicleOdometry
+    from px4_msgs.msg import EstimatorStatusFlags, VehicleAttitude, VehicleOdometry
     from rclpy.node import Node
     from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 
@@ -307,6 +397,21 @@ def main(argv=None):
                       f"{q[0]:.8f},{q[1]:.8f},{q[2]:.8f},{q[3]:.8f},{m.header.frame_id}\n")
 
     node.create_subscription(Odometry, a.in_topic, cb, reliable)
+    if conv.hs_deg:
+        v = getattr(VehicleAttitude, "MESSAGE_VERSION", 0)
+        att_topic = "/fmu/out/vehicle_attitude" + (f"_v{v}" if v else "")
+
+        def att(m):
+            conv.ekf_attitude(m.timestamp_sample * 1e-6 if m.timestamp_sample else m.timestamp * 1e-6,
+                              [float(c) for c in m.q])
+
+        node.create_subscription(VehicleAttitude, att_topic, att, px4)
+        fv = getattr(EstimatorStatusFlags, "MESSAGE_VERSION", 0)
+        flags_topic = "/fmu/out/estimator_status_flags" + (f"_v{fv}" if fv else "")
+        conv.ekf_ev_fusing(False)   # nothing to compare until EKF2 says it fuses (and captured)
+        node.create_subscription(EstimatorStatusFlags, flags_topic,
+                                 lambda m: conv.ekf_ev_fusing(m.cs_ev_pos), px4)
+        stats["heading_sync"] = {"deg": conv.hs_deg, "topic": att_topic, "flags_topic": flags_topic}
     if a.ready_file:
         Path(a.ready_file).write_text("ready\n")
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt))

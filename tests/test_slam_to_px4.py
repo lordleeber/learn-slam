@@ -414,3 +414,173 @@ def test_a_negative_shifted_stamp_is_refused_not_fatal(sp):
     assert stats["refused"] == 1
     d = sp.handle(conv, stats, msg(6))
     assert d is not None and d["timestamp_sample"] == 1_000_000
+
+
+# ---- step-21: re-sync the heading once the EKF's has converged ------------------
+# EKF2 rotates FRD vision into its frame with q_ekf * q_ev^-1, captured when
+# the fusion starts or reset_counter changes, then low-passed slowly
+# (step-17: captured 6 deg wrong on the ground, still 3.6-4.7 deg wrong at
+# the end). HeadingSync watches off = EKF yaw - vision yaw; when it has
+# moved more than thr_deg away from the value at the last capture and has
+# been steady (spread <= tol_deg over steady_s), the converter adds 1 to
+# reset_counter, so EKF2 captures the converged heading. tol 1 deg: while
+# EKF2 still holds the wrong heading the offset keeps creeping (s21_ev_st:
+# 0.3-0.7 deg per 2 s after the square's start), and 0.3 deg only let the
+# sync through 18 s later; standing and hovering it moves 0.05-0.22 deg.
+
+def yaw_R(deg):
+    return Rotation.from_euler("z", deg, degrees=True).as_matrix()
+
+
+def feed(conv, ekf_yaw_deg, n=200, t0=0.0, dt=0.05, epoch=0):
+    """n vision messages, body yaw 0 in E (FRD), the EKF at ekf_yaw_deg(t)."""
+    out = []
+    for k in range(n):
+        t = t0 + k * dt
+        h = math.radians(ekf_yaw_deg(t)) / 2
+        conv.ekf_attitude(t, [math.cos(h), 0.0, 0.0, math.sin(h)])
+        T = np.eye(4)
+        out.append(conv.message(int(t * 1e9), f"orbslam3_world/{epoch}", T))
+    return out
+
+
+def test_heading_sync_off_by_default(sp):
+    conv = sp.Converter(world="sensor0", T_base_sensor=np.eye(4))
+    ms = feed(conv, lambda t: 6.0 if t < 5 else 0.0, n=400)
+    assert {m["reset_counter"] for m in ms} == {0}
+
+
+def test_a_steady_offset_needs_no_sync(sp):
+    conv = sp.Converter(world="sensor0", T_base_sensor=np.eye(4), heading_sync_deg=1.0)
+    ms = feed(conv, lambda t: 6.0, n=400)
+    assert {m["reset_counter"] for m in ms} == {0}
+    assert conv.heading_syncs == []
+
+
+def test_a_converged_heading_is_synced_once(sp):
+    conv = sp.Converter(world="sensor0", T_base_sensor=np.eye(4), heading_sync_deg=1.0)
+    # 6 deg on the ground, converges to 0 in 1 s at t = 5 s (the square's start, step-17)
+    ms = feed(conv, lambda t: 6.0 if t < 5 else max(0.0, 6.0 - 6.0 * (t - 5)), n=600)
+    rc = [m["reset_counter"] for m in ms]
+    assert rc[0] == 0 and rc[-1] == 1                     # one sync
+    first = rc.index(1) * 0.05
+    assert 7.5 <= first <= 8.5                            # once the 2 s window is within tol of it
+    (s,) = conv.heading_syncs
+    assert s["offset_change_deg"] == pytest.approx(-6.0, abs=0.1)
+    assert conv.resets[-1]["reason"] == "heading"
+
+
+def test_no_sync_while_the_offset_still_moves(sp):
+    conv = sp.Converter(world="sensor0", T_base_sensor=np.eye(4), heading_sync_deg=1.0)
+    ms = feed(conv, lambda t: 6.0 - 1.0 * t, n=200)       # drifting 1 deg/s, never steady
+    assert {m["reset_counter"] for m in ms} == {0}
+
+
+def test_a_world_change_recaptures_the_heading(sp):
+    conv = sp.Converter(world="sensor0", T_base_sensor=np.eye(4), heading_sync_deg=1.0)
+    feed(conv, lambda t: 6.0, n=100)
+    ms = feed(conv, lambda t: 0.0, n=200, t0=5.0, epoch=1)  # new world: EKF2 captures 0 then
+    assert {m["reset_counter"] for m in ms} == {1}          # the epoch's reset only
+    assert conv.heading_syncs == []
+
+
+def test_a_slow_creep_after_convergence_is_steady_enough(sp):
+    conv = sp.Converter(world="sensor0", T_base_sensor=np.eye(4), heading_sync_deg=1.0)
+    # converged at 5 s to 0, then creeping 0.3 deg/s (0.6 deg per 2 s)
+    ms = feed(conv, lambda t: 6.0 if t < 4 else 0.3 * (t - 5) if t >= 5 else 6.0 - 6.0 * (t - 4), n=200)
+    rc = [m["reset_counter"] for m in ms]
+    assert rc[-1] >= 1 and rc.index(1) * 0.05 <= 7.5
+
+
+F_FLU_FRD = np.diag([1.0, -1.0, -1.0])
+
+
+def vision_T(R_E_body):
+    """The odometry pose whose FRD pose in E is R_E_body (world sensor0, T_base_sensor I:
+    R_E_F = F R F)."""
+    T = np.eye(4)
+    T[:3, :3] = F_FLU_FRD @ R_E_body @ F_FLU_FRD
+    return T
+
+
+def test_the_ekf_attitude_is_taken_at_the_image_time(sp):
+    # review of the first flights: the newest attitude is ~90 ms later than
+    # the image; a yaw turning at 30 deg/s then looks like a 2.7 deg offset
+    conv = sp.Converter(world="sensor0", T_base_sensor=np.eye(4), heading_sync_deg=1.0)
+    for k in range(200):
+        t = k * 0.05
+        for j in range(5):   # the EKF at 100 Hz, 90 ms ahead of the image being converted
+            ta = t + 0.09 + j * 0.01
+            h = math.radians(30.0 * ta) / 2
+            conv.ekf_attitude(ta, [math.cos(h), 0.0, 0.0, math.sin(h)])
+        conv.message(int(t * 1e9), "orbslam3_world/0",
+                     vision_T(Rotation.from_euler("z", 30.0 * t, degrees=True).as_matrix()))
+    assert conv.heading_syncs == []
+    assert conv.hs_captured == pytest.approx(0.0, abs=0.5)
+
+
+def test_tilt_does_not_look_like_heading(sp):
+    # the same tilt on both sides: q_ekf * q_ev^-1 has no yaw
+    conv = sp.Converter(world="sensor0", T_base_sensor=np.eye(4), heading_sync_deg=1.0)
+    for k in range(200):
+        t = k * 0.05
+        R = Rotation.from_euler("zyx", [6.0, 25.0 * math.sin(t), 20.0 * math.cos(t)], degrees=True)
+        x, y, z, w = R.as_quat()
+        conv.ekf_attitude(t, [w, x, y, z])
+        # vision: the same attitude in a world turned 6 deg (E = NED turned by -6 deg about z)
+        conv.message(int(t * 1e9), "orbslam3_world/0",
+                     vision_T((Rotation.from_euler("z", -6.0, degrees=True) * R).as_matrix()))
+    assert conv.heading_syncs == []
+    assert conv.hs_captured == pytest.approx(6.0, abs=0.1)
+
+
+def test_a_second_sync_can_follow_soon(sp):
+    # s21_ev_st3: a first sync on the slow drift before the square (-1 deg at
+    # 17 s), then the square's -6 deg; with 10 s between syncs the second
+    # came at 27 s, the EKF error 0.18-0.27 m in those runs, 0.06-0.07 m
+    # where the first sync came at the convergence
+    conv = sp.Converter(world="sensor0", T_base_sensor=np.eye(4), heading_sync_deg=1.0)
+    feed(conv, lambda t: 6.0 if t < 1 else 4.8 if t < 5 else 0.0, n=200)
+    assert [round(s["stamp_ns"] * 1e-9) for s in conv.heading_syncs] == [3, 7]
+
+
+def test_syncs_are_at_least_min_interval_apart(sp):
+    conv = sp.Converter(world="sensor0", T_base_sensor=np.eye(4), heading_sync_deg=1.0,
+                        heading_sync_min_interval_s=10.0)
+    feed(conv, lambda t: 0.0 if t < 1 else 3.0 if t < 6 else 6.0, n=250)   # two steps 5 s apart, 12.5 s
+    assert len(conv.heading_syncs) == 1
+
+
+
+def test_the_reference_is_taken_when_ekf2_starts_fusing(sp):
+    # review (step-21): EKF2 captures q_ekf * q_ev^-1 when its EV fusion
+    # starts, not when the converter first saw an attitude. Off before it
+    # fuses, captured at its start, again after it stopped and restarted.
+    conv = sp.Converter(world="sensor0", T_base_sensor=np.eye(4), heading_sync_deg=1.0)
+    conv.ekf_ev_fusing(False)
+    feed(conv, lambda t: 96.0, n=40)                           # the EKF before its yaw alignment
+    assert conv.hs_captured is None
+    conv.ekf_ev_fusing(True)
+    feed(conv, lambda t: 6.0, n=100, t0=2.0)                   # aligned, fusing: captured 6
+    assert conv.hs_captured == pytest.approx(6.0)
+    assert conv.heading_syncs == []
+    conv.ekf_ev_fusing(False)
+    feed(conv, lambda t: 2.0, n=20, t0=7.0)
+    conv.ekf_ev_fusing(True)                                   # restarted: EKF2 captured 2 then
+    feed(conv, lambda t: 2.0, n=100, t0=8.0)
+    assert conv.hs_captured == pytest.approx(2.0)
+    assert conv.heading_syncs == []
+
+
+def test_heading_is_compared_at_the_time_sent_under_a_time_fault(sp):
+    # review: with --fault-dt-ms EKF2 fuses (and captures the heading) at the
+    # shifted timestamp_sample, so the EKF attitude is taken there, not at the
+    # image time
+    conv = sp.Converter(world="sensor0", T_base_sensor=np.eye(4), heading_sync_deg=1.0,
+                        fault=sp.Fault(dt_ms=100))
+    for k in range(121):                                  # EKF yaw 10 deg/s, 0 .. 1.2 s
+        t = k * 0.01
+        h = math.radians(10.0 * t) / 2
+        conv.ekf_attitude(t, [math.cos(h), 0.0, 0.0, math.sin(h)])
+    conv.message(int(1.0e9), "orbslam3_world/0", np.eye(4))   # sent with timestamp_sample 1.1 s
+    assert conv.hs_captured == pytest.approx(11.0, abs=0.2)
