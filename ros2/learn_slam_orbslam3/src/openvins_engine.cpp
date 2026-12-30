@@ -8,7 +8,9 @@
 //
 // Only stereo inertial. Config: engine_config (the node parameter), default
 // sim/openvins/x500_stereo/estimator_config.yaml (LEARN_SLAM_OPENVINS_CONFIG
-// at build time); ORB-SLAM3's vocabulary and settings are not used.
+// at build time, or, if that file is gone, the same path from the
+// executable's place in build/ros2/learn_slam_orbslam3); ORB-SLAM3's
+// vocabulary and settings are not used.
 // Per frame, as OpenVINS's own ROS 1 wrapper and step-15's openvins_euroc:
 // the frame's IMU window first (feed_measurement_imu), then the stereo pair
 // (feed_measurement_camera). The node's IMU window (imu_window.hpp) holds the
@@ -17,16 +19,25 @@
 // frame (OpenVINS would wait for one after it; the difference is the
 // interpolation of one 5 ms step, see vio_euroc.hpp frame_ready).
 // Output: tracking state OK once OpenVINS is initialised (its static
-// initialiser waits for the take-off's jerk), NOT_INITIALIZED before;
+// initialiser waits for the take-off's jerk) AND its state is at this
+// frame's time; NOT_INITIALIZED before; RECENTLY_LOST for a frame OpenVINS
+// did not propagate to (out of order, no IMU up to it), so that an older
+// state never goes out under a newer stamp. OpenVINS has no lost state of
+// its own: once initialised it gives a pose for every such frame, also
+// when it diverges (step-20: 2.4 m after one touchdown); nothing here
+// checks its health (ROADMAP step-21).
 // T_w_b = the IMU in OpenVINS's global frame (gravity aligned, z up, yaw
 // where it initialised): R_ItoG = R_GtoI^T of its JPL quaternion (step-15,
 // vio_euroc.hpp imu_in_world), p_IinG. OpenVINS never moves that frame (no
 // loop closure, no map), so map_changed is always false. shutdown writes
 // out_dir/f_traj.txt in ORB-SLAM3's EuRoC format (stamp in ns, then
-// tx ty tz qx qy qz qw) with every pose it gave, so tools/eval_sim_slam.py
+// tx ty tz qx qy qz qw) with every pose it gave (an error on stderr if it
+// cannot), so tools/eval_sim_slam.py
 // reads it as it reads ORB-SLAM3's; kf_traj.txt is not written (no keyframes).
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <iostream>
 #include <fstream>
 #include <memory>
 #include <stdexcept>
@@ -96,6 +107,11 @@ class OpenVinsEngine : public Engine {
       return out;
     }
     const auto st = sys_->get_state();
+    // the state's clock is the IMU's: camera time + the camera-IMU offset
+    if (std::abs(st->_timestamp - (t + st->_calib_dt_CAMtoIMU->value()(0))) > 1e-6) {
+      out.state = kRecentlyLost;
+      return out;
+    }
     out.state = kOk;
     out.T_w_b.linear() = R_GtoI(st->_imu->quat()).transpose();
     out.T_w_b.translation() = st->_imu->pos();
@@ -105,20 +121,37 @@ class OpenVinsEngine : public Engine {
 
   void shutdown(const std::string& out_dir) override {
     if (out_dir.empty()) return;
-    std::FILE* f = std::fopen((out_dir + "/f_traj.txt").c_str(), "w");
-    if (!f) return;
+    const std::string path = out_dir + "/f_traj.txt";
+    std::FILE* f = std::fopen(path.c_str(), "w");
+    if (!f) {
+      std::cerr << "openvins_engine: cannot write " << path << "\n";
+      return;
+    }
     for (const auto& [t, T] : traj_) {
       const Eigen::Quaterniond q(T.linear());
       std::fprintf(f, "%.6f %.9f %.9f %.9f %.9f %.9f %.9f %.9f\n", t * 1e9, T.translation().x(),
                    T.translation().y(), T.translation().z(), q.x(), q.y(), q.z(), q.w());
     }
-    std::fclose(f);
+    if (std::ferror(f) | std::fclose(f)) std::cerr << "openvins_engine: writing " << path << " failed\n";
   }
 
  private:
   std::shared_ptr<ov_msckf::VioManager> sys_;
   std::vector<std::pair<double, Eigen::Isometry3d>> traj_;
 };
+
+// the build's path; if the repo moved, the same file from the executable's
+// place (<repo>/build/ros2/learn_slam_orbslam3/openvins_node)
+std::string default_config() {
+  const std::string built = LEARN_SLAM_OPENVINS_CONFIG;
+  if (std::filesystem::is_regular_file(built)) return built;
+  std::error_code ec;
+  const auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
+  if (ec) return built;
+  const auto here = exe.parent_path().parent_path().parent_path().parent_path() / "sim" / "openvins" /
+                    "x500_stereo" / "estimator_config.yaml";
+  return std::filesystem::is_regular_file(here) ? here.string() : built;
+}
 
 }  // namespace
 
@@ -129,7 +162,7 @@ std::unique_ptr<Engine> make_engine(Mode mode, const std::string& /*vocabulary*/
     throw std::invalid_argument("the OpenVINS engine runs only mode stereo_inertial (a VIO), got " +
                                 std::string(mode == Mode::kStereo ? "stereo" : mode == Mode::kMono ? "mono" : "mono_inertial"));
   }
-  return std::make_unique<OpenVinsEngine>(engine_config.empty() ? LEARN_SLAM_OPENVINS_CONFIG : engine_config);
+  return std::make_unique<OpenVinsEngine>(engine_config.empty() ? default_config() : engine_config);
 }
 
 }  // namespace learn_slam

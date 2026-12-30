@@ -156,7 +156,7 @@ summary{cursor:pointer;font-weight:600}
 <h2 id="s1">1. 只換引擎：同一個節點、另一個執行檔</h2>
 <p>選 OpenVINS 而不是線 A 自己寫的 VO，是因為最終鏈路用雙目＋IMU，而線 A 的 VO 沒有 IMU，也還沒有即時節點。step-16 寫 SLAM 節點時，就把 ORB-SLAM3 藏在 <code>Engine</code> 介面後面（測試用的 <code>fake_slam_node</code> 也是這樣換的）。所以這一步只加一個 <code>openvins_engine.cpp</code>，和同一個 <code>node.cpp</code> 建成第三個執行檔 <code>openvins_node</code>：訂閱、話題名、輸出檔都一樣。</p>
 <p>每一幀照 step-15 的做法：先餵這一幀的 IMU 視窗，再餵雙目；初始化之後讀 IMU 在 OpenVINS 世界裡的位姿。OpenVINS 的四元數是 JPL 慣例（世界到 IMU），要轉置才是 <code>T_w_b</code> 的旋轉：</p>
-<figure class="code" data-src="ros2/learn_slam_orbslam3/src/openvins_engine.cpp" data-rev="WORKTREE"><figcaption><code>ros2/learn_slam_orbslam3/src/openvins_engine.cpp:78–103</code>（工作目錄）— 先 IMU 再影像；還沒初始化就回 NOT_INITIALIZED</figcaption><pre data-start="78" data-hl="85,92,100"><code>  TrackOutput track(const cv::Mat&amp; left, const cv::Mat&amp; right, double t,
+<figure class="code" data-src="ros2/learn_slam_orbslam3/src/openvins_engine.cpp" data-rev="WORKTREE"><figcaption><code>ros2/learn_slam_orbslam3/src/openvins_engine.cpp:89–119</code>（工作目錄）— 先 IMU 再影像；還沒初始化回 NOT_INITIALIZED，狀態不在這一幀的時間回 RECENTLY_LOST</figcaption><pre data-start="89" data-hl="96,103,116"><code>  TrackOutput track(const cv::Mat&amp; left, const cv::Mat&amp; right, double t,
                     const std::vector&lt;ImuSample&gt;&amp; imu) override {
     for (const auto&amp; s : imu) {
       ov_core::ImuData d;
@@ -177,13 +177,18 @@ summary{cursor:pointer;font-weight:600}
       return out;
     }
     const auto st = sys_-&gt;get_state();
+    // the state's clock is the IMU's: camera time + the camera-IMU offset
+    if (std::abs(st-&gt;_timestamp - (t + st-&gt;_calib_dt_CAMtoIMU-&gt;value()(0))) &gt; 1e-6) {
+      out.state = kRecentlyLost;
+      return out;
+    }
     out.state = kOk;
     out.T_w_b.linear() = R_GtoI(st-&gt;_imu-&gt;quat()).transpose();
     out.T_w_b.translation() = st-&gt;_imu-&gt;pos();
     traj_.push_back({t, out.T_w_b});
     return out;
 </code></pre></figure>
-<p>OpenVINS 的世界重力對齊、z 朝上、航向是初始化時的；位姿是 IMU 的。這和 ORB-SLAM3 雙目＋IMU 的慣例一樣，所以轉換節點用它 <code>stereo_inertial</code> 的換法，一行都不用改。OpenVINS 沒有迴環、不換世界，<code>map_changed</code> 一直是假。換節點也不用改腳本，step-18 的腳本本來就讀 <code>SLAM_NODE</code>：</p>
+<p>OpenVINS 的世界重力對齊、z 朝上、航向是初始化時的；位姿是 IMU 的。這和 ORB-SLAM3 雙目＋IMU 的慣例一樣，所以轉換節點用它 <code>stereo_inertial</code> 的換法，一行都不用改。OpenVINS 沒有迴環、不換世界，<code>map_changed</code> 一直是假。它也沒有「跟丟」的狀態：初始化之後，只要狀態推到了這一幀就算 OK，發散了也照送（§5 的著地，排進 step-21）。換節點也不用改腳本，step-18 的腳本本來就讀 <code>SLAM_NODE</code>：</p>
 <div class="out"><div class="lab">這一步跑的批次</div><pre>SLAM_NODE=$PWD/build/ros2/learn_slam_orbslam3/openvins_node \
   scripts/run_sitl_slam_ev_hold.sh --slam stereo_inertial --out out/s20_ov</pre></div>
 
@@ -335,7 +340,7 @@ tests/test_openvins_node.py::test_replay_of_the_step16_bag PASSED
 <li>定點 5/5，最大漂移 2.0～4.4 cm，和 ORB-SLAM3 雙目同級，比它的雙目＋IMU 好三倍；延遲少 24 ms。</li>
 <li>差異都能歸因到引擎：濾波器不換世界、每幀快；起飛才初始化；著地時誤差會跳。</li>
 </ul>
-<p><b>下一步</b>：step-21 修 step-17～19 找到的整合問題。著地時 OpenVINS 的誤差，和線 A 的自製 VO 接進來，還沒排進 step。</p>
+<p><b>下一步</b>：step-21 修 step-17～20 找到的整合問題，包括 OpenVINS 發散時照送（要一個健康檢查）。線 A 的自製 VO 接進來還沒排進 step。</p>
 
 <h3>自我測驗</h3>
 <details><summary>1. 為什麼換引擎不用改 step-18 的腳本？</summary><p>腳本本來就讀 <code>SLAM_NODE</code> 決定跑哪個節點；新節點的話題、輸出檔、位姿慣例都和 ORB-SLAM3 雙目＋IMU 一樣。</p></details>

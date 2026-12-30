@@ -56,6 +56,10 @@ if [[ $FAKE_ONLY == no ]]; then
 else
     args+=(-DORBSLAM3_DIR= -DOPENVINS_DIR=)   # cached values from an earlier full build would build them
 fi
+# an executable this build does not make again would stay behind, linked to
+# libraries that may be gone, and SLAM_NODE could still pick it
+[[ " ${args[*]} " == *" -DORBSLAM3_DIR= "* ]] && rm -f "$BUILD/orbslam3_node"
+[[ " ${args[*]} " == *" -DOPENVINS_DIR= "* ]] && rm -f "$BUILD/openvins_node"
 cmake -S "$REPO/ros2/learn_slam_orbslam3" -B "$BUILD" "${args[@]}"
 cmake --build "$BUILD" -j "$JOBS"
 exes=(fake_slam_node)

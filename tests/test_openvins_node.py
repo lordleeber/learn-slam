@@ -41,7 +41,8 @@ def node(*params, timeout=60, cwd=None):
 def test_only_stereo_inertial(mode, tmp_path):
     r = node(f"mode:={mode}", f"ready_file:={tmp_path / 'ready'}")
     assert r.returncode == 1, r.stdout + r.stderr
-    assert "stereo_inertial" in r.stderr and mode in r.stderr
+    # review: "stereo" and "mono" are substrings of the fixed text; name the mode it got
+    assert "runs only mode stereo_inertial" in r.stderr and f"got {mode}\n" in r.stderr
     assert not (tmp_path / "ready").exists()
 
 

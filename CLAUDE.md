@@ -150,6 +150,7 @@ scripts/build_vision.sh              # step-9：vision/（相機模型、標定�
 - **座標系與時間戳**：跨模組傳遞的位姿，註解寫清楚座標系、相對誰、什麼時刻（規則 11）。
   step-3 的 odometry 介面寫在 `ros2/learn_slam_orbslam3/src/node.cpp` 檔頭（topic、QoS、stamp、frame_id、child_frame_id）。
 - **ROS 2 package**：放 `ros2/<package>/`，用 `scripts/build_ros2_pkgs.sh` 編到 `build/ros2/`；節點的測試用假引擎，
-  真引擎的行為量在基線批次。
+  真引擎的行為量在基線批次。例外：`tests/test_openvins_node.py` 用真的 OpenVINS 重播 step-16 的一個 bag（約 2 分鐘），
+  因為它的初始化門檻只在真引擎上看得出來（step-20）；ATE 的門檻 0.3 m 是寬鬆的健全檢查，不是基線。
 - **授權**：本 repo MIT（`LICENSE`）。不 vendor 第三方；連結 ORB-SLAM3 的成品若要發布，那部分遵守 GPLv3。
 - 不要把工作站的私人資訊（主機名稱、帳號、內網位址）寫進 repo；`check_env.sh` 不輸出主機名稱。

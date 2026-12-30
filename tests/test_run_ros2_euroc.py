@@ -335,3 +335,29 @@ def test_fake_only_build_ignores_a_cached_orbslam3_dir(tmp_path):
     r = run(["bash", SCRIPTS / "build_ros2_pkgs.sh", "--fake-only", "--build-dir", b], timeout=900)
     assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
     assert not (b / "orbslam3_node").exists()
+
+
+def test_an_engine_exception_is_reported_not_an_abort(nodes, euroc, tmp_path):
+    # Review (step-20): an exception from engine->track on the worker thread
+    # called std::terminate: no stats file, no f_traj.txt, a bare node_failed.
+    r, out, calls = run_batch(nodes, euroc, tmp_path, "--modes", "mono",
+                              extra_env={"LEARN_SLAM_FAKE_THROW": "5"})
+    assert r.returncode == 0, r.stderr[-3000:]
+    rec = run_json(out, "mono")
+    assert rec["status"] == "node_failed"            # the node exits 1
+    assert "fake engine: throw at frame 5" in rec["node"]["engine_error"]
+    assert rec["node"]["frames_processed"] == 5      # frames 0-4, not the one that threw
+    assert len(calls) == 6
+
+
+def test_a_stale_openvins_node_is_removed(tmp_path):
+    # Review (step-20): without OpenVINS the build skipped openvins_node but
+    # left an old one, linked to a library that is gone, for SLAM_NODE to run.
+    b = tmp_path / "build"
+    r = run(["bash", SCRIPTS / "build_ros2_pkgs.sh", "--fake-only", "--build-dir", b], timeout=900)
+    assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
+    (b / "openvins_node").write_text("#!/bin/sh\nexit 0\n")
+    (b / "openvins_node").chmod(0o755)
+    r = run(["bash", SCRIPTS / "build_ros2_pkgs.sh", "--fake-only", "--build-dir", b], timeout=900)
+    assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
+    assert not (b / "openvins_node").exists()

@@ -69,6 +69,24 @@
 #include "learn_slam_orbslam3/engine.hpp"
 
 namespace learn_slam {
+namespace {
+std::string json_escape(const std::string& in) {
+  std::string out;
+  for (char c : in) {
+    if (c == '"' || c == '\\') {
+      out += '\\';
+      out += c;
+    } else if (static_cast<unsigned char>(c) < 0x20) {
+      char b[8];
+      std::snprintf(b, sizeof b, "\\u%04x", c);
+      out += b;
+    } else {
+      out += c;
+    }
+  }
+  return out;
+}
+}  // namespace
 
 using Clock = std::chrono::steady_clock;
 
@@ -153,6 +171,10 @@ class EurocSlamNode : public rclcpp::Node {
   }
 
   bool idle_done() const { return idle_done_.load(); }
+  std::string engine_error() {
+    std::lock_guard<std::mutex> lk(mu_);
+    return engine_error_;
+  }
 
  private:
   void on_image(const sensor_msgs::msg::Image::ConstSharedPtr& m, int cam) {
@@ -252,7 +274,21 @@ class EurocSlamNode : public rclcpp::Node {
         if (is_inertial(mode_)) window = imu_.take(to_sec(f.stamp));
       }
       const auto t0 = Clock::now();
-      TrackOutput o = engine_->track(f.left, f.right, to_sec(f.stamp), window);
+      TrackOutput o;
+      try {
+        o = engine_->track(f.left, f.right, to_sec(f.stamp), window);
+      } catch (const std::exception& e) {
+        // an uncaught exception here would std::terminate the process: no
+        // stats, no trajectory. Record it, stop, and let main() exit 1.
+        RCLCPP_ERROR(get_logger(), "engine failed on the frame at %.6f s: %s", to_sec(f.stamp), e.what());
+        {
+          std::lock_guard<std::mutex> lk(mu_);
+          engine_error_ = e.what();
+          worker_done_ = true;
+        }
+        if (rclcpp::ok()) rclcpp::shutdown();   // ends spin(); main() then calls finish()
+        return;
+      }
       const double ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
       {
         std::lock_guard<std::mutex> lk(mu_);
@@ -303,7 +339,9 @@ class EurocSlamNode : public rclcpp::Node {
       << ",\n  \"out_of_order_frames\": " << out_of_order_frames_
       << ",\n  \"frames_processed\": " << processed_ << ",\n  \"frames_left_in_queue\": "
       << frames_.size() << ",\n  \"max_queue\": " << max_queue_
-      << ",\n  \"odom_published\": " << published_ << ",\n  \"map_changes\": [";
+      << ",\n  \"odom_published\": " << published_;
+    if (!engine_error_.empty()) f << ",\n  \"engine_error\": \"" << json_escape(engine_error_) << "\"";
+    f << ",\n  \"map_changes\": [";
     for (size_t i = 0; i < map_changes_.size(); ++i) {
       f << (i ? ", " : "") << "{\"frame\": " << map_changes_[i].first << ", \"stamp_ns\": "
         << map_changes_[i].second << "}";
@@ -321,7 +359,7 @@ class EurocSlamNode : public rclcpp::Node {
   }
 
   Mode mode_;
-  std::string mode_name_, out_dir_, stats_file_, world_frame_, child_frame_;
+  std::string mode_name_, out_dir_, stats_file_, world_frame_, child_frame_, engine_error_;
   bool world_frame_epochs_ = false;
   unsigned long world_epoch_ = 0;   // worker thread only
   double idle_exit_s_ = 0.0;
@@ -358,6 +396,7 @@ int main(int argc, char** argv) {
     auto node = std::make_shared<learn_slam::EurocSlamNode>();
     rclcpp::spin(node);  // until SIGINT or the idle exit
     node->finish(node->idle_done());
+    if (!node->engine_error().empty()) rc = 1;
   } catch (const std::exception& e) {
     std::fprintf(stderr, "learn_slam_orbslam3: %s\n", e.what());
     rc = 1;

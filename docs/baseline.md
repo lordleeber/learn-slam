@@ -2383,3 +2383,5 @@ SLAM_NODE=$PWD/build/ros2/learn_slam_orbslam3/openvins_node \
 
 - `tests/test_openvins_sim_config.py`（4 條）：內參與 ORB-SLAM3 設定一樣、外參對模型座標、IMU 雜訊、估計器設定（含初始化門檻的範圍）。在 main 上跑：4 failed（設定檔不在，證據 `01`）。初始化門檻那條是看了離線結果才加的：用 EuRoC 的 1.5 時 1 failed，改成 0.5 後綠。
 - `tests/test_openvins_node.py`（5 條）：只收 `stereo_inertial`（三種模式各一條）、設定檔不在就拒絕、step-16 bag 的重播（狀態、不換世界、子座標 `imu0`、離地後 2 s 內初始化（實際 0.36 s）、之後每幀都有位姿、ATE < 0.3 m）。在 main 上 skipped（沒有 `openvins_node`，證據 `01`）。第一版的重播條件「有位姿的幀 > 80%」用 EuRoC 的門檻時 482/763 沒過，這是看出初始化門檻問題的地方；改成「離地後 2 s 內初始化、之後每幀都有」。
+- 自審 9 條都修了。先紅的 2 條（證據 `03`，綠 `04`）：引擎在工作執行緒丟例外時，節點原本直接 `std::terminate`（沒有統計檔、沒有軌跡），改成記下 `engine_error`、寫完統計、以 1 結束（假引擎加 `LEARN_SLAM_FAKE_THROW`）；沒有 OpenVINS 時建置會刪掉舊的 `openvins_node`（和 `orbslam3_node`），不留連到已經不在的函式庫的執行檔。其餘沒有先紅：OpenVINS 的狀態時間不是這一幀時（亂序、IMU 不夠）回 `RECENTLY_LOST`、不送舊狀態（bag 裡沒發生，重播結果不變：575 幀、ATE 0.139 m）；預設設定檔不在時改找執行檔所在 repo 的同一個檔；寫不了 `f_traj.txt` 時印錯誤；CMake 找不到 OpenVINS 函式庫時停下（`find_library` 的 `REQUIRED` 要 3.18）；模式測試改成比對 `got <模式>`；CLAUDE.md 記下這個測試用真引擎的例外。OpenVINS 沒有「跟丟」的狀態、發散也照送，排進 ROADMAP step-21。
+- 修完之後全套測試 675 passed（證據 `05`），再飛 1 次（`out/s20_check`）：成功，最大漂移 2.2 cm、換世界 0 次、延遲 68 ms、`RECENTLY_LOST` 0 幀。
