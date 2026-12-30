@@ -76,6 +76,7 @@ def go(*args, env=None, timeout=60):
                                   ["--hold", "30", "--hold-square", "5:3:1.5"],
                                   ["--hold", "30", "--hold-square", "5:3:0"],
                                   ["--hold", "30", "--hold-square", "5:3:0.3:1"],
+                                  ["--hold", "30", "--hold-square", "20:3:0.3"],   # ends at 38 s
                                   # step-21: --ev-heading-sync needs --ev and a number >= 0
                                   ["--ev-heading-sync", "1"],
                                   ["--ev", "--world", "arena", "--slam", "stereo", "--ev-heading-sync", "-1"],

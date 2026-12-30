@@ -57,7 +57,10 @@ the end of the flight). With D > 0 the converter subscribes to
 EKF2's own filter), q_ekf the EKF's attitude AT THE IMAGE'S TIME (nearest
 sample within 30 ms of timestamp_sample, both on PX4's clock): the newest
 attitude is ~90 ms later than the image, and on step-17's 10 m/s square
-that made off jump 2-8 deg per 2 s (0.2-0.7 deg with the matched time);
+that made off jump 2-8 deg per 2 s (0.2-0.7 deg with the matched time).
+The reference is taken where EKF2 takes its own: at the start of its EV
+position fusion (cs_ev_pos of /fmu/out/estimator_status_flags going true;
+nothing is compared while it is false), and again at each world change;
 when off has moved more than D deg from its value at the
 last capture and has been steady (spread <= 1 deg) for 2 s, at least
 3 s after the previous sync, it adds 1 to reset_counter: EKF2 captures the
@@ -196,6 +199,7 @@ class Converter:
         self.hs_deg, self.hs_steady, self.hs_tol = float(heading_sync_deg), heading_sync_steady_s, heading_sync_tol_deg
         self.hs_min_interval = heading_sync_min_interval_s
         self.ekf_att = []            # (t_s, q wxyz) of vehicle_attitude, the last 2 s
+        self.ekf_fusing = None       # cs_ev_pos; None = not known (no flags subscription: assume fusing)
         self.hs_captured = None      # deg, off when EKF2 last captured
         self.hs_hist = []            # (t, off) since the last capture
         self.hs_last = -math.inf
@@ -207,6 +211,15 @@ class Converter:
         while self.ekf_att and self.ekf_att[0][0] < t_s - 2.0:
             self.ekf_att.pop(0)
 
+    def ekf_ev_fusing(self, fusing):
+        """cs_ev_pos from /fmu/out/estimator_status_flags: EKF2 captures its
+        heading when it starts fusing, so the reference is dropped while it
+        does not and taken again at the next start (review)."""
+        fusing = bool(fusing)
+        if not fusing:
+            self.hs_captured, self.hs_hist = None, []
+        self.ekf_fusing = fusing
+
     def _ekf_q_at(self, t):
         if not self.ekf_att:
             return None
@@ -215,7 +228,7 @@ class Converter:
 
     def _heading_sync(self, t, q):
         """True when reset_counter should step now (see the module doc)."""
-        if not self.hs_deg:
+        if not self.hs_deg or self.ekf_fusing is False:
             return False
         qk = self._ekf_q_at(t)
         if qk is None:
@@ -351,7 +364,7 @@ def main(argv=None):
 
     import rclpy
     from nav_msgs.msg import Odometry
-    from px4_msgs.msg import VehicleAttitude, VehicleOdometry
+    from px4_msgs.msg import EstimatorStatusFlags, VehicleAttitude, VehicleOdometry
     from rclpy.node import Node
     from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 
@@ -391,7 +404,12 @@ def main(argv=None):
                               [float(c) for c in m.q])
 
         node.create_subscription(VehicleAttitude, att_topic, att, px4)
-        stats["heading_sync"] = {"deg": conv.hs_deg, "topic": att_topic}
+        fv = getattr(EstimatorStatusFlags, "MESSAGE_VERSION", 0)
+        flags_topic = "/fmu/out/estimator_status_flags" + (f"_v{fv}" if fv else "")
+        conv.ekf_ev_fusing(False)   # nothing to compare until EKF2 says it fuses (and captured)
+        node.create_subscription(EstimatorStatusFlags, flags_topic,
+                                 lambda m: conv.ekf_ev_fusing(m.cs_ev_pos), px4)
+        stats["heading_sync"] = {"deg": conv.hs_deg, "topic": att_topic, "flags_topic": flags_topic}
     if a.ready_file:
         Path(a.ready_file).write_text("ready\n")
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt))

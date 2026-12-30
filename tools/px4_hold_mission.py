@@ -83,6 +83,8 @@ class HoldMission:
         self.alt, self.hold_s, self.tol = alt_m, hold_s, tol_m
         self.events = sorted(events)
         self.moves = check_moves(moves)
+        if self.moves and max(a + d for a, d, *_ in self.moves) > hold_s:
+            raise ValueError(f"a move ends after the hold ({hold_s} s)")
         self.settle_s, self.settle_speed = settle_s, settle_speed
         self.prestream_s, self.cmd_period = prestream_s, cmd_period_s
         self.mode_timeout, self.timeout = mode_timeout_s, timeout_s

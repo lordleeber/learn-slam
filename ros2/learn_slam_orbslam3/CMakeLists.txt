@@ -31,9 +31,6 @@ function(learn_slam_node name engine_src)
 endfunction()
 
 learn_slam_node(fake_slam_node src/fake_engine.cpp)
-# step-21: the OpenVINS node's health check, checked on its own
-add_executable(feature_health_test test/feature_health_test.cpp)
-target_include_directories(feature_health_test PRIVATE include)
 
 if(ORBSLAM3_DIR)
   find_package(Pangolin REQUIRED)

@@ -55,6 +55,18 @@ int main() {
     CHECK(h.update(0.75, 5, false));
     for (int k = 16; k < 30; ++k) CHECK(h.update(k * 0.05, 5, true));   // 0.80 .. 1.45: < 1 s
   }
+  {  // review: the frame that turns healthy again says so once (a new world for EKF2)
+    FeatureHealth h(10, 1.0);
+    for (int k = 0; k < 21; ++k) h.update(k * 0.05, 5, true);      // unhealthy at 1.00
+    CHECK(!h.healthy());
+    CHECK(!h.just_recovered());
+    for (int k = 21; k < 41; ++k) h.update(k * 0.05, 36, true);    // 1.05 .. 2.00: < 1 s good
+    CHECK(!h.just_recovered());
+    CHECK(h.update(2.05, 36, true));                                  // 1 s good: healthy again
+    CHECK(h.just_recovered());
+    CHECK(h.update(2.10, 36, true));
+    CHECK(!h.just_recovered());
+  }
   {  // exactly the minimum is enough
     FeatureHealth h(10, 1.0);
     for (int k = 0; k < 40; ++k) CHECK(h.update(k * 0.05, 10, true));

@@ -549,3 +549,24 @@ def test_syncs_are_at_least_min_interval_apart(sp):
                         heading_sync_min_interval_s=10.0)
     feed(conv, lambda t: 0.0 if t < 1 else 3.0 if t < 6 else 6.0, n=250)   # two steps 5 s apart, 12.5 s
     assert len(conv.heading_syncs) == 1
+
+
+
+def test_the_reference_is_taken_when_ekf2_starts_fusing(sp):
+    # review (step-21): EKF2 captures q_ekf * q_ev^-1 when its EV fusion
+    # starts, not when the converter first saw an attitude. Off before it
+    # fuses, captured at its start, again after it stopped and restarted.
+    conv = sp.Converter(world="sensor0", T_base_sensor=np.eye(4), heading_sync_deg=1.0)
+    conv.ekf_ev_fusing(False)
+    feed(conv, lambda t: 96.0, n=40)                           # the EKF before its yaw alignment
+    assert conv.hs_captured is None
+    conv.ekf_ev_fusing(True)
+    feed(conv, lambda t: 6.0, n=100, t0=2.0)                   # aligned, fusing: captured 6
+    assert conv.hs_captured == pytest.approx(6.0)
+    assert conv.heading_syncs == []
+    conv.ekf_ev_fusing(False)
+    feed(conv, lambda t: 2.0, n=20, t0=7.0)
+    conv.ekf_ev_fusing(True)                                   # restarted: EKF2 captured 2 then
+    feed(conv, lambda t: 2.0, n=100, t0=8.0)
+    assert conv.hs_captured == pytest.approx(2.0)
+    assert conv.heading_syncs == []

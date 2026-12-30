@@ -151,6 +151,8 @@ for q in "${SQUARES[@]}"; do
     { [[ -z ${qx-} && $qa =~ $num && $ql =~ $num && $qs =~ $sdec ]] \
         && awk -v l="$ql" -v s="$qs" 'BEGIN { exit !(l > 0 && s >= -1 && s <= 1 && s != 0) }'; } \
         || usage "--hold-square must be AT:LEG:STICK (AT >= 0 s, LEG > 0 s, 0 < |STICK| <= 1)"
+    awk -v a="$qa" -v l="$ql" -v h="$HOLD" 'BEGIN { exit !(a + 4 * l + 6 <= h) }' \
+        || usage "--hold-square $q ends after the hold ($HOLD s): a square takes AT + 4 LEG + 6 s"
 done
 for f in "${EV_FAULTS[@]}"; do
     (( EV )) || usage "--ev-fault needs --ev (the fault is injected by tools/slam_to_px4.py)"

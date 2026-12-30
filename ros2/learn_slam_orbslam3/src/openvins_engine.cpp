@@ -32,7 +32,8 @@
 // T_w_b = the IMU in OpenVINS's global frame (gravity aligned, z up, yaw
 // where it initialised): R_ItoG = R_GtoI^T of its JPL quaternion (step-15,
 // vio_euroc.hpp imu_in_world), p_IinG. OpenVINS never moves that frame (no
-// loop closure, no map), so map_changed is always false. shutdown writes
+// loop closure, no map), so map_changed is false but on the first healthy
+// frame after a LOST stretch (step-21: the pose may have diverged meanwhile). shutdown writes
 // out_dir/f_traj.txt in ORB-SLAM3's EuRoC format (stamp in ns, then
 // tx ty tz qx qy qz qw) with every pose it gave (an error on stderr if it
 // cannot), so tools/eval_sim_slam.py
@@ -129,6 +130,7 @@ class OpenVinsEngine : public Engine {
       return out;
     }
     out.state = kOk;
+    out.map_changed = health_check_.just_recovered();   // back from LOST: a new world for EKF2 (review)
     out.T_w_b.linear() = R_GtoI(st->_imu->quat()).transpose();
     out.T_w_b.translation() = st->_imu->pos();
     traj_.push_back({t, out.T_w_b});
@@ -149,7 +151,8 @@ class OpenVinsEngine : public Engine {
                    T.translation().y(), T.translation().z(), q.x(), q.y(), q.z(), q.w());
     }
     if (std::ferror(f) | std::fclose(f)) std::cerr << "openvins_engine: writing " << path << " failed\n";
-    // per OK frame: what OpenVINS itself knows about its health (step-21)
+    // per initialised frame at the state's time (healthy 0: reported LOST):
+    // what OpenVINS itself knows about its health (step-21)
     const std::string hp = out_dir + "/openvins_health.csv";
     std::FILE* h = std::fopen(hp.c_str(), "w");
     if (!h) {

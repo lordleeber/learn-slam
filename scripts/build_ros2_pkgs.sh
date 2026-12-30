@@ -8,7 +8,6 @@
 # Output: build/ros2/learn_slam_orbslam3/{orbslam3_node,fake_slam_node,openvins_node}
 #   orbslam3_node: links third_party/src/orbslam3 (GPLv3 applies to it);
 #   fake_slam_node: same node, scripted engine, for the tests;
-#   feature_health_test (step-21): checks the OpenVINS node's health check;
 #   openvins_node (step-20): same node with OpenVINS, built when
 #     third_party/opt/openvins exists (scripts/setup_third_party.sh openvins,
 #     step-15; GPLv3 applies to it).
@@ -63,7 +62,7 @@ fi
 [[ " ${args[*]} " == *" -DOPENVINS_DIR= "* ]] && rm -f "$BUILD/openvins_node"
 cmake -S "$REPO/ros2/learn_slam_orbslam3" -B "$BUILD" "${args[@]}"
 cmake --build "$BUILD" -j "$JOBS"
-exes=(fake_slam_node feature_health_test)
+exes=(fake_slam_node)
 if [[ $FAKE_ONLY == no ]]; then
     exes+=(orbslam3_node)
     [[ -s $OV/lib/libov_msckf_lib.so ]] && exes+=(openvins_node)

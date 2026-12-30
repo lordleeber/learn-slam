@@ -149,6 +149,13 @@ def aligned_errors(ev_p, truth_p):
     return np.linalg.norm(d[:, :2], axis=1), np.abs(d[:, 2])
 
 
+def last_segment(segs, min_samples=20):
+    """The last segment with at least min_samples samples (review: a heading
+    sync just before the end leaves a stub whose alignment is noise)."""
+    ok = [s for s in segs if s["n"] >= min_samples]
+    return ok[-1] if ok else None
+
+
 def slam_error(ev_t, ev_p, rc, truth_t, truth_p, min_samples=20):
     keep, tp = interp(ev_t, truth_t, truth_p)
     ev_t, ev_p, rc, tp = np.asarray(ev_t)[keep], np.asarray(ev_p, float)[keep], np.asarray(rc)[keep], tp[keep]
@@ -395,7 +402,8 @@ def report_run(run_dir, min_samples):
         segs = rep["slam"]["segment_list"]
         rep["ev_heading_deg"] = heading_of(max(segs, key=lambda s: s["n"]))
         # step-21: the heading sync splits the flight; the last segment is where it ended up
-        rep["ev_heading_deg_last"] = heading_of(segs[-1])
+        last = last_segment(segs)
+        rep["ev_heading_deg_last"] = heading_of(last) if last else None
     (run_dir / "ev_report.json").write_text(json.dumps(rep, indent=2) + "\n")
     return rep
 

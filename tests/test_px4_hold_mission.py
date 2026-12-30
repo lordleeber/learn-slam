@@ -183,7 +183,7 @@ def test_a_move_deflects_the_sticks_for_its_duration_only():
 
 
 def test_sticks_are_centred_outside_the_hold():
-    ms = m.HoldMission(hold_s=5, moves=[(0.0, 100.0, 0.3, 0.0)])
+    ms = m.HoldMission(hold_s=5, moves=[(0.0, 5.0, 0.3, 0.0)])
     t = fly_to_hold(ms)
     assert ms.step(t + 0.1, pos(z=-2.5), st(OFF, 2), False).sticks == (0.0, 0.0)   # posctl
     assert ms.step(t + 0.2, pos(z=-2.5), st(POS, 2), False).sticks == (0.3, 0.0)   # hold
@@ -206,3 +206,11 @@ def test_a_bad_move_is_refused(bad):
 def test_overlapping_moves_are_refused():
     with pytest.raises(ValueError):
         m.HoldMission(moves=[(0.0, 3.0, 0.3, 0.0), (2.0, 3.0, 0.0, 0.3)])
+
+
+
+def test_a_move_past_the_hold_is_refused():
+    # review (step-21): a square that runs past hold_s would be cut short
+    m.HoldMission(hold_s=30, moves=m.square(10.0, 3.0, 0.3))        # ends at 28 s: fine
+    with pytest.raises(ValueError):
+        m.HoldMission(hold_s=30, moves=m.square(20.0, 3.0, 0.3))    # ends at 38 s

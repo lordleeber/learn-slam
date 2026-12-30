@@ -8,10 +8,17 @@
 // the count stayed under 10 for 0.65 s right after the initialisation, and
 // on step-16's square for 1.2 s in a 10 m/s corner (3-8 features, the error
 // still 0.08-0.15 m: the IMU carries the filter through the turn).
+// At rest includes a steady hover (the step-16 bag's hover: 0.05-0.06 m/s^2,
+// as standing), deliberately: with neither features nor motion nothing
+// corrects the filter, in the air as on the ground. The flights after the
+// initialisation never had fewer than 27 features in the air.
 // So: fewer than min_features for low_s seconds (frame time) WHILE THE IMU
 // IS AT REST (at_rest: the engine's call, no acceleration to carry the
 // filter) makes the pose unhealthy; low_s seconds with enough features make
-// it healthy again. update() returns whether the frame's pose is healthy.
+// it healthy again. update() returns whether the frame's pose is healthy;
+// just_recovered() is true for the one frame that turned healthy again: the
+// engine reports a new world there (review: the pose may have diverged
+// meanwhile, and EKF2 must take it as a reset, not as motion).
 // Copyright: MIT (learn-slam).
 #pragma once
 
@@ -25,6 +32,7 @@ class FeatureHealth {
 
   bool update(double t, std::size_t features, bool at_rest) {
     const bool enough = features >= min_;
+    recovered_ = false;
     if (healthy_) {
       if (enough || !at_rest) {
         have_low_ = false;
@@ -37,19 +45,20 @@ class FeatureHealth {
         have_good_ = false;
       } else {
         if (!have_good_) have_good_ = true, good_since_ = t;
-        if (t - good_since_ >= low_s_ - 1e-9) healthy_ = true, have_low_ = false;
+        if (t - good_since_ >= low_s_ - 1e-9) healthy_ = true, have_low_ = false, recovered_ = true;
       }
     }
     return healthy_;
   }
 
   bool healthy() const { return healthy_; }
+  bool just_recovered() const { return recovered_; }
   std::size_t unhealthy_spans() const { return spans_; }
 
  private:
   std::size_t min_;
   double low_s_;
-  bool healthy_ = true, have_low_ = false, have_good_ = false;
+  bool healthy_ = true, have_low_ = false, have_good_ = false, recovered_ = false;
   double low_since_ = 0.0, good_since_ = 0.0;
   std::size_t spans_ = 0;
 };
