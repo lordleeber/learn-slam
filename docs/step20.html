@@ -149,14 +149,14 @@ summary{cursor:pointer;font-weight:600}
 <tr><td>歸因</td><td>只改一個東西，差異才能算到那個東西頭上</td><td>§5：腳本、轉換節點、PX4 參數全部相同</td></tr>
 </table></div></div>
 
-<div class="box"><b>這一章停在哪個版本</b>step-20 的合併 commit <code>MERGE7</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout MERGE7</code>，並照 step-15 建好 OpenVINS。</div>
+<div class="box"><b>這一章停在哪個版本</b>step-20 的合併 commit <code>ef8deff</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout ef8deff</code>，並照 step-15 建好 OpenVINS。</div>
 
 <div class="box warn"><b>這一章的數字是在哪台機器量的</b>和 step-17～19 同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、沒有 GPU）。Gazebo 軟體算圖，即時倍率約 0.4。OpenVINS 是 step-15 建好的，沒有裝新的套件。</div>
 
 <h2 id="s1">1. 只換引擎：同一個節點、另一個執行檔</h2>
 <p>選 OpenVINS 而不是線 A 自己寫的 VO，是因為最終鏈路用雙目＋IMU，而線 A 的 VO 沒有 IMU，也還沒有即時節點。step-16 寫 SLAM 節點時，就把 ORB-SLAM3 藏在 <code>Engine</code> 介面後面（測試用的 <code>fake_slam_node</code> 也是這樣換的）。所以這一步只加一個 <code>openvins_engine.cpp</code>，和同一個 <code>node.cpp</code> 建成第三個執行檔 <code>openvins_node</code>：訂閱、話題名、輸出檔都一樣。</p>
 <p>每一幀照 step-15 的做法：先餵這一幀的 IMU 視窗，再餵雙目；初始化之後讀 IMU 在 OpenVINS 世界裡的位姿。OpenVINS 的四元數是 JPL 慣例（世界到 IMU），要轉置才是 <code>T_w_b</code> 的旋轉：</p>
-<figure class="code" data-src="ros2/learn_slam_orbslam3/src/openvins_engine.cpp" data-rev="WORKTREE"><figcaption><code>ros2/learn_slam_orbslam3/src/openvins_engine.cpp:89–119</code>（工作目錄）— 先 IMU 再影像；還沒初始化回 NOT_INITIALIZED，狀態不在這一幀的時間回 RECENTLY_LOST</figcaption><pre data-start="89" data-hl="96,103,116"><code>  TrackOutput track(const cv::Mat&amp; left, const cv::Mat&amp; right, double t,
+<figure class="code" data-src="ros2/learn_slam_orbslam3/src/openvins_engine.cpp" data-rev="ef8deff3da3e822bfa7bbaacfa01ebd6d398f5bd"><figcaption><code>ros2/learn_slam_orbslam3/src/openvins_engine.cpp:89–119</code>（ef8deff）— 先 IMU 再影像；還沒初始化回 NOT_INITIALIZED，狀態不在這一幀的時間回 RECENTLY_LOST</figcaption><pre data-start="89" data-hl="96,103,116"><code>  TrackOutput track(const cv::Mat&amp; left, const cv::Mat&amp; right, double t,
                     const std::vector&lt;ImuSample&gt;&amp; imu) override {
     for (const auto&amp; s : imu) {
       ov_core::ImuData d;
@@ -195,7 +195,7 @@ summary{cursor:pointer;font-weight:600}
 <h2 id="s2">2. 模擬機體的設定，和一個等不到的「晃一下」</h2>
 <p>內參、相機對 IMU 的外參、IMU 雜訊都照模型檔，和 step-16 的 ORB-SLAM3 設定一樣（測試直接對模型座標檢查）。模擬的標定是準的，所以關掉線上標定。</p>
 <p>第一次用 step-16 的 bag 重播時，763 幀只有 482 幀有位姿。原因在初始化：OpenVINS 的靜態初始化等機體「晃一下」，看 1 秒內加速度計的樣本標準差有沒有超過 <code>init_imu_thresh</code>。EuRoC 的 1.5 是手持相機的值；這台機體站著時 0.05 m/s²，PX4 起飛只有 0.68～0.85，要等到方形航線的第一個轉角（2.4～2.8）才初始化。懸停的飛行根本沒有轉角，永遠不會初始化。改成 0.5：</p>
-<figure class="code" data-src="sim/openvins/x500_stereo/estimator_config.yaml" data-rev="WORKTREE"><figcaption><code>sim/openvins/x500_stereo/estimator_config.yaml:53–54</code>（工作目錄）— 1 秒內的樣本標準差超過門檻才算「晃一下」</figcaption><pre data-start="53" data-hl="54"><code>init_window_time: 2.0 # how many seconds to collect initialization information
+<figure class="code" data-src="sim/openvins/x500_stereo/estimator_config.yaml" data-rev="ef8deff3da3e822bfa7bbaacfa01ebd6d398f5bd"><figcaption><code>sim/openvins/x500_stereo/estimator_config.yaml:53–54</code>（ef8deff）— 1 秒內的樣本標準差超過門檻才算「晃一下」</figcaption><pre data-start="53" data-hl="54"><code>init_window_time: 2.0 # how many seconds to collect initialization information
 init_imu_thresh: 0.5 # step-20: EuRoC 1.5 never fires at PX4's take-off (std 0.68-0.85 m/s^2, standing 0.05); threshold for variance of the accelerometer to detect a "jerk" in motion
 </code></pre></figure>
 <p>改完之後，離地 0.3～0.4 秒就初始化。這也表示 OpenVINS 在地上不給位姿，視覺要等起飛後才開始送。</p>
