@@ -51,9 +51,13 @@ Out: px4_msgs/VehicleOdometry on /fmu/in/vehicle_visual_odometry
 Usage: slam_to_px4.py --mode stereo|stereo_inertial [--model-sdf PATH]
            [--models-path DIRS] [--in-topic T] [--out-topic T]
            [--csv FILE] [--stats FILE] [--ready-file FILE]
+           [--fault-dt-ms MS] [--fault-rot-deg A [--fault-rot-axis x|y|z]]
+           [--fault-drop AT_S:DUR_S]
+  --fault-*: step-19's injected faults (class Fault), off by default.
   --csv: one line per message sent (what PX4 got); --stats: JSON written
   on exit (received, sent, resets with their stamps, refused = no world
-  epoch, errors = any other bad message; neither stops the stream).
+  epoch, errors = any other bad message; neither stops the stream;
+  dropped = held back by --fault-drop, and the faults themselves).
 Exit: 0 (SIGINT ends it), 1 input error or the ROS executor failed, 2 usage error.
 """
 import argparse
@@ -105,12 +109,56 @@ def epoch_of(frame_id):
     return int(tail)
 
 
+class Fault:
+    """Faults injected on purpose (ROADMAP step-19), all off by default:
+    dt_ms     added to timestamp_sample (the pose claims to be that much later);
+    rot_deg   the converter believes the sensor is turned by this much about
+              the body (FLU) axis rot_axis, through the sensor's centre:
+              R_B_S' = D R_B_S, p unchanged (as perturb_openvins_config.py);
+    drop_at_s, drop_s  nothing is sent for image stamps in
+              [drop_at_s, drop_at_s + drop_s) (simulated seconds, Gazebo's
+              clock = PX4's in lockstep); world epochs are still followed."""
+
+    def __init__(self, dt_ms=0.0, rot_deg=0.0, rot_axis="y", drop_at_s=None, drop_s=0.0):
+        for name, v in (("dt_ms", dt_ms), ("rot_deg", rot_deg), ("drop_s", drop_s)):
+            if not math.isfinite(float(v)):
+                raise Fail(f"fault {name} must be finite")
+        if rot_axis not in ("x", "y", "z"):
+            raise Fail("fault rot_axis must be x, y or z")
+        if drop_at_s is not None and (not math.isfinite(float(drop_at_s)) or drop_at_s < 0 or drop_s <= 0):
+            raise Fail("fault drop needs a start >= 0 s and a length > 0 s")
+        self.dt_ms, self.rot_deg, self.rot_axis = float(dt_ms), float(rot_deg), rot_axis
+        self.drop_at_s = None if drop_at_s is None else float(drop_at_s)
+        self.drop_s = float(drop_s)
+
+    def as_dict(self):
+        return {"dt_ms": self.dt_ms, "rot_deg": self.rot_deg, "rot_axis": self.rot_axis,
+                "drop_at_s": self.drop_at_s, "drop_s": self.drop_s}
+
+    def rotation(self):
+        a = math.radians(self.rot_deg)
+        c, s_ = math.cos(a), math.sin(a)
+        return {"x": np.array([[1, 0, 0], [0, c, -s_], [0, s_, c]]),
+                "y": np.array([[c, 0, s_], [0, 1, 0], [-s_, 0, c]]),
+                "z": np.array([[c, -s_, 0], [s_, c, 0], [0, 0, 1]])}[self.rot_axis]
+
+    def dropped(self, stamp_ns):
+        if self.drop_at_s is None:
+            return False
+        t = stamp_ns * 1e-9
+        return self.drop_at_s <= t < self.drop_at_s + self.drop_s
+
+
 class Converter:
-    def __init__(self, world, T_base_sensor):
+    def __init__(self, world, T_base_sensor, fault=None):
         if world not in ("flu", "sensor0"):
             raise Fail(f"unknown world convention {world}")
         self.world = world
-        self.T_base_sensor = np.asarray(T_base_sensor, float)
+        self.fault = fault or Fault()
+        self.T_base_sensor = np.asarray(T_base_sensor, float).copy()
+        if self.fault.rot_deg:
+            self.T_base_sensor[:3, :3] = self.fault.rotation() @ self.T_base_sensor[:3, :3]
+        self.dropped = 0
         T_BF = _T(R_FLU_FRD, np.zeros(3))
         if world == "flu":
             self.T_W_E = _T(R_FLU_FRD, np.zeros(3))
@@ -123,13 +171,13 @@ class Converter:
         self.resets = []
 
     @classmethod
-    def for_mode(cls, mode, model_sdf, models_path=None):
+    def for_mode(cls, mode, model_sdf, models_path=None, fault=None):
         frame = {"stereo": "cam0", "stereo_inertial": "imu"}.get(mode)
         if frame is None:
             raise Fail(f"mode {mode}: only stereo and stereo_inertial (G11)")
         st = _sim_truth()
         R, t = st.frame_offset(Path(model_sdf).read_text(), frame)   # relative to base_link
-        return cls("sensor0" if mode == "stereo" else "flu", _T(R, t))
+        return cls("sensor0" if mode == "stereo" else "flu", _T(R, t), fault)
 
     def convert(self, T_world_sensor):
         """(position, q) of base_link FRD in E."""
@@ -143,9 +191,12 @@ class Converter:
             self.resets.append({"stamp_ns": int(stamp_ns), "frame_id": frame_id,
                                 "reset_counter": self.reset_counter})
         self.epoch = e
+        if self.fault.dropped(stamp_ns):
+            self.dropped += 1
+            return None
         p, q = self.convert(T_world_sensor)
         nan3 = [math.nan] * 3
-        return {"timestamp": 0, "timestamp_sample": int(stamp_ns) // 1000,
+        return {"timestamp": 0, "timestamp_sample": int(stamp_ns) // 1000 + round(self.fault.dt_ms * 1000),
                 "pose_frame": POSE_FRAME_FRD, "position": [float(v) for v in p], "q": [float(v) for v in q],
                 "velocity_frame": VELOCITY_FRAME_UNKNOWN, "velocity": nan3, "angular_velocity": nan3,
                 "position_variance": nan3, "orientation_variance": nan3, "velocity_variance": nan3,
@@ -154,7 +205,7 @@ class Converter:
 
 def new_stats(conv, mode):
     return {"mode": mode, "world": conv.world, "received": 0, "sent": 0, "refused": 0, "errors": 0,
-            "first_error": None, "resets": conv.resets}
+            "dropped": 0, "fault": conv.fault.as_dict(), "first_error": None, "resets": conv.resets}
 
 
 def handle(conv, stats, m):
@@ -165,7 +216,10 @@ def handle(conv, stats, m):
     stats["received"] += 1
     try:
         stamp = m.header.stamp.sec * 1_000_000_000 + m.header.stamp.nanosec
-        return conv.message(stamp, m.header.frame_id, T_from_pose(m.pose.pose))
+        before = conv.dropped
+        d = conv.message(stamp, m.header.frame_id, T_from_pose(m.pose.pose))
+        stats["dropped"] += conv.dropped - before
+        return d
     except Fail as e:
         stats["refused"] += 1
         stats["first_error"] = stats["first_error"] or str(e)
@@ -191,12 +245,27 @@ def main(argv=None):
     ap.add_argument("--csv")
     ap.add_argument("--stats")
     ap.add_argument("--ready-file")
+    ap.add_argument("--fault-dt-ms", type=float, default=0.0, help="step-19: added to timestamp_sample [ms]")
+    ap.add_argument("--fault-rot-deg", type=float, default=0.0, help="step-19: extrinsic rotation error [deg]")
+    ap.add_argument("--fault-rot-axis", choices=["x", "y", "z"], default="y", help="body (FLU) axis of that rotation")
+    ap.add_argument("--fault-drop", metavar="AT_S:DUR_S", help="step-19: send nothing for image stamps in [AT, AT+DUR) s")
     try:
         a = ap.parse_args(argv)
     except SystemExit as e:
         return 2 if e.code else 0
     try:
-        conv = Converter.for_mode(a.mode, a.model_sdf)
+        drop_at, drop_s = None, 0.0
+        if a.fault_drop is not None:
+            at, sep, dur = a.fault_drop.partition(":")
+            if not sep:
+                raise ValueError(a.fault_drop)
+            drop_at, drop_s = float(at), float(dur)
+        fault = Fault(a.fault_dt_ms, a.fault_rot_deg, a.fault_rot_axis, drop_at, drop_s)
+    except (ValueError, Fail) as e:
+        print(f"usage error: bad fault: {e}", file=sys.stderr)
+        return 2
+    try:
+        conv = Converter.for_mode(a.mode, a.model_sdf, fault=fault)
     except (Fail, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

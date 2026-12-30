@@ -339,3 +339,64 @@ def test_the_model_cameras_need_no_rectification(st):
     assert np.allclose((tl - tr)[[0, 2]], 0) and abs(tl[1] - tr[1]) == pytest.approx(0.12)
     assert np.allclose(st.sensor_pose(sdf, "left_camera_link", "left")[0],
                        st.sensor_pose(sdf, "right_camera_link", "right")[0])
+
+
+# ---- step-19: fault injection (ROADMAP step-19) ------------------------------
+# "時間戳偏移 +100 ms、相機外參旋轉 +2°、影像中斷 3 秒": the converter can
+# add each on purpose, so the final chain's response can be measured.
+
+def test_time_offset_moves_only_timestamp_sample(sp):
+    conv = sp.Converter(world="flu", T_base_sensor=np.eye(4), fault=sp.Fault(dt_ms=100))
+    m = conv.message(stamp_ns=12_345_678_901, frame_id="w/0", T_world_sensor=np.eye(4))
+    assert m["timestamp_sample"] == 12_345_678 + 100_000
+    assert m["timestamp"] == 0
+    neg = sp.Converter(world="flu", T_base_sensor=np.eye(4), fault=sp.Fault(dt_ms=-20.5))
+    assert neg.message(1_000_000_000, "w/0", np.eye(4))["timestamp_sample"] == 1_000_000 - 20_500
+
+
+def test_extrinsic_rotation_is_what_the_converter_believes(sp, st):
+    # the camera really sits at T_B_S; the converter is told it is turned by
+    # 2 deg about the body's y axis (through the camera's centre)
+    good = sp.Converter.for_mode("stereo", MODEL)
+    bad = sp.Converter.for_mode("stereo", MODEL, fault=sp.Fault(rot_deg=2.0, rot_axis="y"))
+    D = Rotation.from_euler("y", 2.0, degrees=True).as_matrix()
+    assert np.allclose(bad.T_base_sensor[:3, :3], D @ good.T_base_sensor[:3, :3])
+    assert np.allclose(bad.T_base_sensor[:3, 3], good.T_base_sensor[:3, 3])
+    # the same as building the converter from that wrong extrinsic directly
+    ref = sp.Converter("sensor0", bad.T_base_sensor)
+    Tws = T(Rotation.from_euler("xyz", [0.1, -0.2, 0.3]).as_matrix(), [1.0, 2.0, 3.0])
+    for a, b in zip(bad.convert(Tws), ref.convert(Tws)):
+        assert np.allclose(a, b)
+    # and it is a real change
+    assert not np.allclose(bad.convert(Tws)[1], good.convert(Tws)[1])
+
+
+def test_dropout_sends_nothing_in_its_window_and_keeps_the_epochs(sp):
+    conv = sp.Converter(world="flu", T_base_sensor=np.eye(4), fault=sp.Fault(drop_at_s=80.0, drop_s=3.0))
+    s = 1_000_000_000
+    assert conv.message(79.95 * s, "w/0", np.eye(4)) is not None
+    assert conv.message(80.0 * s, "w/0", np.eye(4)) is None
+    assert conv.message(81.0 * s, "w/1", np.eye(4)) is None     # a world change inside the gap
+    m = conv.message(83.0 * s, "w/1", np.eye(4))
+    assert m is not None and m["reset_counter"] == 1             # not lost
+    assert conv.dropped == 2
+
+
+def test_handle_counts_the_dropped(sp):
+    from types import SimpleNamespace as NS
+    conv = sp.Converter(world="flu", T_base_sensor=np.eye(4), fault=sp.Fault(drop_at_s=1.0, drop_s=1.0))
+    stats = sp.new_stats(conv, "stereo")
+    msg = lambda sec: NS(header=NS(stamp=NS(sec=sec, nanosec=0), frame_id="w/0"),
+                         pose=NS(pose=NS(position=NS(x=0.0, y=0.0, z=0.0), orientation=NS(x=0.0, y=0.0, z=0.0, w=1.0))))
+    assert sp.handle(conv, stats, msg(0)) is not None
+    assert sp.handle(conv, stats, msg(1)) is None
+    assert stats["dropped"] == 1 and stats["errors"] == 0 and stats["refused"] == 0
+    assert stats["fault"] == {"dt_ms": 0.0, "rot_deg": 0.0, "rot_axis": "y", "drop_at_s": 1.0, "drop_s": 1.0}
+
+
+@pytest.mark.parametrize("args", [["--fault-dt-ms", "x"], ["--fault-rot-deg", "nan"],
+                                  ["--fault-rot-axis", "w", "--fault-rot-deg", "2"],
+                                  ["--fault-drop", "80"], ["--fault-drop", "80:0"], ["--fault-drop", "-1:3"]])
+def test_fault_usage_errors(args):
+    r = run(["python3", TOOL, "--mode", "stereo", *args])
+    assert r.returncode == 2, r.stderr

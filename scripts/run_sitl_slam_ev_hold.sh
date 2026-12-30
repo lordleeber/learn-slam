@@ -21,18 +21,21 @@
 #
 # Usage: scripts/run_sitl_slam_ev_hold.sh [--runs N] [--slam stereo|stereo_inertial]
 #            [--settle S] [--hold S] [--alt M] [--timeout S] [--out DIR]
-#            [--print-command]
+#            [--fault SPEC]... [--print-command]
 #   defaults: --runs 5 --slam stereo --settle 30 --hold 60 --alt 5
 #             --timeout 1200 (wall seconds per run; Gazebo runs at about 0.4
 #             of real time with the cameras here) --out out/sitl_slam_ev_hold
+#   --fault SPEC  step-19: passed on as --ev-fault (dt=MS, rot=DEG[:x|y|z],
+#                 drop=AT:DUR; see run_sitl_gps_square.sh), repeatable
 #   --print-command  print the run_sitl_gps_square.sh command and exit
 # Env, exit codes: as scripts/run_sitl_gps_square.sh.
 set -euo pipefail
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+FAULTS=()
 RUNS=5 SLAM=stereo SETTLE=30 HOLD=60 ALT=5 TIMEOUT=1200 OUT=$REPO/out/sitl_slam_ev_hold PRINT=0
 usage() { sed -n '/^# Usage:/,/^# Env,/p' "$0" >&2; echo "error: $*" >&2; exit 2; }
-need() { [[ $# -ge 2 && -n $2 ]] || usage "$1 needs a value"; }
+need() { [[ $# -ge 2 && -n $2 && $2 != --* ]] || usage "$1 needs a value"; }
 while (($#)); do
     case $1 in
         --runs) need "$@"; RUNS=$2; shift 2 ;;
@@ -42,6 +45,7 @@ while (($#)); do
         --alt) need "$@"; ALT=$2; shift 2 ;;
         --timeout) need "$@"; TIMEOUT=$2; shift 2 ;;
         --out) need "$@"; OUT=$2; shift 2 ;;
+        --fault) need "$@"; FAULTS+=(--ev-fault "$2"); shift 2 ;;
         --print-command) PRINT=1; shift ;;
         *) usage "unknown argument '$1'" ;;
     esac
@@ -57,7 +61,8 @@ pos "$ALT" || usage "--alt must be a positive number (m)"
 # review: %g kept 6 digits (1.00005e+06); a fixed point with the zeros trimmed
 TOTAL=$(awk -v a="$SETTLE" -v b="$HOLD" 'BEGIN { x = sprintf("%.6f", a + b); sub(/0+$/, "", x); sub(/\.$/, "", x); print x }')
 CMD=("$REPO/scripts/run_sitl_gps_square.sh" --sim gz --world arena --slam "$SLAM" --ev
-     --hold "$TOTAL" --gps-off-at "$SETTLE" --alt "$ALT" --runs "$RUNS" --timeout "$TIMEOUT" --out "$OUT")
+     --hold "$TOTAL" --gps-off-at "$SETTLE" --alt "$ALT" --runs "$RUNS" --timeout "$TIMEOUT" --out "$OUT"
+     "${FAULTS[@]}")
 if ((PRINT)); then
     printf '%q ' "${CMD[@]}"; echo
     exit 0

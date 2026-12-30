@@ -79,3 +79,17 @@ def test_a_long_hold_stays_a_plain_number():
     assert opt(w, "--hold") == "1000050" and opt(w, "--gps-off-at") == "999990"
     w = inner("--settle", "12.5", "--hold", "60.25")
     assert opt(w, "--hold") == "72.75"
+
+
+# ---- step-19: faults, passed on as run_sitl_gps_square.sh --ev-fault ----------
+
+def test_faults_go_through():
+    w = inner("--fault", "dt=100", "--fault", "drop=80:3")
+    i = [k for k, x in enumerate(w) if x == "--ev-fault"]
+    assert [w[k + 1] for k in i] == ["dt=100", "drop=80:3"]
+    assert "--ev-fault" not in inner()
+
+
+def test_fault_needs_a_value(tmp_path):
+    r = go("--fault", "--print-command")
+    assert r.returncode == 2

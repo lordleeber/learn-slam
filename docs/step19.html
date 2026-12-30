@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step 19：故障注入特性化</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* learn-slam book — shared styles (every chapter inlines this same file).
+   Dark only, desktop, 1080px. Palette after a metro map: each line colour is
+   one kind of actor, fixed for the whole book (see the legend on index.html). */
+:root{
+  color-scheme:dark;
+  --bg:#0e1116; --panel:#161b23; --panel2:#1c2330; --rule:#2a3342;
+  --ink:#e8ecf2; --muted:#9aa6b8; --dim:#6b778a;
+  --ours:#4d8dff;     /* our scripts and tools (blue line)          */
+  --third:#ffb400;    /* third-party programs: evo, CMake, git, curl */
+  --sys:#19c27a;      /* the machine: OS, apt packages, GPU driver   */
+  --ext:#ff5147;      /* outside sources: GitHub, ETH, PyPI          */
+  --ok:#19c27a; --bad:#ff5147; --key:#ffcf5c;
+  --mono:"JetBrains Mono","Noto Sans Mono",ui-monospace,monospace;
+  --sans:"Figtree","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.7 var(--sans);overflow-x:clip}
+.wrap{max-width:67.5rem;margin:0 auto;padding:0 1.25rem}
+a{color:#8fb6ff;text-underline-offset:3px}
+h1,h2,h3,h4{line-height:1.2;margin:2.2em 0 .6em}
+h1{font-size:46px;font-weight:800;line-height:1.05;margin:.3em 0 .4em}
+h2{font-size:30px;font-weight:800;padding-top:.6em;border-top:1px solid var(--rule)}
+h3{font-size:21px;font-weight:700}
+h4{font-size:17px;font-weight:700;color:var(--muted);margin-top:1.6em}
+p,li{margin:.5em 0}
+code{font-family:var(--mono);font-size:.88em;background:var(--panel2);padding:.08em .35em;border-radius:4px;overflow-wrap:anywhere}
+strong.ok{color:var(--ok)} strong.bad{color:var(--bad)} strong.key{color:var(--key)}
+
+/* top and bottom navigation */
+nav.book{display:flex;justify-content:space-between;gap:1rem;padding:14px 0;font-size:15px;border-bottom:1px solid var(--rule)}
+nav.book.bottom{border-bottom:0;border-top:1px solid var(--rule);margin-top:3rem}
+nav.book .off{color:var(--dim)}
+
+/* chapter head */
+.badge{display:inline-block;background:var(--ours);color:#fff;font-weight:800;font-size:14px;padding:3px 12px;border-radius:999px;margin-top:2.2rem}
+.lede{font-size:19px;color:#cfd6e2}
+.guide{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:1.4rem 0}
+.guide div{background:var(--panel);border-radius:10px;padding:14px 16px}
+.guide b{display:block;color:var(--muted);font-size:14px;font-weight:600;margin-bottom:4px}
+
+/* tables */
+.tw{overflow-x:auto;margin:1rem 0}
+table{border-collapse:collapse;width:100%;font-size:15.5px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--rule)}
+th{color:var(--muted);font-weight:600;font-size:14px}
+td.new{color:var(--ours);font-weight:700}
+
+/* boxes */
+.box{background:var(--panel);border-left:4px solid var(--ours);border-radius:0 10px 10px 0;padding:12px 18px;margin:1.2rem 0}
+.box.warn{border-left-color:var(--third)}
+.box.sim{border-left-color:var(--ext)}
+.box > b:first-child{display:block;margin-bottom:2px}
+
+/* command blocks vs output blocks: two different looks, one marker each */
+.cmd,.out{margin:1rem 0;border-radius:10px;overflow:hidden}
+.cmd .lab,.out .lab{font-size:13px;padding:5px 14px;color:var(--muted)}
+.cmd{background:#101a2c;border-left:4px solid var(--ours)}
+.cmd .lab::before{content:"貼上執行 · "; color:var(--ours);font-weight:700}
+.out{background:#0b0d11;border:1px solid var(--rule)}
+.out .lab::before{content:"輸出 · ";color:var(--third);font-weight:700}
+pre{margin:0;padding:12px 16px;overflow-x:auto;font:14px/1.55 var(--mono);color:#dfe5ee}
+.out pre{color:#c9d1dc}
+.n{display:inline-block;min-width:1.45em;height:1.45em;line-height:1.45em;text-align:center;border-radius:50%;background:var(--third);color:#111;font:700 12px var(--sans);margin-left:.4em}
+
+/* source excerpts */
+figure.code{margin:1.2rem 0;background:#0b0d11;border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+figure.code figcaption{font-size:13.5px;color:var(--muted);padding:6px 14px;border-bottom:1px solid var(--rule)}
+figure.code pre{padding:10px 0}
+figure.code .l{display:block;padding:0 16px 0 0}
+figure.code .l::before{content:attr(data-n);display:inline-block;width:3.4em;padding-right:1em;text-align:right;color:var(--dim);user-select:none}
+figure.code .l.hl{background:#1f2a3d;box-shadow:inset 3px 0 0 var(--ours)}
+figure.code .c{color:#7d8aa0}
+
+/* figures */
+figure.fig{margin:1.6rem 0;background:var(--panel);border-radius:12px;padding:14px;overflow-x:auto}
+figure.fig svg{width:100%;height:auto;display:block}
+figure.fig figcaption{font-size:14.5px;color:var(--muted);margin-top:8px}
+.s-box{fill:var(--panel2);stroke:var(--rule);stroke-width:1.5}
+.s-lbl{fill:var(--ink);font:13px var(--sans)}
+.s-sm{fill:var(--muted);font:11.5px var(--sans)}
+.s-mono{fill:var(--muted);font:11.5px var(--mono);font-variant-ligatures:none}
+.s-key{fill:var(--key);font:12.5px var(--mono);font-variant-ligatures:none}
+.s-ours{stroke:var(--ours)} .s-third{stroke:var(--third)} .s-sys{stroke:var(--sys)} .s-ext{stroke:var(--ext)}
+svg a{cursor:pointer} svg a:hover .s-box{stroke:var(--ink)}
+
+/* legend */
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14.5px;margin:.8rem 0}
+.legend span::before{content:"";display:inline-block;width:22px;height:5px;border-radius:3px;margin-right:7px;vertical-align:middle;background:var(--c)}
+
+/* common-mistakes grid */
+.mistakes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:1.2rem 0}
+.mistakes div{background:var(--panel);border-radius:10px;padding:14px 16px;font-size:15.5px}
+.mistakes h4{margin:0 0 6px;color:var(--ink);font-size:16px}
+.mistakes p{margin:.3em 0}
+.mistakes p b{color:var(--muted);font-weight:600}
+
+details{background:var(--panel);border-radius:10px;padding:10px 16px;margin:.6rem 0}
+summary{cursor:pointer;font-weight:600}
+
+/* index page */
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.card{display:block;background:var(--panel);border-radius:12px;padding:16px 18px;text-decoration:none;color:var(--ink);border-left:5px solid var(--ours)}
+.card.off{border-left-color:var(--rule);color:var(--dim)}
+.card b{display:block;font-size:18px;margin-bottom:4px}
+
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="book"><a href="index.html">↑ 目錄</a><a href="step18.html">← Step 18</a><span class="off">Step 20（還沒寫）→</span></nav>
+
+<span class="badge">Step 19</span>
+<h1>故意弄壞它：時間戳、外參、影像中斷</h1>
+<p class="lede">step-18 的鏈路在一切正確時，只靠 SLAM 定點 60 秒漂不到 6 cm。真實系統最常錯的是三件事：<strong class="key">時間戳</strong>差了一點、<strong class="key">相機外參</strong>量歪了一點、<strong class="key">影像</strong>斷了幾秒。這一步在轉換節點裡故意製造這三種錯，看 EKF2 怎麼反應、機體漂了多少。這是基線：只量、不修，要修的排成後續的 step。結果出乎意料地平靜，而平靜本身就是最值得記下來的發現。</p>
+
+<h3>這一章動到的檔案</h3>
+<div class="tw"><table>
+<tr><th>小節</th><th>檔案</th><th>做什麼</th></tr>
+<tr><td><a href="#s2">§2</a></td><td>tools/slam_to_px4.py</td><td><code>Fault</code>：<code>--fault-dt-ms</code>、<code>--fault-rot-deg</code>、<code>--fault-drop</code></td></tr>
+<tr><td><a href="#s2">§2</a></td><td>scripts/run_sitl_gps_square.sh、scripts/run_sitl_slam_ev_hold.sh</td><td><code>--ev-fault</code>、<code>--fault</code>：把故障傳給轉換節點</td></tr>
+<tr><td><a href="#s3">§3</a>～<a href="#s5">§5</a></td><td>tools/sitl_slam_hold_report.py</td><td>延遲、拒收、純慣性推算、影像中斷前後的旗標與漂移</td></tr>
+<tr><td><a href="#s7">§7</a></td><td>tests/test_slam_to_px4.py、tests/test_sitl_slam_hold_report.py、tests/test_run_sitl_slam_ev_hold.py</td><td>三種故障、中斷偵測、參數傳遞</td></tr>
+<tr><td>—</td><td>ROADMAP.md、docs/baseline.md、README.md、CLAUDE.md</td><td>驗收、新的 step-21、基線、進度、慣例</td></tr>
+</table></div>
+
+<div class="guide">
+<div><b>一句話</b>在 step-18 的最終鏈路上每種故障飛 3 次，都沒有離開 Position 模式：時間戳 +100 ms 被 PX4 截成「延遲 0」、外參 +2° 被 EKF2 吸收，懸停時兩者都看不出來；影像斷 3 秒時 0.55 秒停融合、純慣性推算 2.7 秒、只漂 0.8～2.0 cm。</div>
+<div><b>這一章的互動雙方</b>轉換節點（故意加的錯）⇄ uXRCE-DDS ⇄ EKF2；量的方法和 step-18 一樣，從 PX4 的 ULog 對 Gazebo 真值。</div>
+<div><b>這一步不做</b>修任何東西（排成 step-21）；移動中的故障；其他大小、其他軸、更長的中斷。</div>
+</div>
+
+<div class="box"><b>先認識幾個名詞</b>
+<div class="tw"><table>
+<tr><th>名詞</th><th>是什麼</th><th>這一章為什麼碰到它</th></tr>
+<tr><td>故障注入</td><td>故意製造一個已知的錯，看系統怎麼反應</td><td>整章：先知道「錯了長什麼樣」，真的錯時才認得出來</td></tr>
+<tr><td>外參</td><td>感測器相對機體的位置與方向</td><td>§2：轉換節點用它把相機的位姿換成機體的</td></tr>
+<tr><td>純慣性推算</td><td>沒有外部量測時，EKF 只靠 IMU 積分往前推</td><td>§5：影像斷掉的那幾秒</td></tr>
+<tr><td>test ratio</td><td>innovation 平方除以它的容許變異數；超過 1 就拒收</td><td>§4：為什麼 EKF2 看不出幾公分的錯</td></tr>
+</table></div></div>
+
+<div class="box"><b>這一章停在哪個版本</b>step-19 的合併 commit <code>MERGE7</code>。章裡的節錄都取自這個 commit；要照著跑出一樣的輸出，先 <code>git checkout MERGE7</code>。</div>
+
+<div class="box warn"><b>這一章的數字是在哪台機器量的</b>和 step-17、18 同一台雲端 Ubuntu 24.04 容器（4 個邏輯核心、沒有 GPU）。Gazebo 軟體算圖，即時倍率約 0.4。沒有裝新的套件。</div>
+
+<h2 id="s1">1. 先讀 PX4：它會怎麼看這三種錯</h2>
+<ul>
+<li><b>時間戳</b>：EKF2 不會拒收「未來」的視覺，只把它按時間排進緩衝。但 uXRCE-DDS 收訊息時，就把 <code>timestamp_sample</code> 截成不晚於收到的那一刻（訊息樣板 <code>msg.h.em</code> 裡的 <code>math::min(…, hrt_absolute_time())</code>）。所以比延遲大的正偏移，到 EKF2 時只剩「延遲歸零」。</li>
+<li><b>外參</b>：step-17 說過，FRD 時 EKF2 用姿態誤差濾波器（<code>q_ekf · q_ev⁻¹</code>，完整的旋轉）把視覺轉進自己的座標。固定的外參錯誤讓視覺的姿態和世界都偏一個固定角度，懸停時這個角度不變，就會被當成「兩個世界差一點」吸收掉。</li>
+<li><b>中斷</b>：最後一筆視覺之後 0.4 秒（兩倍的 <code>EV_MAX_INTERVAL</code>），EKF2 停掉所有視覺融合；純慣性推算超過 <code>EKF2_NOAID_TOUT</code>（預設 5 秒）才判水平位置無效。恢復時沒有 GPS，位置直接重設到視覺。</li>
+</ul>
+
+<h2 id="s2">2. 在轉換節點裡製造錯誤</h2>
+<p>三種故障都加在 <code>slam_to_px4.py</code>，預設全關。外參錯誤的定義和 step-15 擾動 OpenVINS 時一樣：轉換節點以為相機繞機體某個軸多轉了幾度，相機中心不動。中斷時世界編號照樣追，恢復後如果 ORB-SLAM3 換過世界，<code>reset_counter</code> 不會漏加：</p>
+<figure class="code" data-src="tools/slam_to_px4.py" data-rev="WORKTREE"><figcaption><code>tools/slam_to_px4.py:193–199</code>（工作目錄）— 先追世界編號再判斷要不要丟；時間偏移只加在 timestamp_sample</figcaption><pre data-start="193" data-hl="194,199"><code>        self.epoch = e
+        if self.fault.dropped(stamp_ns):
+            self.dropped += 1
+            return None
+        p, q = self.convert(T_world_sensor)
+        nan3 = [math.nan] * 3
+        return {"timestamp": 0, "timestamp_sample": int(stamp_ns) // 1000 + round(self.fault.dt_ms * 1000),
+</code></pre></figure>
+<p>飛的是 step-18 的最終鏈路：雙目、GPS＋SLAM 起飛、定點 30 秒後關 GPS、再定點 60 秒。時間戳和外參從開機就錯（像是設定錯了）；影像中斷放在影像時間 80 秒，大約關 GPS 後 30 秒。每種 3 次，對照組是 step-18 那 5 次無故障的飛行：</p>
+<div class="out"><div class="lab">這一步跑的三批（實際是同樣的參數，用一個迴圈依序跑）</div><pre>scripts/run_sitl_slam_ev_hold.sh --runs 3 --fault dt=100    --out out/s19_dt100
+scripts/run_sitl_slam_ev_hold.sh --runs 3 --fault rot=2:y   --out out/s19_rot2
+scripts/run_sitl_slam_ev_hold.sh --runs 3 --fault drop=80:3 --out out/s19_drop3</pre></div>
+
+<h2 id="s3">3. 結果：四組並排</h2>
+<div class="out"><div class="lab">雲端容器上實跑：tools/sitl_slam_hold_report.py 的 hold_report.json（各次的中位數，括號是範圍），用 step19_table.py 排成幾行</div><pre>關 GPS 之後 60 s         無故障                 時間戳+100ms           外參+2°               中斷3s                
+成功                    5/5                   3/3                   3/3                   3/3                   
+漂移 最大 [cm]            3.4（1.9～5.3）          3.6（3.5～5.2）          2.4（1.7～3.2）          6.2（3.3～6.3）          
+PX4 端延遲 [ms]          96                    0                     88                    92                    
+innovation 中位數 [mm]   3.2                   3.4                   3.4                   3.3                   
+拒收                    0%                    0%                    0%                    0%                    
+cs_ev_pos 為真          100.0%                100.0%                100.0%                95.5%                 
+離開 Position 模式        0                     0                     0                     0                     </pre></div>
+<figure>
+<svg viewBox="0 0 720 330" width="100%" role="img" aria-label="每次飛行關 GPS 後的最大水平漂移：無故障 2 到 5 公分，時間戳加 100 毫秒與外參加 2 度落在同一範圍，影像中斷 3 秒 3 到 6 公分；都遠低於 0.5 公尺">
+<line x1="70" y1="270.0" x2="700" y2="270.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="274.0" text-anchor="end">0 cm</text>
+<line x1="70" y1="235.7" x2="700" y2="235.7" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="239.7" text-anchor="end">1 cm</text>
+<line x1="70" y1="201.4" x2="700" y2="201.4" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="205.4" text-anchor="end">2 cm</text>
+<line x1="70" y1="167.1" x2="700" y2="167.1" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="171.1" text-anchor="end">3 cm</text>
+<line x1="70" y1="132.9" x2="700" y2="132.9" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="136.9" text-anchor="end">4 cm</text>
+<line x1="70" y1="98.6" x2="700" y2="98.6" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="102.6" text-anchor="end">5 cm</text>
+<line x1="70" y1="64.3" x2="700" y2="64.3" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="68.3" text-anchor="end">6 cm</text>
+<line x1="70" y1="30.0" x2="700" y2="30.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="34.0" text-anchor="end">7 cm</text>
+<circle cx="128.8" cy="205.6" r="4.5" fill="var(--muted)" opacity="0.9"/>
+<circle cx="138.8" cy="195.3" r="4.5" fill="var(--muted)" opacity="0.9"/>
+<circle cx="148.8" cy="153.0" r="4.5" fill="var(--muted)" opacity="0.9"/>
+<circle cx="158.8" cy="121.1" r="4.5" fill="var(--muted)" opacity="0.9"/>
+<circle cx="168.8" cy="86.8" r="4.5" fill="var(--muted)" opacity="0.9"/>
+<line x1="120.8" y1="153.0" x2="176.8" y2="153.0" stroke="var(--ink)" stroke-width="2"/>
+<text class="s-sm" x="148.8" y="292" text-anchor="middle">無故障（step-18）</text>
+<circle cx="296.2" cy="150.2" r="4.5" fill="var(--ours)" opacity="0.9"/>
+<circle cx="306.2" cy="146.4" r="4.5" fill="var(--ours)" opacity="0.9"/>
+<circle cx="316.2" cy="92.9" r="4.5" fill="var(--ours)" opacity="0.9"/>
+<line x1="278.2" y1="146.4" x2="334.2" y2="146.4" stroke="var(--ink)" stroke-width="2"/>
+<text class="s-sm" x="306.2" y="292" text-anchor="middle">時間戳 +100 ms</text>
+<circle cx="453.8" cy="211.2" r="4.5" fill="var(--ours)" opacity="0.9"/>
+<circle cx="463.8" cy="187.7" r="4.5" fill="var(--ours)" opacity="0.9"/>
+<circle cx="473.8" cy="161.7" r="4.5" fill="var(--ours)" opacity="0.9"/>
+<line x1="435.8" y1="187.7" x2="491.8" y2="187.7" stroke="var(--ink)" stroke-width="2"/>
+<text class="s-sm" x="463.8" y="292" text-anchor="middle">外參 +2°</text>
+<circle cx="611.2" cy="156.2" r="4.5" fill="var(--third)" opacity="0.9"/>
+<circle cx="621.2" cy="58.9" r="4.5" fill="var(--third)" opacity="0.9"/>
+<circle cx="631.2" cy="54.8" r="4.5" fill="var(--third)" opacity="0.9"/>
+<line x1="593.2" y1="58.9" x2="649.2" y2="58.9" stroke="var(--ink)" stroke-width="2"/>
+<text class="s-sm" x="621.2" y="292" text-anchor="middle">影像中斷 3 s</text>
+<text class="s-sm" x="696" y="44" text-anchor="end">§0 門檻 0.5 m 在圖外（約高 7 倍）</text>
+</svg>
+<figcaption>圖 19.1 — 每次飛行關 GPS 後 60 秒的最大水平漂移。黑線是中位數。三種故障都和無故障落在同一個量級。</figcaption>
+</figure>
+
+<h2 id="s4">4. 時間戳與外參：為什麼看不出來</h2>
+<p><b>時間戳 +100 ms</b>：PX4 端的延遲從 96 ms 變成 0 ms。影像其實比 PX4 收到的時刻早 96 ms，加 100 ms 就變成「未來」4 ms，PX4 再把它截成收到的那一刻。所以 EKF2 實際收到的偏移是 96 ms，而且<em>沒有任何警告</em>。懸停時位置幾乎不變，晚 0.1 秒融合沒有差別。</p>
+<p><b>外參 +2°</b>：innovation 沒有變大、沒有拒收、沒有重設。懸停時這 2° 是固定的，被姿態誤差濾波器吸收了（§1）。</p>
+<p>另一個原因在 EKF2 的門檻：視覺的噪聲參數 <code>EKF2_EVP_NOISE</code> 是 0.1 m，innovation 卻只有 3 mm 左右，test ratio 一直在 0.001 以下。幾公分的錯，EKF2 的拒收門檻根本看不見。<em>錯了不會被拒收，不代表沒錯</em>：這兩種故障要在機體移動時才會顯出來，排進了 step-21。</p>
+
+<h2 id="s5">5. 影像中斷 3 秒：EKF2 怎麼撐過去</h2>
+<div class="out"><div class="lab">同上，影像中斷那一批（3 次）</div><pre>中斷長度                     3.05（3.05～3.05） s
+中斷開始後 cs_ev_pos 變假     0.56（0.55～0.56） s
+恢復後 cs_ev_pos 回來          0.20（0.20～0.21） s
+中斷中機體漂移               2.0（0.8～2.0） cm
+中斷到之後 5 s 的漂移         3.1（0.8～3.6） cm
+xy_valid 最小值              1（1＝一直有效）</pre></div>
+<figure>
+<svg viewBox="0 0 720 330" width="100%" role="img" aria-label="影像中斷 3 秒前後 15 秒：中斷開始 0.55 秒後停止融合視覺，純慣性推算到恢復後 0.2 秒；這段時間機體離中斷開始那一點漂 1 到 2 公分，恢復後回穩">
+<rect x="280.0" y="40" width="128.0" height="230" fill="var(--bad)" opacity="0.10"/>
+<rect x="303.2" y="24" width="113.2" height="8" fill="var(--third)"/>
+<text class="s-sm" x="422.4" y="32">cs_ev_pos 為假＝純慣性推算</text>
+<line x1="70" y1="270.0" x2="700" y2="270.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="274.0" text-anchor="end">0 cm</text>
+<line x1="70" y1="212.5" x2="700" y2="212.5" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="216.5" text-anchor="end">1 cm</text>
+<line x1="70" y1="155.0" x2="700" y2="155.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="159.0" text-anchor="end">2 cm</text>
+<line x1="70" y1="97.5" x2="700" y2="97.5" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="101.5" text-anchor="end">3 cm</text>
+<line x1="70" y1="40.0" x2="700" y2="40.0" stroke="var(--rule)" stroke-width="1"/>
+<text class="s-sm" x="62" y="44.0" text-anchor="end">4 cm</text>
+<text class="s-sm" x="70.0" y="288" text-anchor="middle">-5 s</text>
+<text class="s-sm" x="280.0" y="288" text-anchor="middle">0 s</text>
+<text class="s-sm" x="490.0" y="288" text-anchor="middle">5 s</text>
+<text class="s-sm" x="700.0" y="288" text-anchor="middle">10 s</text>
+<text class="s-sm" x="385" y="308" text-anchor="middle">從中斷開始算（淡紅色：沒有影像的 3 s）</text>
+<polyline points="71.3,166.6 75.5,166.6 79.7,166.7 83.9,167.6 88.1,168.8 92.3,170.3 96.5,172.0 100.7,173.4 104.9,174.5 109.1,175.4 113.3,175.6 117.5,175.9 121.7,176.3 125.9,176.9 130.1,177.2 134.3,178.1 138.5,178.9 142.7,179.6 146.9,180.6 151.1,181.3 155.3,182.3 159.5,182.6 163.7,183.4 167.9,183.9 172.1,184.2 176.3,185.3 180.5,186.8 184.7,188.7 188.9,191.5 193.1,194.6 197.3,197.7 201.5,201.6 205.7,205.2 209.9,209.1 214.1,212.7 218.3,216.5 222.5,220.1 226.7,224.2 230.9,227.8 235.1,231.8 239.3,236.2 243.5,240.5 247.7,244.3 251.9,248.1 256.1,252.3 260.3,255.6 264.5,259.3 268.7,262.2 272.9,265.1 277.1,267.9 281.3,270.0 285.5,267.9 289.7,266.3 293.9,265.1 298.1,264.2 302.3,263.8 306.5,262.4 310.7,260.2 314.9,257.3 319.1,253.5 323.3,249.4 327.5,244.3 331.7,239.2 335.9,234.0 340.1,228.8 344.3,223.5 348.5,217.9 352.7,212.6 356.9,207.4 361.1,201.7 365.3,196.8 369.5,191.9 373.7,187.0 377.9,182.5 382.1,178.3 386.3,173.3 390.5,169.1 394.7,165.3 398.9,160.6 403.1,156.7 407.3,152.3 411.5,148.1 415.7,144.1 419.9,140.2 424.1,135.7 428.3,131.7 432.5,127.7 436.7,123.7 440.9,119.7 445.1,114.9 449.3,110.8 453.5,106.8 457.7,102.7 461.9,98.4 466.1,95.6 470.3,92.6 474.5,91.3 478.7,91.4 482.9,93.0 487.1,95.9 491.3,100.5 495.5,106.1 499.7,112.2 503.9,118.8 508.1,126.5 512.3,134.0 516.5,141.1 520.7,148.2 524.9,154.8 529.1,160.7 533.3,165.6 537.5,170.0 541.7,173.3 545.9,175.5 550.1,177.6 554.3,178.1 558.5,179.0 562.7,178.8 566.9,178.8 571.1,178.9 575.3,178.7 579.5,178.2 583.7,177.3 587.9,176.6 592.1,175.3 596.3,173.7 600.5,171.7 604.7,169.3 608.9,166.6 613.1,163.6 617.3,160.5 621.5,156.6 625.7,153.1 629.9,149.6 634.1,145.4 638.3,141.5 642.5,137.7 646.7,133.8 650.9,130.3 655.1,126.5 659.3,123.2 663.5,120.3 667.7,117.7 671.9,115.4 676.1,113.5 680.3,111.9 684.5,110.7 688.7,110.2 692.9,109.7 697.1,110.2" fill="none" stroke="var(--ours)" stroke-width="1.6" opacity="0.85"/>
+<polyline points="70.8,182.6 75.0,183.7 79.2,185.5 83.4,186.7 87.6,188.4 91.8,190.5 96.0,192.0 100.2,194.1 104.4,195.7 108.6,197.6 112.8,198.9 117.0,200.2 121.2,201.2 125.4,202.2 129.6,203.1 133.8,203.7 138.0,204.4 142.2,204.9 146.4,205.6 150.6,206.2 154.8,207.3 159.0,207.8 163.2,209.3 167.4,210.5 171.6,212.1 175.8,214.0 180.0,215.9 184.2,218.6 188.4,221.1 192.6,224.2 196.8,227.0 201.0,229.8 205.2,232.6 209.4,235.4 213.6,238.2 217.8,240.4 222.0,243.1 226.2,245.2 230.4,247.2 234.6,249.7 238.8,251.6 243.0,253.9 247.2,255.3 251.4,257.3 255.6,258.4 259.8,260.4 264.0,262.3 268.2,263.9 272.4,265.9 276.6,267.6 280.8,270.0 285.0,267.4 289.2,264.7 293.4,261.9 297.6,259.1 301.8,256.2 306.0,252.7 310.2,249.8 314.4,246.9 318.6,243.4 322.8,240.4 327.0,238.0 331.2,235.7 335.4,233.9 339.6,232.1 343.8,230.9 348.0,229.6 352.2,229.1 356.4,228.5 360.6,227.9 364.8,227.4 369.0,227.4 373.2,227.5 377.4,227.0 381.6,227.1 385.8,227.1 390.0,227.3 394.2,227.9 398.4,227.9 402.6,228.5 406.8,229.1 411.0,229.7 415.2,230.3 419.4,230.9 423.6,232.0 427.8,232.6 432.0,233.7 436.2,234.3 440.4,235.5 444.6,237.2 448.8,238.4 453.0,240.7 457.2,243.0 461.4,245.8 465.6,249.2 469.8,252.5 474.0,255.3 478.2,257.7 482.4,257.1 486.6,254.9 490.8,251.4 495.0,247.5 499.2,242.8 503.4,238.7 507.6,235.1 511.8,231.4 516.0,229.3 520.2,227.3 524.4,226.3 528.6,226.7 532.8,227.8 537.0,229.5 541.2,231.8 545.4,234.9 549.6,238.5 553.8,242.2 558.0,245.4 562.2,249.1 566.4,251.7 570.6,254.2 574.8,255.5 579.0,256.8 583.2,257.4 587.4,258.5 591.6,259.1 595.8,259.6 600.0,260.7 604.2,261.5 608.4,261.0 612.6,259.6 616.8,257.1 621.0,254.1 625.2,250.3 629.4,247.0 633.6,244.1 637.8,241.3 642.0,239.0 646.2,237.2 650.4,236.6 654.6,235.9 658.8,236.2 663.0,236.0 667.2,236.5 671.4,236.0 675.6,234.9 679.8,231.7 684.0,227.7 688.2,223.2 692.4,218.2 696.6,212.7" fill="none" stroke="var(--ours)" stroke-width="1.6" opacity="0.85"/>
+<polyline points="70.8,171.5 75.0,176.8 79.2,183.0 83.4,188.3 87.6,194.0 91.8,199.2 96.0,204.5 100.2,209.4 104.4,213.9 108.6,217.1 112.8,220.0 117.0,222.0 121.2,223.1 125.4,223.8 129.6,223.4 133.8,222.9 138.0,221.6 142.2,219.6 146.4,217.3 150.6,214.7 154.8,212.0 159.0,209.1 163.2,206.6 167.4,204.0 171.6,201.7 175.8,199.8 180.0,198.0 184.2,196.5 188.4,195.1 192.6,195.1 196.8,194.5 201.0,195.2 205.2,196.5 209.4,198.3 213.6,200.9 217.8,203.7 222.0,207.6 226.2,212.2 230.4,217.3 234.6,222.9 238.8,228.9 243.0,234.9 247.2,240.9 251.4,246.4 255.6,252.1 259.8,256.8 264.0,260.5 268.2,263.6 272.4,265.9 276.6,267.9 280.8,270.0 285.0,266.7 289.2,263.0 293.4,258.2 297.6,252.2 301.8,246.1 306.0,239.6 310.2,232.8 314.4,226.9 318.6,220.7 322.8,215.5 327.0,210.6 331.2,206.6 335.4,202.8 339.6,199.5 343.8,197.2 348.0,194.6 352.2,192.4 356.4,190.7 360.6,188.6 364.8,187.0 369.0,184.5 373.2,182.6 377.4,180.4 381.6,177.9 385.8,175.4 390.0,172.2 394.2,168.9 398.4,165.1 402.6,160.5 406.8,156.1 411.0,150.9 415.2,145.2 419.4,139.2 423.6,133.0 427.8,126.3 432.0,119.5 436.2,112.0 440.4,105.0 444.6,97.9 448.8,91.3 453.0,84.5 457.2,78.2 461.4,73.0 465.6,68.8 469.8,65.1 474.0,62.9 478.2,61.6 482.4,61.1 486.6,61.8 490.8,63.9 495.0,65.8 499.2,68.4 503.4,70.9 507.6,73.5 511.8,76.6 516.0,79.3 520.2,82.0 524.4,85.2 528.6,88.5 532.8,91.8 537.0,96.2 541.2,100.0 545.4,104.9 549.6,109.0 553.8,113.0 558.0,116.6 562.2,120.2 566.4,123.0 570.6,125.8 574.8,128.7 579.0,131.1 583.2,134.3 587.4,138.4 591.6,142.2 595.8,146.7 600.0,151.6 604.2,156.1 608.4,160.6 612.6,164.7 616.8,168.8 621.0,172.8 625.2,175.7 629.4,178.1 633.6,180.1 637.8,181.6 642.0,183.1 646.2,184.1 650.4,184.9 654.6,185.2 658.8,184.8 663.0,184.3 667.2,182.8 671.4,181.8 675.6,179.9 679.8,177.3 684.0,175.0 688.2,172.9 692.4,170.0 696.6,167.6" fill="none" stroke="var(--ours)" stroke-width="1.6" opacity="0.85"/>
+</svg>
+<figcaption>圖 19.2 — 影像中斷前後 15 秒，3 次飛行裡機體離「中斷開始那一點」的水平距離。橘色條是 <code>cs_ev_pos</code> 為假的時間（3 次幾乎一樣），也就是 EKF2 只靠 IMU 推算的時間。</figcaption>
+</figure>
+<p>報告工具找視覺時間戳之間超過 0.5 秒的空檔，再看旗標和真值：</p>
+<figure class="code" data-src="tools/sitl_slam_hold_report.py" data-rev="WORKTREE"><figcaption><code>tools/sitl_slam_hold_report.py:150–163</code>（工作目錄）— 中斷開始後旗標何時變假、結束後何時回來、這段時間機體漂多遠</figcaption><pre data-start="150" data-hl="156,157"><code>def gap_response(gap, tf, ev_pos, tg, xy, after_s=5.0):
+    """EKF2 and the vehicle around one vision gap (step-19): when cs_ev_pos
+    went false after the gap began, when it came back after the gap ended,
+    and how far the truth moved from the gap's start, during the gap and up
+    to after_s past it."""
+    a, b = gap["start_s"], gap["start_s"] + gap["length_s"]
+    off = first_false_after(tf, ev_pos, a)
+    back = first_true_after(tf, ev_pos, off if off is not None else a)
+    tg, xy = np.asarray(tg, float), np.asarray(xy, float)
+    p0 = np.r_[np.interp(a, tg, xy[:, 0]), np.interp(a, tg, xy[:, 1])]
+    d = lambda t1: float(np.max(np.linalg.norm(xy[(tg &gt;= a) &amp; (tg &lt;= t1)] - p0, axis=1)))
+    return {"ev_pos_false_after_s": None if off is None or off &gt; b else round(off - a, 3),
+            "ev_pos_back_after_end_s": None if back is None else round(back - b, 3),
+            "drift_in_gap_m": d(b), "drift_gap_and_after_m": d(b + after_s)}
+</code></pre></figure>
+<ul>
+<li>最後一筆之後 0.55 秒停融合：0.4 秒的門檻加上 EKF2 在延遲視窗裡處理的時間。</li>
+<li>純慣性推算 2.7 秒，位置一直算有效（離 5 秒還遠），沒有離開 Position 模式，機體只漂 1～2 cm。</li>
+<li>恢復後 0.2 秒視覺回來，位置重設到視覺（跳 0.4～2.6 cm）。</li>
+</ul>
+<p>3 秒撐得住，但 step-5 的反例告訴我們：視覺沒了約 4 秒，EKF2 就判位置無效、離開 Position 模式。極限在 3 到 5 秒之間，還沒量出來。</p>
+
+<h2 id="s6">6. 要修的：排成 step-21</h2>
+<ol>
+<li>時間戳偏移的防呆：比延遲大的正偏移，PX4 端只看到「延遲 0」。</li>
+<li>影像中斷的極限與保護動作。</li>
+<li>移動中重量時間戳與外參的影響。</li>
+<li>step-17 的航向誤差（視覺在 EKF 航向收斂前就送）。</li>
+<li>step-18 的雙目＋IMU 在懸停時初始化不了。</li>
+</ol>
+
+<h2 id="s7">7. 測試與驗收</h2>
+<p>三種故障先寫測試：時間偏移只動 <code>timestamp_sample</code>、外參錯誤等於用那個錯的外參建轉換節點、中斷窗內不送但世界編號照追。報告工具的中斷偵測、旗標變假和回來的時刻、中斷中與之後的漂移也先寫測試。都先紅再寫。</p>
+<div class="out"><div class="lab">雲端容器上實跑：pytest -v 這一步加的測試</div><pre>test_slam_to_px4.py::test_time_offset_moves_only_timestamp_sample PASSED
+test_slam_to_px4.py::test_extrinsic_rotation_is_what_the_converter_believes PASSED
+test_slam_to_px4.py::test_dropout_sends_nothing_in_its_window_and_keeps_the_epochs PASSED
+test_slam_to_px4.py::test_handle_counts_the_dropped PASSED
+test_slam_to_px4.py::test_fault_usage_errors[args0] PASSED
+test_slam_to_px4.py::test_fault_usage_errors[args1] PASSED
+test_slam_to_px4.py::test_fault_usage_errors[args2] PASSED
+test_slam_to_px4.py::test_fault_usage_errors[args3] PASSED
+test_slam_to_px4.py::test_fault_usage_errors[args4] PASSED
+test_slam_to_px4.py::test_fault_usage_errors[args5] PASSED
+test_sitl_slam_hold_report.py::test_estimate_drift_error_ignores_a_constant_offset PASSED
+test_sitl_slam_hold_report.py::test_vision_gaps PASSED
+test_sitl_slam_hold_report.py::test_first_true_after PASSED
+test_sitl_slam_hold_report.py::test_gap_response PASSED
+test_run_sitl_slam_ev_hold.py::test_defaults_give_the_step18_batch PASSED
+test_run_sitl_slam_ev_hold.py::test_faults_go_through PASSED
+test_run_sitl_slam_ev_hold.py::test_fault_needs_a_value PASSED</pre></div>
+<div class="box"><b>對照 ROADMAP 的驗收標準</b>① 每種故障下 EKF2 的反應（innovation、拒收、旗標變化、重設）與真值漂移記入基線：§3～§5，三種各 3/3，過。② 發現要修的項目排成後續 step：§6，ROADMAP 新增 step-21，過。</div>
+
+<h2 id="s8">8. 常見錯誤</h2>
+<div class="mistakes">
+<div><h4>以為沒被拒收就是沒錯</h4><p><b>症狀：</b>注入了錯誤，innovation 和拒收都沒變。</p><p><b>後果：</b>以為系統對這種錯有抵抗力。</p><p><b>正解：</b>看噪聲參數和 innovation 的比例；0.1 m 對 3 mm，門檻看不見幾公分的錯（§4）。</p></div>
+<div><h4>只看設定的偏移量</h4><p><b>症狀：</b>以為 EKF2 收到的就是 +100 ms。</p><p><b>後果：</b>算錯實際的時間差。</p><p><b>正解：</b>從 ULog 量 PX4 端的延遲；PX4 會把未來的時間戳截掉（§1、§4）。</p></div>
+<div><h4>在懸停時下「外參錯了沒影響」的結論</h4><p><b>症狀：</b>漂移和無故障一樣。</p><p><b>後果：</b>移動時才出問題。</p><p><b>正解：</b>固定的角度在懸停時會被吸收；要在移動中再量一次（step-21）。</p></div>
+<div><h4>中斷時丟掉世界編號</h4><p><b>症狀：</b>恢復後 EKF 的位置跳到新世界、卻沒有重設。</p><p><b>後果：</b>跳動被當成移動融合。</p><p><b>正解：</b>中斷時只是不送，世界編號照樣追（§2）。</p></div>
+</div>
+
+<h2 id="s9">9. 小結與下一步</h2>
+<ul>
+<li>三種故障各 3 次，最終鏈路都撐住了，沒有離開 Position 模式，最大漂移 6.3 cm。</li>
+<li>懸停時看不出時間戳和外參的錯：一個被 PX4 截掉、一個被 EKF2 吸收，而 EKF2 的門檻本來就看不見公分級的錯。</li>
+<li>影像斷 3 秒：0.55 秒停融合、純慣性 2.7 秒、恢復後 0.2 秒重設。</li>
+</ul>
+<p><b>下一步</b>：step-20（選修）把線 A 的自製 VIO 或 OpenVINS 接進同一條鏈；step-21 修這一步和 step-17、18 找到的整合問題。</p>
+
+<h3>自我測驗</h3>
+<details><summary>1. 時間戳加了 100 ms，為什麼 PX4 端量到的延遲是 0，不是 −4 ms？</summary><p>uXRCE-DDS 收訊息時把 <code>timestamp_sample</code> 截成不晚於收到的時刻；原本的延遲 96 ms，加 100 ms 後變成未來 4 ms，就被截成 0。</p></details>
+<details><summary>2. 外參錯 2°，為什麼懸停時看不出來？</summary><p>錯誤是固定的角度，EKF2 的姿態誤差濾波器把它當成兩個世界之間的旋轉吸收；懸停時沒有移動，旋轉不會帶來位置誤差。</p></details>
+<details><summary>3. 影像斷掉後，EKF2 多久停止融合視覺？多久判位置無效？</summary><p>最後一筆之後 0.4 秒的門檻（實測 0.55 秒）停融合；純慣性推算超過 <code>EKF2_NOAID_TOUT</code>（預設 5 秒）才判位置無效。</p></details>
+<details><summary>4. 為什麼 innovation 的拒收門檻看不出幾公分的錯？</summary><p>視覺的噪聲參數 0.1 m 遠大於 3 mm 左右的 innovation，test ratio 只有 0.001 以下；幾公分的錯也還在門檻裡。</p></details>
+<details><summary>5. 中斷時為什麼要繼續追世界編號？</summary><p>中斷中 ORB-SLAM3 可能換了世界；如果不追，恢復後的第一筆就會在新世界裡卻沒有加 <code>reset_counter</code>，EKF2 會把跳動當成移動。</p></details>
+
+<nav class="book bottom"><a href="index.html">↑ 目錄</a><a href="step18.html">← Step 18</a><span class="off">Step 20（還沒寫）→</span></nav>
+</div>
+<script>
+// Line numbers for source excerpts: line i of an excerpt shows (data-start + i),
+// i.e. the line number in the original file. Drawn with ::before, so copying
+// the code does not copy the numbers. Whole-line comments are dimmed.
+document.addEventListener("DOMContentLoaded", () => {
+  for (const pre of document.querySelectorAll("figure.code pre[data-start]")) {
+    const start = +pre.dataset.start;
+    const hl = new Set((pre.dataset.hl || "").split(",").filter(Boolean).map(Number));
+    const code = pre.querySelector("code");
+    const lines = code.innerHTML.split("\n");
+    if (lines.at(-1) === "") lines.pop();
+    code.innerHTML = lines.map((html, i) => {
+      const n = start + i;
+      const cls = "l" + (hl.has(n) ? " hl" : "");
+      const body = /^\s*#/.test(html) ? `<span class="c">${html}</span>` : html;
+      return `<span class="${cls}" data-n="${n}">${body || " "}</span>`;
+    }).join("");
+  }
+});
+
+</script>
+</body>
+</html>
