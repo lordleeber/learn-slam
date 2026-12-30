@@ -437,7 +437,8 @@ def feed(conv, ekf_yaw_deg, n=200, t0=0.0, dt=0.05, epoch=0):
     out = []
     for k in range(n):
         t = t0 + k * dt
-        conv.ekf_heading(math.radians(ekf_yaw_deg(t)))
+        h = math.radians(ekf_yaw_deg(t)) / 2
+        conv.ekf_attitude(t, [math.cos(h), 0.0, 0.0, math.sin(h)])
         T = np.eye(4)
         out.append(conv.message(int(t * 1e9), f"orbslam3_world/{epoch}", T))
     return out
@@ -489,6 +490,48 @@ def test_a_slow_creep_after_convergence_is_steady_enough(sp):
     ms = feed(conv, lambda t: 6.0 if t < 4 else 0.3 * (t - 5) if t >= 5 else 6.0 - 6.0 * (t - 4), n=200)
     rc = [m["reset_counter"] for m in ms]
     assert rc[-1] >= 1 and rc.index(1) * 0.05 <= 7.5
+
+
+F_FLU_FRD = np.diag([1.0, -1.0, -1.0])
+
+
+def vision_T(R_E_body):
+    """The odometry pose whose FRD pose in E is R_E_body (world sensor0, T_base_sensor I:
+    R_E_F = F R F)."""
+    T = np.eye(4)
+    T[:3, :3] = F_FLU_FRD @ R_E_body @ F_FLU_FRD
+    return T
+
+
+def test_the_ekf_attitude_is_taken_at_the_image_time(sp):
+    # review of the first flights: the newest attitude is ~90 ms later than
+    # the image; a yaw turning at 30 deg/s then looks like a 2.7 deg offset
+    conv = sp.Converter(world="sensor0", T_base_sensor=np.eye(4), heading_sync_deg=1.0)
+    for k in range(200):
+        t = k * 0.05
+        for j in range(5):   # the EKF at 100 Hz, 90 ms ahead of the image being converted
+            ta = t + 0.09 + j * 0.01
+            h = math.radians(30.0 * ta) / 2
+            conv.ekf_attitude(ta, [math.cos(h), 0.0, 0.0, math.sin(h)])
+        conv.message(int(t * 1e9), "orbslam3_world/0",
+                     vision_T(Rotation.from_euler("z", 30.0 * t, degrees=True).as_matrix()))
+    assert conv.heading_syncs == []
+    assert conv.hs_captured == pytest.approx(0.0, abs=0.5)
+
+
+def test_tilt_does_not_look_like_heading(sp):
+    # the same tilt on both sides: q_ekf * q_ev^-1 has no yaw
+    conv = sp.Converter(world="sensor0", T_base_sensor=np.eye(4), heading_sync_deg=1.0)
+    for k in range(200):
+        t = k * 0.05
+        R = Rotation.from_euler("zyx", [6.0, 25.0 * math.sin(t), 20.0 * math.cos(t)], degrees=True)
+        x, y, z, w = R.as_quat()
+        conv.ekf_attitude(t, [w, x, y, z])
+        # vision: the same attitude in a world turned 6 deg (E = NED turned by -6 deg about z)
+        conv.message(int(t * 1e9), "orbslam3_world/0",
+                     vision_T((Rotation.from_euler("z", -6.0, degrees=True) * R).as_matrix()))
+    assert conv.heading_syncs == []
+    assert conv.hs_captured == pytest.approx(6.0, abs=0.1)
 
 
 def test_syncs_are_at_least_min_interval_apart(sp):

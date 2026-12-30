@@ -53,8 +53,12 @@ q_ekf * q_ev^-1 when the fusion starts or reset_counter changes and then
 follows it only slowly, so a vision stream started before the EKF's heading
 converged keeps that error (step-17: 6 deg on the ground, 3.6-4.7 deg at
 the end of the flight). With D > 0 the converter subscribes to
-/fmu/out/vehicle_attitude and watches off = EKF yaw - vision yaw (both
-about z down); when off has moved more than D deg from its value at the
+/fmu/out/vehicle_attitude and watches off = the yaw of q_ekf * q_ev^-1 (as
+EKF2's own filter), q_ekf the EKF's attitude AT THE IMAGE'S TIME (nearest
+sample within 30 ms of timestamp_sample, both on PX4's clock): the newest
+attitude is ~90 ms later than the image, and on step-17's 10 m/s square
+that made off jump 2-8 deg per 2 s (0.2-0.7 deg with the matched time);
+when off has moved more than D deg from its value at the
 last capture and has been steady (spread <= 1 deg) for 2 s, at least
 10 s after the previous sync, it adds 1 to reset_counter: EKF2 captures the
 converged heading (and resets its EV position bias, or with no GPS its
@@ -191,23 +195,34 @@ class Converter:
             raise Fail("heading_sync_deg must be >= 0 (0 = off)")
         self.hs_deg, self.hs_steady, self.hs_tol = float(heading_sync_deg), heading_sync_steady_s, heading_sync_tol_deg
         self.hs_min_interval = heading_sync_min_interval_s
-        self.ekf_yaw = None          # rad, the newest vehicle_attitude
+        self.ekf_att = []            # (t_s, q wxyz) of vehicle_attitude, the last 2 s
         self.hs_captured = None      # deg, off when EKF2 last captured
         self.hs_hist = []            # (t, off) since the last capture
         self.hs_last = -math.inf
         self.heading_syncs = []
 
-    def ekf_heading(self, yaw_rad):
-        """The EKF's yaw (NED, about z down) from /fmu/out/vehicle_attitude."""
-        self.ekf_yaw = float(yaw_rad)
+    def ekf_attitude(self, t_s, q_wxyz):
+        """One /fmu/out/vehicle_attitude sample: PX4 time [s], q (w, x, y, z) body FRD -> NED."""
+        self.ekf_att.append((float(t_s), np.asarray(q_wxyz, float)))
+        while self.ekf_att and self.ekf_att[0][0] < t_s - 2.0:
+            self.ekf_att.pop(0)
+
+    def _ekf_q_at(self, t):
+        if not self.ekf_att:
+            return None
+        ts, q = min(self.ekf_att, key=lambda a: abs(a[0] - t))
+        return q if abs(ts - t) <= 0.03 else None
 
     def _heading_sync(self, t, q):
         """True when reset_counter should step now (see the module doc)."""
-        if not self.hs_deg or self.ekf_yaw is None:
+        if not self.hs_deg:
             return False
-        w, x, y, z = q
-        ev = math.degrees(math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
-        off = _wrap_deg(math.degrees(self.ekf_yaw) - ev)
+        qk = self._ekf_q_at(t)
+        if qk is None:
+            return False
+        from scipy.spatial.transform import Rotation
+        D = (Rotation.from_quat([*qk[1:], qk[0]]) * Rotation.from_quat([*q[1:], q[0]]).inv()).as_matrix()
+        off = math.degrees(math.atan2(D[1, 0], D[0, 0]))
         if self.hs_captured is None:
             self.hs_captured, self.hs_hist = off, []
             return False
@@ -372,8 +387,8 @@ def main(argv=None):
         att_topic = "/fmu/out/vehicle_attitude" + (f"_v{v}" if v else "")
 
         def att(m):
-            w, x, y, z = (float(c) for c in m.q)
-            conv.ekf_heading(math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
+            conv.ekf_attitude(m.timestamp_sample * 1e-6 if m.timestamp_sample else m.timestamp * 1e-6,
+                              [float(c) for c in m.q])
 
         node.create_subscription(VehicleAttitude, att_topic, att, px4)
         stats["heading_sync"] = {"deg": conv.hs_deg, "topic": att_topic}
