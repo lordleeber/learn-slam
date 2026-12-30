@@ -177,3 +177,24 @@ def test_transport_counts_only_inside_the_logged_span(rp):
     logged = np.r_[sent[10:40], sent[41:90]]
     t = rp.transport(sent, logged)
     assert t == {"sent": 100, "inside_logged_span": 80, "lost_inside": 1, "logged": 79}
+
+
+def test_one_broken_run_does_not_sink_the_batch(rp, tmp_path, monkeypatch):
+    # review: only four exception types were caught; a TypeError from one
+    # odd ULog ended the whole report
+    for i in (1, 2):
+        (tmp_path / f"run{i}").mkdir()
+        (tmp_path / f"run{i}" / "run.json").write_text(json.dumps({"run": i, "status": "ok"}))
+    h = {"median": 0.1, "p95": 0.2, "max": 0.3, "n": 5, "rmse": 0.1}
+    good = {"run": 2, "status": "ok", "flags_share": {"cs_ev_pos": 1.0, "cs_gnss_pos": 1.0},
+            "innovations": {"ev_pos": {}, "ev_hgt": {}}, "vision_input": {}, "gps": {"horizontal": h},
+            "ekf": {"horizontal": h, "vertical": h}}
+
+    def fake(d, n):
+        if d.name == "run1":
+            raise TypeError("'NoneType' object has no attribute 'dtype'")
+        return good
+    monkeypatch.setattr(rp, "report_run", fake)
+    assert rp.main([str(tmp_path)]) == 0
+    out = json.loads((tmp_path / "ev_report.json").read_text())
+    assert out["summary"]["reported"] == 1 and "TypeError" in out["runs"][0]["error"]

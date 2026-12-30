@@ -2061,7 +2061,7 @@ ATE 是 SE(3)、5 次的中位數（最小～最大），單位 m。
 | 時間戳（G8） | PX4 SITL 的時鐘被 `GZBridge::clockCallback` 設成 Gazebo 的模擬時間；uXRCE-DDS 收進來的 `timestamp_sample` 會減掉 agent 牆鐘的偏移、再和現在取小（`Tools/msg/templates/ucdr/msg.h.em`），0 則填現在；EKF2 用 `timestamp_sample − EKF2_EV_DELAY − dt/2`（`estimator_interface.cpp`），延遲視窗 `EKF2_DELAY_MAX` 預設 200 ms | `timestamp_sample`＝影像時間戳（Gazebo 時間），`UXRCE_DDS_SYNCT 0`（即時倍率 0.4 時牆鐘偏移一直在變），`EKF2_EV_DELAY 0`，`timestamp` 填 0 |
 | 換世界的跳動（G16） | `reset_counter` 變了就是 `ev_reset`：GPS 融合時重設視覺位置偏差（`_ev_pos_b_est.setBias`），沒有 GPS 時把 EKF 位置重設到視覺；姿態誤差濾波器也重設 | 節點加 `world_frame_epochs`（frame_id 尾巴 `/n`，每次 patch 0005 的計數變就加 1），轉換節點跟著把 `reset_counter` 加 1；不丟掉 IMU 初始化前的位姿 |
 | 要融合什麼 | GPS 融合時，`ev_yaw_control.cpp` 不接受非 NED 的 yaw；`velocity_frame` 不是 NED／FRD／BODY_FRD 時整筆丟掉（`ev_control.cpp` 的 `default: return`）；GPS 融合時視覺位置的變異數下限是 `EKF2_GPS_P_NOISE²`（0.5 m） | `EKF2_EV_CTRL 3`（水平＋垂直位置）；速度 NaN、`velocity_frame` UNKNOWN（EKF2 用預設 BODY_FRD，速度 NaN 不用）；變異數 NaN（`EKF2_EV_NOISE_MD 1` 用參數） |
-| 其他參數 | `EKF2_HGT_REF` step-5 是 3（視覺），GPS 開著時用 PX4 預設 1（GNSS）；`vehicle_visual_odometry` 只在 SDLOG_PROFILE 的 estimator replay（bit 1）或視覺（bit 7）裡（`logged_topics.cpp`） | `scripts/px4_ev_slam.params`：`EKF2_EV_CTRL 3`、`EKF2_HGT_REF 1`、`UXRCE_DDS_SYNCT 0`、`SDLOG_PROFILE 3`；其餘照 step-5 的 `px4_ev.params`（`--gps on`：`EKF2_GPS_CTRL 7`） |
+| 其他參數 | `EKF2_HGT_REF` step-5 是 3（視覺），GPS 開著時用 PX4 預設 1（GNSS）；`vehicle_visual_odometry` 只在 SDLOG_PROFILE 的 estimator replay（bit 1，全速）或視覺（bit 7，30 ms）裡（`logged_topics.cpp`）；posix rcS 用 set-default 設 131（bit 0、1、7） | `scripts/px4_ev_slam.params`：`EKF2_EV_CTRL 3`、`EKF2_HGT_REF 1`、`UXRCE_DDS_SYNCT 0`、`SDLOG_PROFILE 3`（拿掉 bit 7，同一個 topic 只記一次全速的，讀回保證 bit 1 在）；其餘照 step-5 的 `px4_ev.params`（`--gps on`：`EKF2_GPS_CTRL 7`） |
 
 換算（`tools/slam_to_px4.py`）：`T_E_F = T_W_E⁻¹ · T_W_S · T_B_S⁻¹ · T_B_F`，S 是 SLAM 回報的感測器（雙目＝左相機光學座標、雙目＋IMU＝`stereo_link` 上的 IMU），T_B_S 從模型檔讀（`tools/sim_truth.py`，和 step-16 的真值同一份），F 是 base_link 的 FRD。雙目的 E＝第一幀時的機體 FRD（ORB-SLAM3 雙目的世界是第一台相機）；雙目＋IMU 的 E＝ORB-SLAM3 的世界 y、z 反向（IMU 初始化後重力對齊、z 朝上）。測試的期望值從 GZBridge 的 `odometryCallback`／`rotateQuaternion` 抄（`tests/test_slam_to_px4.py`）：隨機 30 個傾斜到 30° 的位姿，轉換後和 GZBridge 的 NED 只差一個固定的純航向旋轉，誤差 < 1e-4。
 
@@ -2135,7 +2135,7 @@ ATE 是 SE(3)、5 次的中位數（最小～最大），單位 m。
 
 ### 7. 測試
 
-先紅後綠（證據 `01`～`14`）：`tests/test_slam_to_px4.py` 的換算（對 GZBridge）、欄位、`reset_counter`（`01`、`03`）與節點＋轉換節點的整條 ROS 2 鏈（假引擎，`02`、`03`）；`tests/test_px4_params_ev.py` 的 `--slam`（`04`、`05`）；`tests/test_sitl_slam_ev_report.py`（`07`、`08`；航向 `09`、`10`；拿掉重設筆 `11`、`12`；傳輸 `13`、`14`）。`tests/test_run_sitl_gps_square.py` 加了 `--ev`、`--ev-ctrl` 的用法錯誤（這幾條在加選項前也會因為「不認得的參數」而過，不算紅過）。
+先紅後綠（證據 `01`～`14`）：`tests/test_slam_to_px4.py` 的換算（對 GZBridge）、欄位、`reset_counter`（`01`、`03`）與節點＋轉換節點的整條 ROS 2 鏈（假引擎，`02`、`03`）；`tests/test_px4_params_ev.py` 的 `--slam`（`04`、`05`）；`tests/test_sitl_slam_ev_report.py`（`07`、`08`；航向 `09`、`10`；拿掉重設筆 `11`、`12`；傳輸 `13`、`14`）。`tests/test_run_sitl_gps_square.py` 加了 `--ev`、`--ev-ctrl` 的用法錯誤（這幾條在加選項前也會因為「不認得的參數」而過，不算紅過）。自審之後（`15`、`16`）：轉換節點遇到壞訊息（例如四元數全 0）計數、繼續送，不再讓整個節點停掉；報告工具一次執行有怪的 ULog 時記下錯誤、其他次照算；另外確認模型的兩台相機平行、只差 y 方向 0.12 m，所以 ORB-SLAM3 校正後的左相機就是模型的左相機。腳本的修正（模擬器沒起來才用 10 s 的捷徑、飛行中轉換節點死掉記成 `ev_failed`、`--ev-ctrl 03` 正規化）用 1 次實飛確認。自審另一條建議（雙目＋IMU 丟掉 IMU 初始化前那段）沒有改：會改變送進 EKF2 的資料、15 次要重飛，而這一段已經記在「沒驗到的」。
 
 ### 踩坑（原本以為 → 實際）
 

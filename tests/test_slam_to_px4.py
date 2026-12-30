@@ -309,3 +309,33 @@ def test_live_chain_with_the_fake_engine(tmp_path, sp, st):
     for g, t in zip(got[k:], img_t[2 + k:]):
         p, q = c.convert(t16.T_w_c(s(t)))
         assert np.allclose(g["p"], p, atol=1e-5) and np.allclose(g["q"], q, atol=1e-5)
+
+
+def test_a_bad_message_is_counted_not_fatal(sp):
+    # review: an exception in the callback used to end rclpy.spin, and the
+    # converter exited 0 with EKF2 left without vision for the rest of the flight
+    from types import SimpleNamespace as NS
+    conv = sp.Converter(world="flu", T_base_sensor=np.eye(4))
+    stats = sp.new_stats(conv, "stereo_inertial")
+    pose = lambda w: NS(position=NS(x=1.0, y=2.0, z=3.0), orientation=NS(x=0.0, y=0.0, z=0.0, w=w))
+    msg = lambda w, f="orbslam3_world/0": NS(header=NS(stamp=NS(sec=1, nanosec=0), frame_id=f), pose=NS(pose=pose(w)))
+    assert sp.handle(conv, stats, msg(1.0)) is not None
+    assert sp.handle(conv, stats, msg(0.0)) is None            # zero quaternion: scipy refuses it
+    assert sp.handle(conv, stats, msg(1.0, "orbslam3_world")) is None   # no epoch
+    assert sp.handle(conv, stats, msg(1.0)) is not None
+    assert stats["received"] == 4 and stats["sent"] == 0 and stats["refused"] == 1
+    assert stats["errors"] == 1 and stats["first_error"]
+
+
+def test_the_model_cameras_need_no_rectification(st):
+    # review: the node's stereo pose is the RECTIFIED left camera (cam0_rect);
+    # the converter takes the model's left camera. They are the same only if
+    # the two cameras are parallel and side by side (ORB-SLAM3 then
+    # rectifies with the identity, step-16: "after rectification" = the K)
+    sdf = MODEL.read_text()
+    Rl, tl = st.link_pose(sdf, "left_camera_link", "stereo_link")
+    Rr, tr = st.link_pose(sdf, "right_camera_link", "stereo_link")
+    assert np.allclose(Rl, Rr) and np.allclose(Rl, np.eye(3))
+    assert np.allclose((tl - tr)[[0, 2]], 0) and abs(tl[1] - tr[1]) == pytest.approx(0.12)
+    assert np.allclose(st.sensor_pose(sdf, "left_camera_link", "left")[0],
+                       st.sensor_pose(sdf, "right_camera_link", "right")[0])

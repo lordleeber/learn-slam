@@ -197,7 +197,7 @@ summary{cursor:pointer;font-weight:600}
 <figcaption>圖 17.1 — 位姿從 ORB-SLAM3 到 EKF2 的四站。藍框是這一章寫的轉換節點。</figcaption>
 </figure>
 <p>ORB-SLAM3 給的是感測器 S 在它的世界 W 裡的位姿：雙目是左相機（光學座標：x 右、y 下、z 前），雙目＋IMU 是 IMU（x 前、y 左、z 上）。PX4 要的是機體 base_link 的 FRD 在一個 z 朝下的世界 E 裡。中間差三個固定的轉換，一條式子就寫完：</p>
-<figure class="code" data-src="tools/slam_to_px4.py" data-rev="WORKTREE"><figcaption><code>tools/slam_to_px4.py:107–136</code>（工作目錄）— 雙目的 E 是第一幀的機體 FRD；雙目＋IMU 的 E 是重力對齊的世界把 y、z 反向</figcaption><pre data-start="107" data-hl="115,117,118,135"><code>class Converter:
+<figure class="code" data-src="tools/slam_to_px4.py" data-rev="WORKTREE"><figcaption><code>tools/slam_to_px4.py:108–137</code>（工作目錄）— 雙目的 E 是第一幀的機體 FRD；雙目＋IMU 的 E 是重力對齊的世界把 y、z 反向</figcaption><pre data-start="108" data-hl="116,118,119,136"><code>class Converter:
     def __init__(self, world, T_base_sensor):
         if world not in ("flu", "sensor0"):
             raise Fail(f"unknown world convention {world}")
@@ -236,7 +236,7 @@ summary{cursor:pointer;font-weight:600}
 <figure class="code" data-src="scripts/px4_ev_slam.params" data-rev="WORKTREE"><figcaption><code>scripts/px4_ev_slam.params:10–13</code>（工作目錄）— step-5 的 px4_ev.params 之上，SLAM 這一步蓋掉或加上的 4 個值，每個都附原因</figcaption><pre data-start="10" data-hl="10,12"><code>EKF2_EV_CTRL 3      # horizontal and vertical position only: the SLAM node sends no velocity (NaN), and ev_yaw_control.cpp stops EV yaw while GNSS is fused unless the frame is NED, which the SLAM's is not (FRD, G15)
 EKF2_HGT_REF 1      # GNSS (PX4's default) stays the height reference while GPS is on; px4_ev.params's 3 (vision) was for step-5's truth with GPS off. Needs a reboot
 UXRCE_DDS_SYNCT 0   # timestamp_sample is the image's Gazebo time, which in lockstep SITL is PX4's own clock; with sync on, uxrce_dds_client subtracts the agent's wall-clock offset (msg.h.em), wrong whenever Gazebo runs slower than real time (0.4 here). Needs a reboot
-SDLOG_PROFILE 3     # default set + estimator replay (bit 1): logs vehicle_visual_odometry at full rate (logged_topics.cpp); the default set does not log it at all
+SDLOG_PROFILE 3     # default set + estimator replay (bit 1), which logs vehicle_visual_odometry at full rate (logged_topics.cpp). The posix rcS sets 131 with set-default (bits 0, 1, 7); 3 drops bit 7 (vision and avoidance), which would log the same topic again at 30 ms, and the readback guarantees bit 1
 </code></pre></figure>
 <p>實飛的檢查：PX4 收到每筆的時間減掉 <code>timestamp_sample</code>，中位數 96～100 ms，和 step-16 用模擬時間量到的 90～96 ms 一致；把視覺位置整體平移 −100～+100 ms 對真值，最好的位移是 0～+4 ms（一個物理步）。時間這條路是通的。</p>
 
@@ -442,6 +442,8 @@ test_slam_to_px4.py::test_a_frame_id_without_an_epoch_is_refused PASSED
 test_slam_to_px4.py::test_sensor_frames_from_the_model PASSED
 test_slam_to_px4.py::test_usage PASSED
 test_slam_to_px4.py::test_live_chain_with_the_fake_engine PASSED
+test_slam_to_px4.py::test_a_bad_message_is_counted_not_fatal PASSED
+test_slam_to_px4.py::test_the_model_cameras_need_no_rectification PASSED
 test_sitl_slam_ev_report.py::test_model_truth_moves_to_base_link PASSED
 test_sitl_slam_ev_report.py::test_lever_from_the_model_files PASSED
 test_sitl_slam_ev_report.py::test_share_true_from_and_after PASSED
@@ -455,6 +457,7 @@ test_sitl_slam_ev_report.py::test_heading_of_the_rotation_ekf2_applied PASSED
 test_sitl_slam_ev_report.py::test_yaw_error_wraps PASSED
 test_sitl_slam_ev_report.py::test_innovation_stats_can_leave_the_reset_samples_out PASSED
 test_sitl_slam_ev_report.py::test_transport_counts_only_inside_the_logged_span PASSED
+test_sitl_slam_ev_report.py::test_one_broken_run_does_not_sink_the_batch PASSED
 test_px4_params_ev.py::test_every_line_has_a_value_and_a_reason PASSED
 test_px4_params_ev.py::test_the_roadmap_parameters_are_all_there PASSED
 test_px4_params_ev.py::test_every_name_exists_in_px4_v1_17_0 PASSED

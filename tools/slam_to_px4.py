@@ -52,8 +52,9 @@ Usage: slam_to_px4.py --mode stereo|stereo_inertial [--model-sdf PATH]
            [--models-path DIRS] [--in-topic T] [--out-topic T]
            [--csv FILE] [--stats FILE] [--ready-file FILE]
   --csv: one line per message sent (what PX4 got); --stats: JSON written
-  on exit (received, sent, resets with their stamps, refused).
-Exit: 0 (SIGINT ends it), 1 input error, 2 usage error.
+  on exit (received, sent, resets with their stamps, refused = no world
+  epoch, errors = any other bad message; neither stops the stream).
+Exit: 0 (SIGINT ends it), 1 input error or the ROS executor failed, 2 usage error.
 """
 import argparse
 import importlib.util
@@ -151,6 +152,29 @@ class Converter:
                 "reset_counter": self.reset_counter, "quality": 0}
 
 
+def new_stats(conv, mode):
+    return {"mode": mode, "world": conv.world, "received": 0, "sent": 0, "refused": 0, "errors": 0,
+            "first_error": None, "resets": conv.resets}
+
+
+def handle(conv, stats, m):
+    """One odometry message -> the VehicleOdometry fields, or None. Nothing
+    raises out of here: a bad message is counted (refused: no world epoch;
+    errors: anything else) and the stream goes on (review: an exception used
+    to end the spin, and EKF2 lost vision for the rest of the flight)."""
+    stats["received"] += 1
+    try:
+        stamp = m.header.stamp.sec * 1_000_000_000 + m.header.stamp.nanosec
+        return conv.message(stamp, m.header.frame_id, T_from_pose(m.pose.pose))
+    except Fail as e:
+        stats["refused"] += 1
+        stats["first_error"] = stats["first_error"] or str(e)
+    except Exception as e:   # noqa: BLE001 - keep the vision stream alive, but say so
+        stats["errors"] += 1
+        stats["first_error"] = stats["first_error"] or f"{type(e).__name__}: {e}"
+    return None
+
+
 def T_from_pose(pose):
     from scipy.spatial.transform import Rotation
     o, p = pose.orientation, pose.position
@@ -183,8 +207,7 @@ def main(argv=None):
     from rclpy.node import Node
     from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 
-    stats = {"mode": a.mode, "world": conv.world, "received": 0, "sent": 0, "refused": 0,
-             "first_error": None, "resets": conv.resets}
+    stats = new_stats(conv, a.mode)
     csv = open(a.csv, "w") if a.csv else None
     if csv:
         csv.write("stamp_ns,timestamp_sample_us,reset_counter,x,y,z,qw,qx,qy,qz,frame_id\n")
@@ -197,13 +220,8 @@ def main(argv=None):
     pub = node.create_publisher(VehicleOdometry, a.out_topic, px4)
 
     def cb(m):
-        stats["received"] += 1
-        stamp = m.header.stamp.sec * 1_000_000_000 + m.header.stamp.nanosec
-        try:
-            d = conv.message(stamp, m.header.frame_id, T_from_pose(m.pose.pose))
-        except Fail as e:
-            stats["refused"] += 1
-            stats["first_error"] = stats["first_error"] or str(e)
+        d = handle(conv, stats, m)
+        if d is None:
             return
         o = VehicleOdometry()
         for k, v in d.items():
@@ -212,17 +230,22 @@ def main(argv=None):
         stats["sent"] += 1
         if csv:
             p, q = d["position"], d["q"]
-            csv.write(f"{stamp},{d['timestamp_sample']},{d['reset_counter']},{p[0]:.6f},{p[1]:.6f},{p[2]:.6f},"
+            csv.write(f"{m.header.stamp.sec * 1_000_000_000 + m.header.stamp.nanosec},{d['timestamp_sample']},{d['reset_counter']},{p[0]:.6f},{p[1]:.6f},{p[2]:.6f},"
                       f"{q[0]:.8f},{q[1]:.8f},{q[2]:.8f},{q[3]:.8f},{m.header.frame_id}\n")
 
     node.create_subscription(Odometry, a.in_topic, cb, reliable)
     if a.ready_file:
         Path(a.ready_file).write_text("ready\n")
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt))
+    rc = 0
     try:
         rclpy.spin(node)
-    except (KeyboardInterrupt, Exception):
+    except KeyboardInterrupt:
         pass
+    except Exception as e:   # noqa: BLE001 - the executor itself failed: say so, exit 1
+        stats["first_error"] = stats["first_error"] or f"spin: {type(e).__name__}: {e}"
+        print(f"error: {e}", file=sys.stderr)
+        rc = 1
     finally:
         if csv:
             csv.close()
@@ -233,7 +256,7 @@ def main(argv=None):
             rclpy.try_shutdown()
         except Exception:
             pass
-    return 0
+    return rc
 
 
 if __name__ == "__main__":

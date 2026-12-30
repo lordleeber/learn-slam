@@ -256,7 +256,8 @@ def read_ulog(ulg, tmp):
     out = {}
     for name in TOPICS:
         f = next(tmp.glob(f"*_{name}_0.csv"), None)
-        out[name] = np.genfromtxt(f, delimiter=",", names=True) if f else None
+        # atleast_1d: a one-row table is a 0-d array otherwise (review)
+        out[name] = np.atleast_1d(np.genfromtxt(f, delimiter=",", names=True)) if f else None
     return out
 
 
@@ -435,11 +436,11 @@ def main(argv=None):
     except SystemExit as e:
         return 2 if e.code else 0
     reps = []
-    for rj in sorted(a.batch.glob("run*/run.json"), key=lambda p: int(p.parent.name[3:]) if p.parent.name[3:].isdigit() else 0):
+    for rj in sorted(Path(a.batch).glob("run*/run.json"), key=lambda p: int(p.parent.name[3:]) if p.parent.name[3:].isdigit() else 0):
         try:
             reps.append(report_run(rj.parent, a.min_samples))
-        except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as e:
-            reps.append({"run": rj.parent.name, "error": str(e)})
+        except Exception as e:   # noqa: BLE001 - one odd run must not sink the batch (review)
+            reps.append({"run": rj.parent.name, "error": f"{type(e).__name__}: {e}"})
     s = summarize(reps)
     if not s["reported"]:
         print(f"error: no run in {a.batch} could be reported", file=sys.stderr)

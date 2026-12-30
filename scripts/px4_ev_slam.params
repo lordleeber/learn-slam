@@ -10,4 +10,4 @@
 EKF2_EV_CTRL 3      # horizontal and vertical position only: the SLAM node sends no velocity (NaN), and ev_yaw_control.cpp stops EV yaw while GNSS is fused unless the frame is NED, which the SLAM's is not (FRD, G15)
 EKF2_HGT_REF 1      # GNSS (PX4's default) stays the height reference while GPS is on; px4_ev.params's 3 (vision) was for step-5's truth with GPS off. Needs a reboot
 UXRCE_DDS_SYNCT 0   # timestamp_sample is the image's Gazebo time, which in lockstep SITL is PX4's own clock; with sync on, uxrce_dds_client subtracts the agent's wall-clock offset (msg.h.em), wrong whenever Gazebo runs slower than real time (0.4 here). Needs a reboot
-SDLOG_PROFILE 3     # default set + estimator replay (bit 1): logs vehicle_visual_odometry at full rate (logged_topics.cpp); the default set does not log it at all
+SDLOG_PROFILE 3     # default set + estimator replay (bit 1), which logs vehicle_visual_odometry at full rate (logged_topics.cpp). The posix rcS sets 131 with set-default (bits 0, 1, 7); 3 drops bit 7 (vision and avoidance), which would log the same topic again at 30 ms, and the readback guarantees bit 1

@@ -16,11 +16,11 @@
 //                        (EuRoC: mid-exposure, sensor clock), NOT the time
 //                        it was computed;
 //     header.frame_id  = world_frame (default "orbslam3_world"): ORB-SLAM3's
-//                        map frame; with world_frame_epochs true (step-17)
+//                        map frame, see engine.hpp for how it is defined;
+//                        with world_frame_epochs true (step-17)
 //                        world_frame + "/<n>", n counting the world changes
 //                        below (0 until the first), so that a consumer such
 //                        as tools/slam_to_px4.py can tell a jump from motion;
-//                        map frame, see engine.hpp for how it is defined;
 //     child_frame_id   = the frame whose pose it is:
 //                        mono "cam0" (T_w_c0), stereo "cam0_rect" (T_w_r1,
 //                        rectified left camera), inertial "imu0" (T_w_b);

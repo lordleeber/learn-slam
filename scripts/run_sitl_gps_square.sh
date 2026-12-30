@@ -19,7 +19,8 @@
 #      agent; each group must be gone (rule 8). A run not finished after
 #      --timeout s is stopped the same way (status timeout).
 # status: ok | flight_failed (the node reported a failure) | timeout |
-#   start_failed (a process died before the flight could start).
+#   start_failed (a process died before or during the flight) |
+#   ev_failed (--ev: tools/slam_to_px4.py ended during the flight).
 # run.json: status, the flight's result and phase times, wall time, the
 #   bag's message count per topic. Evaluation (GPS error, sensor rates) is
 #   done afterwards from the bags (tools/sitl_gps_report.py).
@@ -93,7 +94,8 @@ case $SLAM in ""|stereo|stereo_inertial) ;; *) usage "--slam must be stereo or s
 [[ -z $SLAM || $WORLD == arena ]] || usage "--slam needs --world arena (the default world has nothing to track)"
 (( ! EV )) || [[ -n $SLAM ]] || usage "--ev needs --slam (it sends the live SLAM to EKF2)"
 [[ -z $EV_CTRL ]] || (( EV )) || usage "--ev-ctrl needs --ev"
-[[ -z $EV_CTRL ]] || { [[ $EV_CTRL =~ ^[0-9]+$ ]] && (( EV_CTRL <= 15 )); } || usage "--ev-ctrl must be 0-15"
+[[ -z $EV_CTRL ]] || { [[ $EV_CTRL =~ ^[0-9]+$ ]] && (( 10#$EV_CTRL <= 15 )); } || usage "--ev-ctrl must be 0-15"
+[[ -z $EV_CTRL ]] || EV_CTRL=$((10#$EV_CTRL))   # review: "03" would be no JSON number in meta.json
 [[ $RUNS =~ ^[1-9][0-9]*$ ]] || usage "--runs must be a positive integer"
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || usage "--timeout must be a positive integer (s)"
 # plain positive decimals: they go into meta.json as JSON numbers
@@ -251,14 +253,15 @@ start_slam() {  # dir dom -> sets node_pg, srec_pg (in ACTIVE); 1 if either neve
     done
     return 1
 }
-finish_slam() {  # dir status: the node drains its queue and exits by itself (at most --timeout s), then the recorder
-    local d=$1 st=$2 i deadline
+finish_slam() {  # dir started(yes|no): the node drains its queue and exits by itself (at most --timeout s), then the recorder
+    local d=$1 started=$2 i deadline
     # review: its own deadline from now, not what is left of the flight's
     deadline=$(( $(date +%s) + TIMEOUT ))
     # a simulator that never came up sent nothing: the node, idle since its
     # start, has no last message to time its exit from (step-17: it waited
-    # the whole --timeout)
-    [[ $st != start_failed ]] || deadline=$(( $(date +%s) + 10 ))
+    # the whole --timeout). Only then: a process that died mid-flight is also
+    # start_failed, but the node has a queue to drain (review)
+    [[ $started == yes ]] || deadline=$(( $(date +%s) + 10 ))
     while kill -0 "$node_pg" 2>/dev/null && (( $(date +%s) < deadline )); do sleep 0.5; done
     if kill -0 "$node_pg" 2>/dev/null; then
         echo "  the SLAM node had not ended by itself: SIGINT" >&2
@@ -367,6 +370,8 @@ run_one() {  # i
         for g in "$agent_pg" "${SIM_PGS[@]}" "$rec_pg"; do
             if dead "$g"; then status=start_failed; echo "  a process ended early (group $g)" >&2; break 2; fi
         done
+        # review: EKF2 must not lose its vision silently mid-flight
+        if [[ -n $conv_pg ]] && dead "$conv_pg"; then status=ev_failed; echo "  tools/slam_to_px4.py ended during the flight (see $d/slam/ev.log)" >&2; break; fi
         sleep 0.5
     done
     if [[ $status != ok ]]; then kill_group "$flight_pg" INT || true; fi
@@ -384,7 +389,7 @@ run_one() {  # i
     local g
     for g in "${SIM_PGS[@]}"; do kill_group "$g" INT || true; done
     kill_group "$agent_pg" INT || true
-    if [[ -n $node_pg ]]; then finish_slam "$d" "$status"; fi
+    if [[ -n $node_pg ]]; then finish_slam "$d" "$started"; fi
     kill_active
     t1=$(date +%s.%N)
     local flight='{}'
