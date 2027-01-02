@@ -32,7 +32,7 @@
 | D1 | 授權 | **已定（2026-12-24）** | **MIT**，涵蓋 repo 內的程式碼與教學頁 | step-1 的 LICENSE 要和之後所有 package 宣告一致 |
 | D2 | 教學頁 | **已定（2026-12-24）** | 照 step-execution，每個 step 一份 `docs/stepNN.html` | step-execution 規定 repo 沒有教材慣例要先問 |
 | D3 | 環境實測 | **已做（2026-12-24，雲端容器）** | step-1 的 `scripts/check_env.sh` 輸出寫進 `docs/baseline.md`；GPU 相關記為未偵測到。工作站的盤點在 step-4 前追加 | 版本與硬體宣稱要有實測依據 |
-| D4 | 實機的飛控與機上電腦 | **待決（step-22）** | 機體用 S500 四軸（現在跑 ArduPlane）；飛控要能刷 PX4 v1.17.0，目前的飛控在 v1.17.0 `boards/` 沒有 target（2027-01-02 讀過）。機上電腦 Orin Nano 這一級 | 刷不了 PX4 就接不上 step-5 起的飛控一半 |
+| D4 | 實機的飛控與機上電腦 | **飛控已定（2027-01-02，poyi）；機上電腦待決（step-22）** | 機體用 S500 四軸（現在跑 ArduPlane）。原本的飛控在 v1.17.0 `boards/` 沒有 target（2027-01-02 讀過），poyi 決定換 **Pixhawk 6C**（v1.17.0 target `px4_fmu-v6c`，見 §4 決策 7）。機上電腦 Orin Nano 這一級 | 刷不了 PX4 就接不上 step-5 起的飛控一半 |
 | D5 | 實機的雙目＋IMU 相機 | **待決（step-22）** | 不綁型號；必要條件是雙目全域快門、IMU 與影像同一個時鐘（step-22 內容） | 這兩點錯了，標定與 VIO 都救不回來 |
 | D6 | 實機的量測參考與場地 | **待決（step-22）** | RTK GPS（室外）或地面記號（室內）；防護網、繫繩或合法空域 | 沒有真值，要先知道量法本身可信到多少（step-26） |
 
@@ -151,6 +151,13 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 - **基線**：模擬裡 SLAM 定點 60 s 的最大水平漂移，雙目 1.9～5.3 cm、雙目＋IMU 10.3～13.5 cm，都遠低於 0.5 m；完美視覺 4.5 mm，GPS＋SLAM 時 9.7 cm。
 - **為什麼不改**：這些數字來自幾乎沒有雜訊的模擬（G10：相機沒有動態模糊、滾動快門，GPS、磁力計都很乾淨）、一個有紋理的世界、一個定點位置。拿它收緊門檻，等於把「模擬多理想」寫進專案目標；0.5 m 是給真實機體的。若之後要一條模擬的回歸門檻，可以另訂（例如雙目 0.1 m），不動 §0。
 - **何時重看**：step-19（時間戳偏移、外參誤差、影像中斷的故障注入）或換到真實機體時（step-29）。
+
+### 決策 7：實機飛控用 Pixhawk 6C（2027-01-02，poyi）
+
+- **決定**：poyi 2027-01-02 選 Pixhawk 6C，取代 S500 原本的飛控（它在 v1.17.0 `boards/` 沒有 target）。
+- **為什麼可行**（讀 v1.17.0 `d6f12ad` 的 `boards/px4/fmu-v6c/`）：有官方 target `px4_fmu-v6c`（建置 `make px4_fmu-v6c_default`）；`default.px4board` 開了 `CONFIG_MODULES_UXRCE_DDS_CLIENT` 與 `CONFIG_MODULES_EKF2`；序列埠 TELEM1～3 是 `/dev/ttyS5`、`ttyS3`、`ttyS1`。MAVLink 預設只占 TELEM1（`src/modules/mavlink/module.yaml` 的 `MAV_0_CONFIG`），所以 uXRCE-DDS 可以用 TELEM2（`UXRCE_DDS_CFG` 102，`Tools/serial/generate_config.py`）。`default.px4board` 沒有開網路，連機上電腦走 UART，不走 Ethernet。
+- **後備**：v1.17.0 有 target 的其他 H743 飛控（例如 `matek/h743`）。**觸發條件**：step-24 在 6C 上 uXRCE-DDS 或 EKF2 外部視覺超過 3 個工作天無法穩定。
+- **切換成本**：換 target 重刷、重新校正、序列埠對照；機上電腦與 SLAM 端不動。
 
 ## 5. 工作流程規則（每個 Step 都適用）
 
@@ -742,7 +749,7 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 **目標**：把 §1 的 D4～D6 定下來，每一項規格都附查證來源，買之前先知道「買了能不能接上 step-18 的鏈路」。
 
 **內容**
-- [ ] 飛控（D4）：讀 PX4 v1.17.0（`d6f12ad`）的 `boards/`，確認現有飛控有沒有對應的 target。2027-01-02 讀過一次：`boards/` 沒有 AeroEggTech 的 target；H743 的 target 有 `matek/h743`、`micoair/h743`、`holybro/kakuteh7`、`px4/fmu-v6c` 等。所以要嘛換一塊 v1.17.0 有 target 的飛控，要嘛自己移植 board（不在本 ROADMAP 範圍）。同時確認飛控有一個能給 uXRCE-DDS 用的 UART（或 Ethernet），以及 PX4 在這塊板子上有沒有限制（記憶體、`default.px4board` 有沒有開 `uxrce_dds_client`、EKF2 外部視覺）。
+- [x] 飛控（D4）：讀 PX4 v1.17.0（`d6f12ad`）的 `boards/`，確認現有飛控有沒有對應的 target。2027-01-02 讀過一次：`boards/` 沒有 AeroEggTech 的 target；H743 的 target 有 `matek/h743`、`micoair/h743`、`holybro/kakuteh7`、`px4/fmu-v6c` 等。poyi 2027-01-02 決定換 **Pixhawk 6C**（`px4_fmu-v6c`）：有 `uxrce_dds_client` 與 EKF2，uXRCE-DDS 用 TELEM2，沒有 Ethernet（§4 決策 7）。還要在 step-22 補：6C 的重量、供電、安裝孔位對 S500 的機架與電源模組。
 - [ ] 機上電腦（D4 一併定）：Orin Nano 這一級。查證它能跑的 OS 版本（JetPack 對應的 Ubuntu 版本）和 ROS 2 Jazzy 能不能原生跑；不行時寫明後備（容器，或 Humble，注意 Humble 2027-05-31 EOL，§2.2）。
 - [ ] 相機（D5）：不綁型號，列出必要條件，逐一對候選的規格頁核對：
   - 雙目**全域快門**（捲簾快門在移動時的誤差 ORB-SLAM3／OpenVINS 都不建模，G10）
@@ -757,7 +764,7 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 **驗收標準**
 - §1 的 D4、D5、D6 改成「已定」，§4 加對應的決策紀錄（選了什麼、為什麼、後備、觸發條件），每條規格宣稱都附來源連結或實測。
 - 相機的兩個必要條件（全域快門、IMU 同時鐘）對選定型號逐條寫出出處；沒有出處的寫「未查證」，並在 step-25 用實測補上。
-- 選定的飛控在 v1.17.0 `boards/` 有 target，或寫明移植計畫與成本（由 poyi 決定）。
+- 選定的飛控在 v1.17.0 `boards/` 有 target，或寫明移植計畫與成本（由 poyi 決定）。已過：Pixhawk 6C，target `px4_fmu-v6c`（決策 7）。
 
 ### step-23：機上電腦重建鏈路，離線量每幀時間（基線 PR，不飛）
 
@@ -777,8 +784,8 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 **目標**：在真實硬體上重走 step-5 的飛控一半：機上電腦送的 `vehicle_visual_odometry` 進了 EKF2，時間戳對。
 
 **內容**
-- [ ] 刷 v1.17.0、設機架、校正感測器（加速度計、陀螺、磁力計、遙控器）；參數檔入庫（`scripts/` 或 `config/`），和 SITL 的 `scripts/px4_ev_slam.params` 對照差異。
-- [ ] uXRCE-DDS 經 UART（或 Ethernet）連機上電腦：`UXRCE_DDS_CFG`、鮑率、agent 啟動腳本入庫；腳本照 §5 規則 8 自我終結。
+- [ ] Pixhawk 6C 刷 v1.17.0（`make px4_fmu-v6c_default`，韌體的 commit 要是 `d6f12ad`），設機架、校正感測器（加速度計、陀螺、磁力計、遙控器）；參數檔入庫（`scripts/` 或 `config/`），和 SITL 的 `scripts/px4_ev_slam.params` 對照差異。
+- [ ] uXRCE-DDS 經 UART 連機上電腦：6C 的 TELEM2（`/dev/ttyS3`，`UXRCE_DDS_CFG` 102，MAVLink 預設不占它）接機上電腦的 UART（或 USB 轉 UART），鮑率（`SER_TEL2_BAUD`）、agent 啟動腳本入庫；腳本照 §5 規則 8 自我終結。
 - [ ] 時間：SITL 用 `UXRCE_DDS_SYNCT 0`（step-17：PX4 的時鐘就是 Gazebo 的），實機兩台電腦的時鐘不同，要開時間同步（`UXRCE_DDS_SYNCT 1`），並讀 v1.17.0 的同步程式碼確認 `timestamp_sample` 要填機上電腦的哪個時間（G8）。
 - [ ] 桌上測試：拆槳，機上電腦送位姿（`timestamp_sample` 填量測那一刻，不是送出那一刻），在 ULog 看 `vehicle_visual_odometry`、`estimator_status_flags`、延遲（`timestamp − timestamp_sample`）。
 - [ ] 實機用的 ULog 報告：`tools/sitl_slam_hold_report.py` 要 Gazebo 真值與 `flight.json`，讀不了實機的 ULog。寫一個不需要真值的報告（例如 `tools/hw_ulog_report.py`：收到筆數、延遲統計沿用 step-21 的 `latency_stats`、`estimator_status_flags`、innovation），先寫會紅的測試；step-27～30 沿用並加上 step-26 的參考。
