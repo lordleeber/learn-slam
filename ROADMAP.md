@@ -155,8 +155,8 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 ### 決策 7：實機飛控用 Pixhawk 6C（2027-01-02，poyi）
 
 - **決定**：poyi 2027-01-02 選 Pixhawk 6C，取代 S500 原本的飛控（它在 v1.17.0 `boards/` 沒有 target）。
-- **為什麼可行**（讀 v1.17.0 `d6f12ad` 的 `boards/px4/fmu-v6c/`）：有官方 target `px4_fmu-v6c`（建置 `make px4_fmu-v6c_default`）；`default.px4board` 開了 `CONFIG_MODULES_UXRCE_DDS_CLIENT` 與 `CONFIG_MODULES_EKF2`；序列埠 TELEM1～3 是 `/dev/ttyS5`、`ttyS3`、`ttyS1`。MAVLink 預設只占 TELEM1（`src/modules/mavlink/module.yaml` 的 `MAV_0_CONFIG`），所以 uXRCE-DDS 可以用 TELEM2（`UXRCE_DDS_CFG` 102，`Tools/serial/generate_config.py`）。`default.px4board` 沒有開網路，連機上電腦走 UART，不走 Ethernet。
-- **後備**：v1.17.0 有 target 的其他 H743 飛控（例如 `matek/h743`）。**觸發條件**：step-24 在 6C 上 uXRCE-DDS 或 EKF2 外部視覺超過 3 個工作天無法穩定。
+- **為什麼可行**（讀 v1.17.0 `d6f12ad` 的 `boards/px4/fmu-v6c/`）：有官方 target `px4_fmu-v6c`（建置 `make px4_fmu-v6c_default`）；`default.px4board` 開了 `CONFIG_MODULES_UXRCE_DDS_CLIENT` 與 `CONFIG_MODULES_EKF2`，外部視覺融合是 EKF2 另一個選項 `CONFIG_EKF2_EXTERNAL_VISION`（`src/modules/ekf2/Kconfig` 預設 y，6C 的 `default.px4board` 沒有關掉它；資源少的板子會逐項關，換板時要再查這一項）；序列埠 TELEM1～3 是 `/dev/ttyS5`、`ttyS3`、`ttyS1`。MAVLink 預設只占 TELEM1（`src/modules/mavlink/module.yaml` 的 `MAV_0_CONFIG`），所以 uXRCE-DDS 可以用 TELEM2（`UXRCE_DDS_CFG` 102，`Tools/serial/generate_config.py`）。`default.px4board` 沒有開網路，連機上電腦走 UART，不走 Ethernet。
+- **後備**：v1.17.0 有 target 的其他 H743 飛控（例如 `matek/h743`，`uxrce_dds_client`、EKF2 都有）。**觸發條件**：只限這塊硬體本身的問題超過 3 個工作天解不了，例如韌體刷不進去、UART 或接頭不穩、感測器（IMU、磁力計）異常。uXRCE-DDS、時間戳、EKF2 參數這類軟體問題換板子也會跟著走，照決策 4 改用 MAVLink `ODOMETRY` 的後備。
 - **切換成本**：換 target 重刷、重新校正、序列埠對照；機上電腦與 SLAM 端不動。
 
 ## 5. 工作流程規則（每個 Step 都適用）
@@ -749,7 +749,8 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 **目標**：把 §1 的 D4～D6 定下來，每一項規格都附查證來源，買之前先知道「買了能不能接上 step-18 的鏈路」。
 
 **內容**
-- [x] 飛控（D4）：讀 PX4 v1.17.0（`d6f12ad`）的 `boards/`，確認現有飛控有沒有對應的 target。2027-01-02 讀過一次：`boards/` 沒有 AeroEggTech 的 target；H743 的 target 有 `matek/h743`、`micoair/h743`、`holybro/kakuteh7`、`px4/fmu-v6c` 等。poyi 2027-01-02 決定換 **Pixhawk 6C**（`px4_fmu-v6c`）：有 `uxrce_dds_client` 與 EKF2，uXRCE-DDS 用 TELEM2，沒有 Ethernet（§4 決策 7）。還要在 step-22 補：6C 的重量、供電、安裝孔位對 S500 的機架與電源模組。
+- [x] 飛控（D4）：讀 PX4 v1.17.0（`d6f12ad`）的 `boards/`，確認現有飛控有沒有對應的 target。2027-01-02 讀過一次：`boards/` 沒有 AeroEggTech 的 target；H743 的 target 有 `matek/h743`、`micoair/h743`、`holybro/kakuteh7`、`px4/fmu-v6c` 等。poyi 2027-01-02 決定換 **Pixhawk 6C**（`px4_fmu-v6c`）：有 `uxrce_dds_client` 與 EKF2，uXRCE-DDS 用 TELEM2，沒有 Ethernet（§4 決策 7）。
+- [ ] Pixhawk 6C 裝上 S500：重量、安裝孔位、供電。電源模組要配 6C：v1.17.0 的預設是 `BAT1_V_DIV` 18.1、`BAT1_A_PER_V` 36.367515152（`boards/px4/fmu-v6c/init/rc.board_defaults`），沿用舊的電源模組要重新校正電壓與電流，不然 step-27 的低電量保護會用錯的數字。
 - [ ] 機上電腦（D4 一併定）：Orin Nano 這一級。查證它能跑的 OS 版本（JetPack 對應的 Ubuntu 版本）和 ROS 2 Jazzy 能不能原生跑；不行時寫明後備（容器，或 Humble，注意 Humble 2027-05-31 EOL，§2.2）。
 - [ ] 相機（D5）：不綁型號，列出必要條件，逐一對候選的規格頁核對：
   - 雙目**全域快門**（捲簾快門在移動時的誤差 ORB-SLAM3／OpenVINS 都不建模，G10）
@@ -784,7 +785,7 @@ repo 開始時是空的，沒有既有程式碼可審。審查對象是上一版
 **目標**：在真實硬體上重走 step-5 的飛控一半：機上電腦送的 `vehicle_visual_odometry` 進了 EKF2，時間戳對。
 
 **內容**
-- [ ] Pixhawk 6C 刷 v1.17.0（`make px4_fmu-v6c_default`，韌體的 commit 要是 `d6f12ad`），設機架、校正感測器（加速度計、陀螺、磁力計、遙控器）；參數檔入庫（`scripts/` 或 `config/`），和 SITL 的 `scripts/px4_ev_slam.params` 對照差異。
+- [ ] Pixhawk 6C 刷 v1.17.0（`make px4_fmu-v6c_default`）。`third_party/src/px4` 套了 `patches/px4/` 的本地修改（現在只有 SITL 的 airframe 4090，不影響 6C），所以韌體的版本字串會是 `d6f12ad` 加 dirty：在 ULog 的版本資訊記下 commit 與套用的 patch 清單，或改用乾淨的 `d6f12ad` checkout 建，兩者擇一寫進基線。設機架、校正感測器（加速度計、陀螺、磁力計、遙控器）；參數檔入庫（`scripts/` 或 `config/`），和 SITL 的 `scripts/px4_ev_slam.params` 對照差異。
 - [ ] uXRCE-DDS 經 UART 連機上電腦：6C 的 TELEM2（`/dev/ttyS3`，`UXRCE_DDS_CFG` 102，MAVLink 預設不占它）接機上電腦的 UART（或 USB 轉 UART），鮑率（`SER_TEL2_BAUD`）、agent 啟動腳本入庫；腳本照 §5 規則 8 自我終結。
 - [ ] 時間：SITL 用 `UXRCE_DDS_SYNCT 0`（step-17：PX4 的時鐘就是 Gazebo 的），實機兩台電腦的時鐘不同，要開時間同步（`UXRCE_DDS_SYNCT 1`），並讀 v1.17.0 的同步程式碼確認 `timestamp_sample` 要填機上電腦的哪個時間（G8）。
 - [ ] 桌上測試：拆槳，機上電腦送位姿（`timestamp_sample` 填量測那一刻，不是送出那一刻），在 ULog 看 `vehicle_visual_odometry`、`estimator_status_flags`、延遲（`timestamp − timestamp_sample`）。
